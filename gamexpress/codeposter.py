@@ -116,7 +116,8 @@ def drop_stale_copies(hits: list[CodeHit], results: dict[str, list[CodeHit] | No
 
 async def prefetch(ctx) -> dict[str, list[CodeHit] | None]:
     """Every code source of every game, fetched concurrently (each spec once)."""
-    specs = sorted({x for g in ctx.games for x in g.codes.get("sources", []) if x and x != "x"})
+    specs = sorted({x for g in ctx.games if g.codes.get("ready", True)
+                    for x in g.codes.get("sources", []) if x and x != "x"})
     results = await asyncio.gather(*(ctx.code_sources.fetch(sp) for sp in specs))
     return dict(zip(specs, results))
 
@@ -125,6 +126,8 @@ async def run(ctx) -> None:
     s, now = ctx.settings, ctx.now
     table = await prefetch(ctx)
     for game in ctx.games:
+        if not game.codes.get("ready", True):
+            continue
         specs = [x for x in game.codes.get("sources", []) if x]
         if not specs:
             continue
@@ -145,8 +148,18 @@ async def run(ctx) -> None:
                 ctx.warnings.append(f"{game.short}: every code source was unreachable this run")
             continue
         grouped = group_hits(hits, now)
-        records = ctx.state.code_records(game.key)
         bootstrapped = ctx.state.is_bootstrapped("codes", game.key)
+        seed_source = game.codes.get("seed_source")
+        if not bootstrapped and seed_source:
+            if not s.webhook("codes", game.key):
+                ctx.warnings.append(f"{game.short}: initial code seed deferred — add "
+                                    f"{s.expected_webhook_names('codes', game.key)}")
+                continue
+            if not any(not h.expired for h in results.get(seed_source) or []):
+                ctx.warnings.append(f"{game.short}: initial code seed deferred — {seed_source} is empty or unreachable")
+                continue
+        silent_seed = not s.bootstrap_post or bool(game.codes.get("always_seed_silently"))
+        records = ctx.state.code_records(game.key)
         min_sources = int(game.codes.get("min_sources") or s.codes_min_sources)
         to_post: list[dict] = []
         newly_expired: set[str] = set()
@@ -183,7 +196,7 @@ async def run(ctx) -> None:
                         eff_sources.add(prev_src)
                         eff_families.add(family(prev_src))
                 eval_info = {**info, "sources": eff_sources, "families": eff_families}
-            elif not bootstrapped and not s.bootstrap_post:
+            elif not bootstrapped and silent_seed:
                 records[code] = {"status": "seeded", "first_seen": now, "last_seen": now,
                                  "sources": sorted(info["sources"]), "rewards": info["best_rewards"]}
                 continue
@@ -221,7 +234,7 @@ async def run(ctx) -> None:
                               "(a source lists them as expired or their valid-until date has passed)")
         if not bootstrapped:
             ctx.state.mark_bootstrapped("codes", game.key)
-            if not s.bootstrap_post:
+            if silent_seed:
                 seeded = sum(1 for r in records.values() if r.get("status") == "seeded")
                 ctx.report.append(f"🌱 {game.short}: seeded {seeded} existing codes silently (first run)")
         if newly_expired:

@@ -384,7 +384,7 @@ def test_game_express_reddit_scope_is_the_six_official_subs_and_its_accounts():
     from gamexpress.config import load_games
     from gamexpress.runner import reddit_targets
 
-    targets = reddit_targets(list(load_games().values()))
+    targets = reddit_targets([g for g in load_games().values() if g.enabled])
     assert targets["sub"] == {"Genshin_Impact", "HonkaiStarRail", "ZZZ_Official", "WutheringWaves",
                               "HonkaiNexusAnima", "AnantaOfficial"}
     assert targets["user"] == {"genshinimpact", "HonkaiStarRail", "ZZZ_Official",
@@ -455,7 +455,7 @@ def test_three_candidate_subreddits_are_parseable_but_not_automatically_official
     assert _run(client.subreddit(names[1]))[0]["text"] == "Complete synthetic body"
     assert len(fetcher.cdn_calls) == 1
     assert len(fetcher.calls) == 1 and "discord.com" in fetcher.calls[0][0]
-    assert not {"nte", "endfield", "silverpalace"} & set(load_games()), "no game is activated by this test"
+    assert all(not g.enabled for k, g in load_games().items() if k in {"nte", "endfield", "silverpalace"})
 
 
 def test_candidate_x_account_shapes_work_in_isolated_non_live_test():
@@ -477,7 +477,7 @@ def test_candidate_x_account_shapes_work_in_isolated_non_live_test():
         items = _run(client.items(game, lambda text: "update" in text, since_ts=500))
         assert calls == [account] and len(items) == 1 and items[0].game == key
         assert items[0].url == f"https://x.com/{account}/status/100"
-    assert not {"nte", "endfield", "silverpalace"} & set(load_games())
+    assert all(not g.enabled for k, g in load_games().items() if k in {"nte", "endfield", "silverpalace"})
 
 
 def test_relay_007_updates_attachments_and_edits():

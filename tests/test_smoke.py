@@ -16307,7 +16307,7 @@ def test_final_pre_merge_edge_cases_and_repo_doc_consistency():
         assert f"{len(config.DEFAULT_REDDIT)} Reddit/Redlib entries" in security_t
         # Research may name candidate games; mentioning one must not imply activation.
         assert "Research only, not an enabled feature" in sources_t
-        assert not {"endfield", "nte", "silverpalace"}.intersection(GAMES)
+        assert all(not g.enabled for k, g in GAMES.items() if k in {"endfield", "nte", "silverpalace"})
         assert "Status: not integrated." not in sources_t
         assert "November 6, 2026" in privacy_t and "November 6, 2026" in terms_t   # nitter rotation #8 revision
         assert "nitter.mizuki.st" in privacy_t
@@ -26847,7 +26847,7 @@ def test_reveal_ping_covers_every_game_from_its_oldest_format_to_a_future_one():
         match = classify_character_reveal(gk, it)
         assert match is not None, f"{gk}: missed era pattern {title!r}"
         assert match.character == expected, f"{gk}: {title!r} -> {match.character!r}"
-    assert {gk for gk, *_ in rows} == set(games), "every configured game needs at least one era row"
+    assert {gk for gk, *_ in rows} == {k for k, g in games.items() if g.enabled}, "every enabled game needs at least one era row"
 
     # A long, lore-heavy reveal is still recognised, but only with the strongest evidence
     # (opening quote AND a dossier key); a long notice with just one of them is not.
@@ -27098,7 +27098,7 @@ def test_reveal_ping_bold_dossier_keys_work_for_every_game_and_both_layers():
             pages = cards.news_payloads(GAMES[game], item, expand_full=expand)
             assert pages and all(not cards.validate_payload(p) for p in pages), (game, expand)
 
-    assert {row[0] for row in rows} == set(GAMES), "every configured game needs a bold-dossier row"
+    assert {row[0] for row in rows} == {k for k, g in GAMES.items() if g.enabled}, "every enabled game needs a bold-dossier row"
 
     # The same bold `◆` style on an event notice is not a character, in either layer.
     notice = build("starrail", "Skyline Festival Preview | Nereia",
@@ -28432,6 +28432,68 @@ def test_news_media_heal_re_sends_a_card_whose_tile_discord_left_cold_ww_38_moni
         wh = HealingWebhook([SendResult(True, 200, "dry-run", message=discord_message("dry-run"))], [])
         deliver(ctx, row, wh)
         assert wh.heals == []
+
+
+
+def test_prepared_code_games_route_and_cards():
+    games = load_games()
+    for key in ("nte", "endfield"):
+        game = games[key]
+        assert not game.enabled and not game.auto_enable_on and not game.redeem_url
+        assert game.codes.get("ready") is False
+        s = settings(DISCORD_WEBHOOK_CODES=HOOK)
+        assert s.webhook("codes", key) is None
+        assert s.expected_webhook_names("codes", key) == f"DISCORD_WEBHOOK_CODES_{key.upper()}"
+        s = settings(**{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
+        assert s.webhook("codes", key) == HOOK
+        payload = cards.codes_card(game, [{"code": "EXAMPLE123", "sources": ["ogc"]}], s,
+                                   gconfig.Ping(), 1789300000)
+        assert not cards.validate_payload(payload)
+        text = json.dumps(payload)
+        assert game.name in text and "EXAMPLE123" in text and "in-game" in text
+        assert '"label": "Redeem"' not in text
+    assert not games["nte"].codes["sources"]  # mixed-case sources not yet safe
+
+
+def test_endfield_code_seed_and_gate_are_conservative():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        game = GAMES["endfield"]
+        blocked = make_ctx(path, codes_table={"ogc:endfield": [CodeHit("BASELINE1", "ogc")]},
+                           DISCORD_WEBHOOK_CODES_ENDFIELD=HOOK)
+        blocked.games = [game]
+        assert asyncio.run(codeposter.prefetch(blocked)) == {}
+        asyncio.run(codeposter.run(blocked))
+        assert not blocked.state.is_bootstrapped("codes", "endfield") and not blocked.webhook.sent
+        # Exercise the guarded path hypothetically; production remains explicitly not ready.
+        game = replace(game, codes={**game.codes, "ready": True})
+        table = {"ogc:endfield": [], "reddit:Endfield": [CodeHit("REDDITONLY", "reddit")]}
+        ctx = make_ctx(path, codes_table=table, BOOTSTRAP_POST="1", CODES_MIN_SOURCES="1")
+        ctx.games = [game]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert any("DISCORD_WEBHOOK_CODES_ENDFIELD" in w for w in ctx.warnings)
+        ctx.settings.env["DISCORD_WEBHOOK_CODES_ENDFIELD"] = HOOK
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert any("empty or unreachable" in w for w in ctx.warnings)
+        table["ogc:endfield"] = [CodeHit("BASELINE1", "ogc")]
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert ctx.state.code_records("endfield")["BASELINE1"]["status"] == "seeded"
+        table["ogc:endfield"].append(CodeHit("NEWCODE123", "ogc"))
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.code_records("endfield")["NEWCODE123"]["status"] == "pending"
+        assert not ctx.webhook.sent
+        table["reddit:Endfield"].append(CodeHit("NEWCODE123", "reddit"))
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        assert ctx.state.code_records("endfield")["NEWCODE123"]["status"] == "posted"
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        grouped = codeposter.group_hits([CodeHit("OLD123", "ogc"), CodeHit("OLD123", "reddit"),
+                                        CodeHit("OLD123", "fandom", expired=True, expires_at=100)], now=200)
+        assert not codeposter.gate(grouped["OLD123"], 2)[0]
 
 
 if __name__ == "__main__":

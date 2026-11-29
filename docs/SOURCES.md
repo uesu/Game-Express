@@ -609,6 +609,28 @@ with one body image and unchanged production state; the test is locked against r
   prefilled official web redemption URL. Compare [Endfield](https://game8.co/games/Arknights-Endfield/archives/571509)
   and [NTE](https://game8.co/games/Neverness-to-Everness/archives/593718); expiry claims can
   conflict or be stale, so do not equate a 200 response with usable live codes.
+- **Redemption preparation, not rollout:** Both games now have disabled card configuration and an explicit codes `ready: false` guard,
+  which also prevents fetching or seeding when selected manually.
+  NTE deliberately has no code sources: the existing normalizer uppercases input, while guides
+  report mixed-case NTE codes. This would risk displaying a different code; case sensitivity
+  itself has not been verified with a game account. The empty API response and disagreement
+  between trackers mean NTE still needs reliable case-preserving ingestion and corroboration.
+  Endfield is prepared with the Open Gacha Codes API and community Reddit as tentative witnesses;
+  Reddit posts can repeat an aggregator or one of its upstreams, so different source labels do
+  **not** prove independent provenance. It must not be enabled without further source/provenance
+  review. The API does not supply expiry dates or explicit inactive codes, so disappearance from
+  it alone does not edit existing cards. The PC-only restriction on ENDFIELD4PC is not encoded
+  in the API rewards and must not be inferred from its presence. No in-game redemption was tested.
+  A disabled configuration alone does not supply the dedicated webhook to Actions: adding
+  environment bindings to `monitor.yml` changes the shared-monitor protocol fingerprint and
+  requires an explicitly reviewed coordinated update and regression tests, not an unreviewed
+  hash replacement. The API route, Reddit reachability on the actual runner, Discord destination,
+  first seed, and cross-writer safety must all be verified before enabling either game.
+  The Endfield seed is deferred on an absent dedicated route or empty/unreachable API; when it
+  does seed, it is silent even if BOOTSTRAP_POST is set. This intentionally skips current codes
+  and does not prove the source returned a complete snapshot. `FORCE_WEBHOOK` remains the
+  existing explicit test override. No live post, state reset, workflow dispatch, or production
+  change was performed for this preparation.
 - Official news candidates: [Endfield](https://endfield.gryphline.com/en-us/news),
   [NTE](https://nte.perfectworld.com/en/article/news/index.html), and
   [Silver Palace](https://silverpalace.elementagames.com/en-us/news). The page fetcher rendered

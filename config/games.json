@@ -179,6 +179,33 @@
       "twitch": "",
       "codes": {"sources": ["hoyolab:9", "fandom:honkai-nexus-anima/Redemption_Code", "reddit:HonkaiNexusAnima", "x"]}
     },
+    "endfield": {
+      "name": "Arknights: Endfield",
+      "short": "ENDFIELD",
+      "enabled": false,
+      "card": {"show_banners": false},
+      "codes": {
+        "ready": false,
+        "sources": ["ogc:endfield", "reddit:Endfield"],
+        "min_sources": 2,
+        "seed_source": "ogc:endfield",
+        "always_seed_silently": true,
+        "redeem_hint": "Redeem in-game: Settings → Platform & Account → Exchange Code. Unlock Mail to claim your rewards."
+      },
+      "note": "Prepared only; do not enable until route, source independence, case/expiry and deployment safety are reviewed."
+    },
+    "nte": {
+      "name": "Neverness to Everness",
+      "short": "NTE",
+      "enabled": false,
+      "card": {"show_banners": false},
+      "codes": {
+        "ready": false,
+        "sources": [],
+        "redeem_hint": "Redeem in-game via the phone menu after the opening episode; claim rewards from in-game mail."
+      },
+      "note": "Prepared card only: source case preservation and reliable independent witnesses are not yet implemented."
+    },
     "ananta": {
       "name": "ANANTA",
       "short": "ANANTA",

@@ -165,6 +165,12 @@ being dropped. A codes drop split across several messages mentions the role on *
 | `DRY_RUN` | off | build and log only |
 | `TEST_MODE` | off | cards get a 🧪 TEST label, the freshness/seed rules are skipped — a test run renders a settled version's card as a **new** message and never edits a live card, its copy, or publishes a replacement for an id that stopped resolving — and the state is never saved (the monitor's test modes set it) |
 | `BOOTSTRAP_POST` | off | first run posts current items instead of seeding |
+
+Prepared Endfield/NTE code cards are disabled and are not production-ready. Endfield requires its
+own `DISCORD_WEBHOOK_CODES_ENDFIELD` (NTE: `DISCORD_WEBHOOK_CODES_NTE`); neither falls back to
+the shared codes webhook, though the existing explicit `FORCE_WEBHOOK` test override still applies.
+The production monitor workflow does not yet bind these secrets. See the redemption preparation
+notes in [SOURCES.md](SOURCES.md) before any enabling, workflow change, or live send.
 | `FORCE_WEBHOOK` | — | send **every** card to this one webhook URL. Testing only; it wins over all routing above |
 | `STATE_PATH` | `state/state.json` | where the dedup state is read and written |
 | `HTTP_TIMEOUT` | 20 | per-request timeout, seconds |
