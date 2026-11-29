@@ -529,8 +529,19 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   Keep both files authoritative; do not reset, merge, prune candidate IDs or rewrite Git history.
   Candidate sources already share one ledger. A future source needs an implemented adapter and a
   reviewed per-source route-binding/onboarding operation; do not rerun first-install initialization
-  on an established ledger. A separately designed migration would require paused writers, verified
-  backups, cross-writer concurrency, failure/recovery tests and a rollback procedure.
+  on an established ledger. The draft transition implementation is not approved for production:
+  it still requires reviewed deployment, paused writers, verified backups and end-to-end failure
+  handling before cutover. Its attended `migrate` and `rollback` modes reuse the signature input for
+  the full expected branch-head SHA, require the writer-pause and evidence attestations, and require
+  `MIGRATE_SHARED_STATE` or `ROLLBACK_SHARED_STATE` in the confirmation field. Both are no-send
+  operations. Do not use either mode until the complete cutover plan has been reviewed.
+  Rollback must split the *latest* shared state, not revert to a pre-migration commit: a revert
+  could discard newer Discord message IDs and cause duplicates. Shared-mode persistence failure
+  attempts to upload the locally saved state, announcement seed and checkout base as a GitHub
+  Actions artifact retained for seven days; its access follows repository Actions permissions.
+  It is evidence, not an automatic restoration.
+  It can fail or be unavailable after a cancellation or crash. Inspect remote state and Discord
+  before any retry or use of that evidence.
 - **Attended first-install initialization:** after release and explicit approval of historical
   backfill, configure the three distinct dedicated webhook secrets and primary authority variables
   listed in [CONFIGURATION](CONFIGURATION.md). Pause all writers/schedulers everywhere. In the

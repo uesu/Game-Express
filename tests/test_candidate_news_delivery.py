@@ -27,10 +27,15 @@ from gamexpress.candidate_news_checkpoint import (  # noqa: E402
     ExperimentalSharedGitLedger,
     ExperimentalSharedMigration,
     ExperimentalSharedPublisher,
+    ExperimentalSharedRollback,
     GitCheckpoint,
     IsolatedGitLedger,
+    checkout_storage_mode,
+    ledger_for_checkout,
+    monitor_preflight,
     prepare_separate_state,
     prepare_shared_state,
+    publish_monitor_state,
     reconcile_checkpointed,
     reconcile_shared_state,
 )
@@ -114,7 +119,7 @@ class CandidateDeliveryTests(unittest.TestCase):
         self.assertEqual(ledger, ledger_before)  # no alias back to either input
 
         for bad_state in ({**state, "candidate_news": {}}, {**state, "candidate_news_storage": "shared-v1"},
-                          {**state, "schema": True}, []):
+                          {**state, "schema": True}, {**state, "codes": []}, []):
             with self.subTest(state=bad_state), self.assertRaises(ValueError):
                 convert(a=bad_state)
         for bad_ledger in ({"schema": 1, "candidate_news": {}}, {**ledger, "extra": {}},
@@ -153,6 +158,8 @@ class CandidateDeliveryTests(unittest.TestCase):
             git("commit", "-m", "before migration")
             git("remote", "add", "origin", str(remote))
             git("push", "origin", "HEAD:refs/heads/test")
+            self.assertEqual(checkout_storage_mode(root, check_worktree=True), "separate")
+            self.assertIsInstance(ledger_for_checkout(root, branch), IsolatedGitLedger)
             old_head = git("rev-parse", "HEAD").decode().strip()
             refused = ExperimentalSharedMigration(root, branch)
             self.assertFalse(asyncio.run(refused.migrate(INITIAL_ROUTES, expected_head=old_head)))
@@ -183,6 +190,46 @@ class CandidateDeliveryTests(unittest.TestCase):
             self.assertNotIn("candidate_news_storage", split_state)
             with self.assertRaises(ValueError):
                 prepare_separate_state(json.dumps(shared), {**INITIAL_ROUTES, "nte": "d" * 16})
+
+            # Exercise a real later checkpoint, then atomically split its latest
+            # state in another checkout rather than reverting the pre-migration tip.
+            git("pull", "--ff-only", "origin", branch)
+            self.assertEqual(checkout_storage_mode(root, state_path=root / "state/state.json", check_worktree=True), "shared")
+            self.assertIsInstance(ledger_for_checkout(root, branch), ExperimentalSharedGitLedger)
+            with self.assertRaises(ValueError):
+                checkout_storage_mode(root, state_path=root / "other.json", check_worktree=True)
+            checkpoint = ExperimentalSharedGitLedger(root, branch)
+            self.assertTrue(asyncio.run(checkpoint.open()))
+            record = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
+                                     checkpoint.data["candidate_news"]["silverpalace"], [row("2")])
+            record["partial"] = {"id": "2", "signature": "b" * 64, "pages": 2,
+                                 "messages": ["102"], "inflight": True}
+            self.assertTrue(asyncio.run(checkpoint.checkpoint("silverpalace", record)))
+            asyncio.run(checkpoint.close())
+            git("pull", "--ff-only", "origin", branch)
+            state_path = root / "state/state.json"
+            current = json.loads(state_path.read_text())
+            current["codes"]["genshin"]["later"] = "kept"
+            state_path.write_text(json.dumps(current), encoding="utf-8")
+            self.assertTrue(asyncio.run(ExperimentalSharedPublisher(root, branch).publish()))
+            fresh = base / "rollback"
+            subprocess.run(["git", "clone", "-b", branch, str(remote), str(fresh)], cwd=base,
+                           capture_output=True, check=True)
+            latest = subprocess.run(["git", "rev-parse", "HEAD"], cwd=fresh, capture_output=True,
+                                    check=True).stdout.decode().strip()
+            self.assertFalse(asyncio.run(ExperimentalSharedRollback(fresh, branch).rollback(
+                INITIAL_ROUTES, expected_head=latest)))
+            self.assertFalse(asyncio.run(ExperimentalSharedRollback(fresh, branch).rollback(
+                {**INITIAL_ROUTES, "nte": "d" * 16}, expected_head=latest, writers_paused=True)))
+            self.assertTrue(asyncio.run(ExperimentalSharedRollback(fresh, branch).rollback(
+                INITIAL_ROUTES, expected_head=latest, writers_paused=True)))
+            recovered_state = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            recovered_ledger = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/candidate_news.json"))
+            self.assertEqual(recovered_state["codes"]["genshin"]["later"], "kept")
+            self.assertNotIn("candidate_news", recovered_state)
+            self.assertEqual(recovered_ledger["candidate_news"]["silverpalace"], record)
+            self.assertEqual(recovered_ledger["candidate_news"]["silverpalace"]["posted"]["1"]["messages"], ["101"])
+            self.assertTrue(recovered_ledger["candidate_news"]["silverpalace"]["partial"]["inflight"])
 
     def test_shared_monitor_reconciliation_preserves_both_writers_or_holds(self):
         ledger = initialized_ledger(INITIAL_ROUTES)
@@ -374,6 +421,10 @@ class CandidateDeliveryTests(unittest.TestCase):
             git("remote", "add", "origin", str(remote))
             git("push", "origin", "HEAD:refs/heads/test")
             original_head = git("rev-parse", "HEAD")
+            settings = load_settings({})
+            settings.state_path = path
+            with patch.object(runner, "authoritative_branch", return_value="test"):
+                self.assertEqual(monitor_preflight(root, settings), "shared")
             unchanged = ExperimentalSharedPublisher(root, "test")
             self.assertTrue(asyncio.run(unchanged.publish()))
             self.assertEqual(git("--git-dir", str(remote), "rev-parse", "refs/heads/test"), original_head)
@@ -383,6 +434,8 @@ class CandidateDeliveryTests(unittest.TestCase):
                                      original["candidate_news"]["silverpalace"], [row("1")])
             self.assertTrue(asyncio.run(checkpoint.checkpoint("silverpalace", queued)))
             asyncio.run(checkpoint.close())
+            with patch.object(runner, "authoritative_branch", return_value="test"), self.assertRaises(ValueError):
+                monitor_preflight(root, settings)  # detached checkpoint advanced the actual remote
             local = copy.deepcopy(original)
             local["codes"]["genshin"]["NEW"] = {"status": "posted"}
             path.write_text(json.dumps(local), encoding="utf-8")
@@ -456,6 +509,44 @@ class CandidateDeliveryTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), local_before)
                 self.assertEqual(seed.read_bytes(), seed_before)
 
+    def test_shared_checkpoint_and_publisher_work_with_shallow_actions_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            seed, remote = base / "seed", base / "remote.git"
+            seed.mkdir()
+
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+
+            git(seed, "init", "--bare", str(remote))
+            git(seed, "init", "-b", "test")
+            git(seed, "config", "user.name", "Test")
+            git(seed, "config", "user.email", "test@example.invalid")
+            (seed / "state").mkdir()
+            initial = prepare_shared_state('{"schema":1,"codes":{}}',
+                                           json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            (seed / "state/state.json").write_text(json.dumps(initial), encoding="utf-8")
+            git(seed, "add", "state")
+            git(seed, "commit", "-m", "initial")
+            git(seed, "remote", "add", "origin", str(remote))
+            git(seed, "push", "origin", "HEAD:refs/heads/test")
+            checkout = base / "shallow"
+            git(base, "clone", "--depth=1", "-b", "test", remote.as_uri(), str(checkout))
+            self.assertEqual(git(checkout, "rev-parse", "--is-shallow-repository").strip(), b"true")
+            local = copy.deepcopy(initial)
+            local["codes"]["genshin"] = {"SYNTHETIC": {"status": "posted"}}
+            (checkout / "state/state.json").write_text(json.dumps(local), encoding="utf-8")
+            writer = ExperimentalSharedGitLedger(checkout, "test")
+            self.assertTrue(asyncio.run(writer.open()))
+            queued = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
+                                     initial["candidate_news"]["silverpalace"], [row("1")])
+            self.assertTrue(asyncio.run(writer.checkpoint("silverpalace", queued)))
+            asyncio.run(writer.close())
+            self.assertTrue(asyncio.run(ExperimentalSharedPublisher(checkout, "test").publish()))
+            saved = json.loads(git(seed, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(saved["codes"], local["codes"])
+            self.assertEqual(saved["candidate_news"]["silverpalace"], queued)
+
     def test_experimental_shared_publisher_holds_on_ambiguous_push_without_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -501,6 +592,187 @@ class CandidateDeliveryTests(unittest.TestCase):
             self.assertEqual(saved["codes"], modified["codes"])
             self.assertEqual(json.loads(path.read_text()), modified)
 
+    def test_shared_prototype_runner_publish_fresh_checkout_and_reviewed_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base, branch = Path(tmp), "test"
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+
+            git(root, "init", "--bare", str(remote))
+            git(root, "init", "-b", branch)
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            settings = load_settings({"NEWS_GAMES": "silverpalace", "NEWS_CANDIDATES_BACKFILL": "1",
+                                      "DISCORD_WEBHOOK_NEWS_SILVERPALACE": HOOK})
+            route = delivery.destination(settings, "silverpalace")[1]
+            routes = {**INITIAL_ROUTES, "silverpalace": route}
+            ledger = initialized_ledger(routes)
+            (root / "state/state.json").write_text('{"schema":1,"codes":{}}\n', encoding="utf-8")
+            (root / "state/candidate_news.json").write_text(json.dumps(ledger), encoding="utf-8")
+            git(root, "add", "state")
+            git(root, "commit", "-m", "initial")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            head = git(root, "rev-parse", "HEAD").decode().strip()
+            self.assertTrue(asyncio.run(ExperimentalSharedMigration(root, branch).migrate(
+                routes, expected_head=head, writers_paused=True)))
+            git(root, "pull", "--ff-only", "origin", branch)
+            settings.state_path = root / "state/state.json"
+            with (patch.object(runner, "authoritative_branch", return_value=branch),
+                  patch.object(runner, "_checkout_is_current", return_value=True)):
+                self.assertEqual(monitor_preflight(root, settings), "shared")
+                settings.state_path = root / "other.json"
+                with self.assertRaises(ValueError):
+                    monitor_preflight(root, settings)
+                settings.state_path = root / "state/state.json"
+            with patch.object(runner, "authoritative_branch", return_value=None), self.assertRaises(ValueError):
+                monitor_preflight(root, settings)
+            with (patch.object(runner, "authoritative_branch", return_value=branch),
+                  patch.object(runner, "_checkout_is_current", return_value=False), self.assertRaises(ValueError)):
+                monitor_preflight(root, settings)
+            state = State.load(settings.state_path)
+            state.data["codes"]["genshin"] = {"NEW": {"status": "posted"}}
+            state.save()
+            with self.assertRaises(ValueError):
+                monitor_preflight(root, settings)  # a shared checkout must be clean before posting
+            discovery = [[row("1")], [row("1"), row("2")]]
+            attempts, outcomes = [], ["ok", "ambiguous", "ok"]
+
+            async def discover(fetcher, source): return discovery[0]
+            async def render(fetcher, conf, source, candidate): return [payload(candidate["id"])], {}
+            async def sleep(seconds): pass
+
+            async def send(session, conf, source, card):
+                saved = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+                self.assertTrue(saved["candidate_news"][source]["partial"]["inflight"])
+                outcome = outcomes.pop(0)
+                attempts.append(outcome)
+                if outcome == "ambiguous":
+                    return SimpleNamespace(ok=False, ambiguous=True, message_id=None)
+                return SimpleNamespace(ok=True, ambiguous=False, message_id=str(100 + len(attempts)))
+
+            def ctx():
+                return SimpleNamespace(settings=settings, active=True, now=NOW, fetcher=None,
+                                       webhook=SimpleNamespace(session=None), report=[], warnings=[])
+
+            def fresh(name):
+                result = base / name
+                git(base, "clone", "-b", branch, str(remote), str(result))
+                return result
+
+            async def run_at(checkout):
+                context = ctx()
+                with (patch.object(runner, "ROOT", checkout), patch.object(runner, "authoritative_branch", return_value=branch),
+                      patch.object(runner.asyncio, "sleep", sleep), patch.object(delivery, "discover", discover),
+                      patch.object(delivery, "render_candidate_animated", render),
+                      patch.object(delivery, "send_candidate_once", send)):
+                    await runner.run_candidate_news(context)
+                return context
+
+            first = asyncio.run(run_at(root))
+            self.assertFalse(first.warnings)
+            with patch.object(runner, "authoritative_branch", return_value=branch):
+                self.assertEqual(asyncio.run(publish_monitor_state(root, settings)), "pushed")
+            saved = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(saved["codes"]["genshin"]["NEW"]["status"], "posted")
+            self.assertEqual(saved["candidate_news"]["silverpalace"]["posted"]["1"]["messages"], ["101"])
+            discovery.pop(0)
+            held = asyncio.run(run_at(fresh("held")))
+            self.assertTrue(held.warnings)
+            self.assertEqual(attempts, ["ok", "ambiguous"])
+            replay = asyncio.run(run_at(fresh("replay")))
+            self.assertTrue(replay.warnings)
+            self.assertEqual(attempts, ["ok", "ambiguous"])  # no blind retry
+            review = fresh("review")
+            inspect_env = {"RECOVERY_MODE": "inspect", "RECOVERY_SOURCE": "silverpalace"}
+            output = io.StringIO()
+            with (patch.dict("os.environ", inspect_env, clear=True), patch.object(recovery, "ROOT", review),
+                  patch.object(recovery, "load_settings", return_value=settings),
+                  patch.object(recovery, "authoritative_branch", return_value=branch), contextlib.redirect_stdout(output)):
+                asyncio.run(recovery.run_from_environment())
+            info = json.loads(output.getvalue())
+            self.assertTrue(info["inflight"])
+            resolve_env = {**inspect_env, "RECOVERY_MODE": "resolve", "RECOVERY_ARTICLE_ID": "2", "RECOVERY_PAGE": "1",
+                           "RECOVERY_SIGNATURE": info["signature"], "RECOVERY_RESOLUTION": "absent",
+                           "RECOVERY_WRITERS_PAUSED": "true", "RECOVERY_EVIDENCE_VERIFIED": "true"}
+            with (patch.dict("os.environ", resolve_env, clear=True), patch.object(recovery, "ROOT", review),
+                  patch.object(recovery, "load_settings", return_value=settings),
+                  patch.object(recovery, "authoritative_branch", return_value=branch), contextlib.redirect_stdout(io.StringIO())):
+                asyncio.run(recovery.run_from_environment())
+            resumed = asyncio.run(run_at(fresh("resumed")))
+            self.assertFalse(resumed.warnings)
+            self.assertEqual(attempts, ["ok", "ambiguous", "ok"])
+            saved = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(saved["candidate_news"]["silverpalace"]["posted"]["2"]["messages"], ["103"])
+            self.assertEqual(saved["codes"]["genshin"]["NEW"]["status"], "posted")
+            final = asyncio.run(run_at(fresh("final")))
+            self.assertFalse(final.warnings)
+            self.assertEqual(attempts, ["ok", "ambiguous", "ok"])
+
+    def test_shared_monitor_orchestration_preserves_ordinary_and_candidate_records(self):
+        from gamexpress import runner as monitor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            settings = load_settings({"ENABLED_FEATURES": "news", "NEWS_GAMES": "silverpalace",
+                                      "NEWS_CANDIDATES_BACKFILL": "1", "DISCORD_WEBHOOK_NEWS_SILVERPALACE": HOOK,
+                                      "STATE_PATH": str(root / "state/state.json")})
+            route = delivery.destination(settings, "silverpalace")[1]
+            routes = {**INITIAL_ROUTES, "silverpalace": route}
+            shared = prepare_shared_state('{"schema":1,"codes":{}}', json.dumps(initialized_ledger(routes)), routes)
+            (root / "state/state.json").write_text(json.dumps(shared), encoding="utf-8")
+            git("add", "state")
+            git("commit", "-m", "initial")
+            git("remote", "add", "origin", str(remote))
+            git("push", "origin", "HEAD:refs/heads/test")
+            sends = []
+
+            async def ordinary_news(ctx):
+                ctx.state.data["codes"]["genshin"] = {"SYNTHETIC": {"status": "posted", "last_seen": ctx.now}}
+                ctx.state.save()
+
+            async def discover(fetcher, source): return [row("1", "2026-01-01")]
+            async def render(fetcher, config, source, candidate): return [payload(candidate["id"])], {}
+            async def sleep(seconds): pass
+
+            async def send(session, config, source, card):
+                saved = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+                self.assertNotIn("genshin", saved["codes"])  # candidate checkpoint did not publish ordinary memory
+                self.assertTrue(saved["candidate_news"][source]["partial"]["inflight"])
+                sends.append(card)
+                return SimpleNamespace(ok=True, ambiguous=False, message_id="101")
+
+            with (patch.object(monitor, "run_news", ordinary_news), patch.object(runner, "ROOT", root),
+                  patch.object(runner, "authoritative_branch", return_value="test"),
+                  patch.object(runner.asyncio, "sleep", sleep), patch.object(delivery, "discover", discover),
+                  patch.object(delivery, "render_candidate_animated", render),
+                  patch.object(delivery, "send_candidate_once", send)):
+                context = asyncio.run(monitor.run_once(settings))
+            self.assertFalse(context.errors)
+            self.assertFalse(context.warnings)
+            self.assertEqual(len(sends), 1)
+            with patch.object(runner, "authoritative_branch", return_value="test"):
+                self.assertEqual(asyncio.run(publish_monitor_state(root, settings)), "pushed")
+            saved = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(saved["codes"]["genshin"]["SYNTHETIC"]["status"], "posted")
+            self.assertEqual(saved["candidate_news"]["silverpalace"]["posted"]["1"]["messages"], ["101"])
+            self.assertTrue(saved["heartbeat"].get("last_success"))
+
     def test_experimental_shared_checkpoint_refuses_both_authoritative_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -525,9 +797,23 @@ class CandidateDeliveryTests(unittest.TestCase):
             git("remote", "add", "origin", str(remote))
             git("push", "origin", "HEAD:refs/heads/test")
             shared = ExperimentalSharedGitLedger(root, "test")
+            with self.assertRaises(ValueError):
+                checkout_storage_mode(root)
             self.assertFalse(asyncio.run(shared.open()))
             self.assertTrue(shared.poisoned)
             self.assertFalse(asyncio.run(shared.initialize_empty(INITIAL_ROUTES)))
+
+    def test_monitor_preflight_holds_when_configured_candidate_ledger_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-b", "test"], cwd=root, capture_output=True, check=True)
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                            "commit", "--allow-empty", "-m", "initial"], cwd=root, capture_output=True, check=True)
+            settings = load_settings({"NEWS_GAMES": "silverpalace", "NEWS_CANDIDATES_BACKFILL": "1"})
+            with self.assertRaises(ValueError):
+                monitor_preflight(root, settings)
+            settings = load_settings({"NEWS_GAMES": "genshin"})
+            self.assertEqual(monitor_preflight(root, settings), "separate")
 
     def test_combined_file_is_not_a_drop_in_replacement_for_isolated_ledger(self):
         ledger = IsolatedGitLedger(ROOT, "test")
@@ -1228,6 +1514,81 @@ class CandidateDeliveryTests(unittest.TestCase):
         self.assertNotIn("curl", commands)
         self.assertNotIn("discord", commands.lower())
 
+    def test_shared_monitor_protocol_rejects_incompatible_workflow(self):
+        text = (ROOT / ".github/workflows/monitor.yml").read_text(encoding="utf-8")
+        expected = recovery.SHARED_MONITOR_PROTOCOL_SHA256
+        self.assertEqual(recovery._shared_monitor_protocol(text), expected)
+        self.assertNotEqual(recovery._shared_monitor_protocol(text.replace("candidate_news_checkpoint publish", "unsafe")), expected)
+        import re
+        pins_changed = re.sub(r"(?m)^(\s*uses:\s*\S+@)[0-9a-f]{40}[^\n]*$", r"\g<1>" + "a" * 40 + " # v9.9.9", text)
+        pins_changed = pins_changed.replace("python-version: '3.15.2'", "python-version: '3.15.3'")
+        self.assertEqual(recovery._shared_monitor_protocol(pins_changed), expected)
+
+    def test_attended_shared_transition_requires_exact_head_approval_and_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+
+            git(root, "init", "--bare", str(remote))
+            git(root, "init", "-b", "test")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/monitor.yml").write_bytes((ROOT / ".github/workflows/monitor.yml").read_bytes())
+            hooks = {"nte": HOOK,
+                     "endfield": "https://discord.com/api/webhooks/222222222222222222/bbbbbbbbbbbbbbbbbbbb",
+                     "silverpalace": "https://discord.com/api/webhooks/333333333333333333/cccccccccccccccccccc"}
+            settings = load_settings({f"DISCORD_WEBHOOK_NEWS_{name.upper()}": hook for name, hook in hooks.items()})
+            routes = {name: delivery.destination(settings, name)[1] for name in hooks}
+            initial = initialized_ledger(routes)
+            (root / "state/state.json").write_text('{"schema":1,"codes":{"old":{}}}', encoding="utf-8")
+            (root / "state/candidate_news.json").write_text(json.dumps(initial), encoding="utf-8")
+            git(root, "add", "state", ".github")
+            git(root, "commit", "-m", "initial")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            head = git(root, "rev-parse", "HEAD").decode().strip()
+            env = {"RECOVERY_MODE": "migrate", "RECOVERY_WRITERS_PAUSED": "true",
+                   "RECOVERY_EVIDENCE_VERIFIED": "true", "RECOVERY_INIT_CONFIRM": "MIGRATE_SHARED_STATE",
+                   "RECOVERY_SIGNATURE": head}
+            output = io.StringIO()
+            with (patch.dict("os.environ", env, clear=True), patch.object(recovery, "ROOT", root),
+                  patch.object(recovery, "load_settings", return_value=settings),
+                  patch.object(recovery, "authoritative_branch", return_value="test"),
+                  patch.object(delivery, "send_candidate_once", side_effect=AssertionError("transition cannot send")),
+                  contextlib.redirect_stdout(output)):
+                self.assertTrue(recovery._shared_monitor_ready(root))
+                for change in ({"RECOVERY_WRITERS_PAUSED": "false"}, {"RECOVERY_EVIDENCE_VERIFIED": "false"},
+                               {"RECOVERY_INIT_CONFIRM": ""}, {"RECOVERY_SIGNATURE": head[:7]}):
+                    with patch.dict("os.environ", change), self.assertRaises(delivery.DeliveryHold):
+                        asyncio.run(recovery.run_from_environment())
+                with patch.object(recovery, "_shared_monitor_ready", return_value=False), self.assertRaises(delivery.DeliveryHold):
+                    asyncio.run(recovery.run_from_environment())
+                self.assertEqual(git(root, "--git-dir", str(remote), "rev-parse", "refs/heads/test").decode().strip(), head)
+                asyncio.run(recovery.run_from_environment())
+            shared = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(shared["candidate_news"], initial["candidate_news"])
+            fresh = base / "fresh"
+            git(base, "clone", "-b", "test", str(remote), str(fresh))
+            new_head = git(fresh, "rev-parse", "HEAD").decode().strip()
+            rollback_env = {**env, "RECOVERY_MODE": "rollback", "RECOVERY_INIT_CONFIRM": "ROLLBACK_SHARED_STATE",
+                            "RECOVERY_SIGNATURE": new_head}
+            with (patch.dict("os.environ", rollback_env, clear=True), patch.object(recovery, "ROOT", fresh),
+                  patch.object(recovery, "load_settings", return_value=settings),
+                  patch.object(recovery, "authoritative_branch", return_value="test"),
+                  patch.object(delivery, "send_candidate_once", side_effect=AssertionError("transition cannot send")),
+                  contextlib.redirect_stdout(output)):
+                asyncio.run(recovery.run_from_environment())
+            restored = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/candidate_news.json"))
+            self.assertEqual(restored, initial)
+            self.assertNotIn(HOOK, output.getvalue())
+            self.assertIn("without Discord sends", output.getvalue())
+
     def test_stale_writer_and_crash_hold_until_reviewed_git_reconciliation(self):
         branch = "arena/98b5f4e1-game-express"
         with tempfile.TemporaryDirectory() as tmp:
@@ -1347,6 +1708,12 @@ class CandidateDeliveryTests(unittest.TestCase):
             asyncio.run(catchup.run_from_environment())
 
     def test_attended_catchup_integrates_runner_and_local_git_without_discord(self):
+        self._exercise_attended_catchup("separate")
+
+    def test_shared_attended_catchup_integrates_runner_and_local_git_without_discord(self):
+        self._exercise_attended_catchup("shared")
+
+    def _exercise_attended_catchup(self, storage):
         branch = "arena/98b5f4e1-game-express"
         hooks = {"nte": HOOK,
                  "endfield": "https://discord.com/api/webhooks/222222222222222222/bbbbbbbbbbbbbbbbbbbb",
@@ -1376,8 +1743,15 @@ class CandidateDeliveryTests(unittest.TestCase):
             git(seed, "config", "user.name", "Test")
             git(seed, "config", "user.email", "test@example.invalid")
             (seed / "state").mkdir()
-            records = {source: empty_record(source, delivery.destination(settings, source)[1]) for source in hooks}
-            (seed / "state/candidate_news.json").write_text(json.dumps({"schema": 1, "candidate_news": records}))
+            routes = {source: delivery.destination(settings, source)[1] for source in hooks}
+            records = {source: empty_record(source, routes[source]) for source in hooks}
+            source_ledger = {"schema": 1, "candidate_news": records}
+            if storage == "shared":
+                state_file = "state/state.json"
+                (seed / state_file).write_text(json.dumps(prepare_shared_state('{"schema":1}', json.dumps(source_ledger), routes)))
+            else:
+                state_file = "state/candidate_news.json"
+                (seed / state_file).write_text(json.dumps(source_ledger))
             git(seed, "add", "state")
             git(seed, "commit", "-m", "synthetic initialized ledger")
             git(seed, "remote", "add", "origin", str(remote))
@@ -1386,7 +1760,7 @@ class CandidateDeliveryTests(unittest.TestCase):
             async def discover(_fetcher, source): return copy.deepcopy(rows[source])
             async def render(_fetcher, _settings, _source, candidate): return [payload(candidate["id"])], {}
             async def send(_session, _settings, source, _payload, *, files=None):
-                saved = json.loads(git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:state/candidate_news.json"))
+                saved = json.loads(git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:{state_file}"))
                 self.assertTrue(saved["candidate_news"][source]["partial"]["inflight"])
                 sends.append(source)
                 if ambiguous[0]:
@@ -1401,7 +1775,7 @@ class CandidateDeliveryTests(unittest.TestCase):
                   patch("aiohttp.ClientSession.post", no_post), contextlib.redirect_stdout(io.StringIO())):
                 asyncio.run(catchup.run_from_environment())
                 self.assertEqual(sends, list(catchup.SOURCES) * 2)
-                final = json.loads(git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:state/candidate_news.json"))
+                final = json.loads(git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:{state_file}"))
                 self.assertTrue(all(len(final["candidate_news"][source]["posted"]) == 2 for source in hooks))
                 rows["endfield"].append({"id": "3", "title": "Official 3", "ts": NOW - 7})
                 ambiguous[0] = True
@@ -1441,6 +1815,12 @@ class CandidateDeliveryTests(unittest.TestCase):
         self.assertIn("CATCHUP_WRITERS_PAUSED", steps[-1]["env"])
 
     def test_crashed_process_holds_after_restart_and_reviewed_resolution(self):
+        self._exercise_crashed_process("separate")
+
+    def test_shared_crashed_process_holds_after_restart_and_reviewed_resolution(self):
+        self._exercise_crashed_process("shared")
+
+    def _exercise_crashed_process(self, storage):
         """A fresh process sees a durable intent after a simulated crash; no network POSTs."""
         branch = "arena/98b5f4e1-game-express"
         script = r"""
@@ -1450,7 +1830,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 from gamexpress import candidate_news_delivery as delivery, candidate_news_recovery as recovery, candidate_news_runner as runner
-from gamexpress.candidate_news_checkpoint import IsolatedGitLedger
+from gamexpress.candidate_news_checkpoint import ledger_for_checkout
 from gamexpress.cards import news_payloads
 from gamexpress.config import Game, load_settings
 from gamexpress.models import Item
@@ -1476,7 +1856,7 @@ async def send(*args, **kwargs):
 async def no_sleep(_): pass
 async def main():
     if mode == "review":
-        ledger = IsolatedGitLedger(root, branch)
+        ledger = ledger_for_checkout(root, branch)
         assert await ledger.open()
         try:
             inspected = recovery.inspect_record(ledger, "silverpalace", route)
@@ -1517,8 +1897,16 @@ asyncio.run(main())
             (seed / "state").mkdir()
             settings = load_settings({"DISCORD_WEBHOOK_NEWS_SILVERPALACE": HOOK})
             route = delivery.destination(settings, "silverpalace")[1]
-            (seed / "state/candidate_news.json").write_text(json.dumps({"schema": 1, "candidate_news": {
-                "silverpalace": empty_record("silverpalace", route)}}), encoding="utf-8")
+            if storage == "shared":
+                routes = {**INITIAL_ROUTES, "silverpalace": route}
+                ledger = initialized_ledger(routes)
+                combined = prepare_shared_state('{"schema":1}', json.dumps(ledger), routes)
+                state_file = "state/state.json"
+                (seed / state_file).write_text(json.dumps(combined), encoding="utf-8")
+            else:
+                state_file = "state/candidate_news.json"
+                (seed / state_file).write_text(json.dumps({"schema": 1, "candidate_news": {
+                    "silverpalace": empty_record("silverpalace", route)}}), encoding="utf-8")
             git(seed, "add", "state")
             git(seed, "commit", "-m", "initial synthetic ledger")
             git(seed, "remote", "add", "origin", str(remote))
@@ -1532,7 +1920,7 @@ asyncio.run(main())
 
             result = run("crash", seed)
             self.assertEqual(result.returncode, 71, result.stdout + result.stderr)
-            held_blob = git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:state/candidate_news.json")
+            held_blob = git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:{state_file}")
             held = json.loads(held_blob)["candidate_news"]["silverpalace"]
             self.assertTrue(held["partial"]["inflight"])
             self.assertEqual(marker.read_text(), "synthetic send called\n")
@@ -1542,7 +1930,7 @@ asyncio.run(main())
                 result = run(mode, checkout)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(marker.read_text(), "synthetic send called\n")
-            final_blob = git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:state/candidate_news.json")
+            final_blob = git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:{state_file}")
             final = json.loads(final_blob)["candidate_news"]["silverpalace"]
             self.assertEqual(final["posted"]["1"]["messages"], ["101"])
             self.assertIsNone(final["partial"])
@@ -2141,6 +2529,7 @@ asyncio.run(main())
               patch.object(runner, "standby_authority", return_value=("uesu/Auth", "main", "x" * 30)),
               patch.object(runner, "StandbyLedgerCheckout", FakeCheckout),
               patch.object(runner, "IsolatedGitLedger", FakeLedger),
+              patch("gamexpress.candidate_news_checkpoint.checkout_storage_mode", return_value="separate"),
               patch.object(delivery, "discover", side_effect=AssertionError("must not discover"))):
             gated = context()
             with patch.object(runner, "CANDIDATE_NEWS_READY", False), patch.object(FakeCheckout, "open", side_effect=AssertionError("no checkout")):
@@ -2175,6 +2564,7 @@ asyncio.run(main())
         with (patch.object(runner, "CANDIDATE_NEWS_READY", True), patch.object(runner, "IsolatedGitLedger", Ledger),
               patch.object(runner, "StandbyLedgerCheckout", Checkout),
               patch.object(runner, "standby_authority", return_value=("uesu/Auth", "main", "x" * 30)),
+              patch("gamexpress.candidate_news_checkpoint.checkout_storage_mode", return_value="separate"),
               patch.object(delivery, "discover", side_effect=AssertionError("route mismatch must hold first"))):
             for branch in ("main", None):
                 with patch.object(runner, "authoritative_branch", return_value=branch):

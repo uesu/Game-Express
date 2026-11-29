@@ -319,6 +319,13 @@ def _strict_json(content):
     return json.loads(content, object_pairs_hook=unique, parse_constant=invalid_constant)
 
 
+def _valid_main_state(value):
+    """Reject malformed known feature slots instead of letting State replace them."""
+    slots = ("heartbeat", "bootstrapped", "schedule", "codes", "icons", "news", "maintenance", "beta")
+    return (isinstance(value, dict) and type(value.get("schema")) is int and value["schema"] == 1
+            and all(key not in value or isinstance(value[key], dict) for key in slots))
+
+
 def prepare_shared_state(state_content, ledger_content, routes):
     """Build an exact shared-state candidate for offline review; never write or send.
 
@@ -327,7 +334,7 @@ def prepare_shared_state(state_content, ledger_content, routes):
     is rejected rather than guessed. Both inputs remain the rollback evidence.
     """
     state, ledger = _strict_json(state_content), _strict_json(ledger_content)
-    if (not isinstance(state, dict) or type(state.get("schema")) is not int or state["schema"] != 1
+    if (not _valid_main_state(state)
             or "candidate_news" in state or "candidate_news_storage" in state):
         raise ValueError("invalid or already migrated main state")
     if (not isinstance(ledger, dict) or set(ledger) != {"schema", "candidate_news"}
@@ -368,8 +375,7 @@ def prepare_separate_state(shared_content, routes):
 
 def _parse_shared_state(content):
     value = _strict_json(content)
-    if (not isinstance(value, dict) or type(value.get("schema")) is not int or value["schema"] != 1
-            or value.get("candidate_news_storage") != "shared-v1"):
+    if not _valid_main_state(value) or value.get("candidate_news_storage") != "shared-v1":
         raise ValueError("invalid shared ledger")
     records = value.get("candidate_news")
     if not isinstance(records, dict) or set(records) != SOURCES:
@@ -461,7 +467,7 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
     would discard evidence and is not a safe rollback.
     """
 
-    def _migrate(self, routes, expected_head, writers_paused):
+    def _migrate(self, routes, expected_head, writers_paused, *, rollback=False):
         import tempfile
 
         try:
@@ -479,30 +485,47 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
             for path in (self.LEDGER, self.OLD_LEDGER):
                 entry = self._git(self.root, "ls-tree", "HEAD", "--", path)
                 working = self.root / path
-                if (entry.returncode or not entry.stdout.startswith(b"100644 blob ")
-                        or working.is_symlink() or working.parent.is_symlink() or not working.is_file()):
+                if entry.returncode or working.is_symlink() or working.parent.is_symlink():
+                    return False
+                if rollback and path == self.OLD_LEDGER:
+                    if entry.stdout or working.exists():
+                        return False
+                elif not entry.stdout.startswith(b"100644 blob ") or not working.is_file():
                     return False
             state_blob = self._git(self.root, "show", f"HEAD:{self.LEDGER}")
-            candidate_blob = self._git(self.root, "show", f"HEAD:{self.OLD_LEDGER}")
-            if state_blob.returncode or candidate_blob.returncode:
+            if state_blob.returncode:
                 return False
-            combined = prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes)
+            if rollback:
+                new_state, new_ledger = prepare_separate_state(state_blob.stdout, routes)
+            else:
+                candidate_blob = self._git(self.root, "show", f"HEAD:{self.OLD_LEDGER}")
+                if candidate_blob.returncode:
+                    return False
+                new_state = prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes)
+                new_ledger = None
             self._temp = tempfile.TemporaryDirectory(prefix="shared-migration-")
             self.worktree = Path(self._temp.name) / "worktree"
             if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
                 return False
             (self.worktree / self.LEDGER).write_text(
-                json.dumps(combined, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
-            if (self._git(self.worktree, "add", "--", self.LEDGER).returncode
-                    or self._git(self.worktree, "rm", "--", self.OLD_LEDGER).returncode):
+                json.dumps(new_state, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            if rollback:
+                (self.worktree / self.OLD_LEDGER).write_text(
+                    json.dumps(new_ledger, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+                staged_ok = self._git(self.worktree, "add", "--", self.LEDGER, self.OLD_LEDGER).returncode == 0
+            else:
+                staged_ok = (self._git(self.worktree, "add", "--", self.LEDGER).returncode == 0
+                             and self._git(self.worktree, "rm", "--", self.OLD_LEDGER).returncode == 0)
+            if not staged_ok:
                 return False
             staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
             if staged.returncode or set(filter(None, staged.stdout.split(b"\0"))) != {
                     self.LEDGER.encode(), self.OLD_LEDGER.encode()}:
                 return False
+            operation = "rollback shared state" if rollback else "migrate shared state"
             commit = self._git(self.worktree, "-c", "user.name=github-actions[bot]",
                                "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                               "commit", "-m", f"auto: migrate shared state {secrets.token_hex(16)} [skip ci]")
+                               "commit", "-m", f"auto: {operation} {secrets.token_hex(16)} [skip ci]")
             if commit.returncode or self._git(self.worktree, "push", "origin", f"HEAD:refs/heads/{self.branch}").returncode:
                 return False
             final = self._head(self.worktree)
@@ -518,6 +541,21 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
         return ok
 
 
+class ExperimentalSharedRollback(ExperimentalSharedMigration):
+    """Split the current shared state in one commit, not a revert to old history.
+
+    Offline prototype only: callers must also ensure the deployed runtime supports
+    the separate ledger before restarting writers. A failed push is ambiguous.
+    """
+
+    async def rollback(self, routes, *, expected_head, writers_paused=False):
+        ok = await asyncio.to_thread(self._migrate, routes, expected_head, writers_paused, rollback=True)
+        if not ok:
+            self.poisoned = True
+        await asyncio.to_thread(self._close)
+        return ok
+
+
 class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
     """Offline prototype for publishing ordinary monitor state after checkpoints.
 
@@ -527,6 +565,10 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
     """
 
     SEED = "config/program_announcements.json"
+
+    def __init__(self, root, branch, *, git_env=None):
+        super().__init__(root, branch, git_env=git_env)
+        self.result = None
 
     def _publish(self):
         import tempfile
@@ -588,7 +630,10 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
             if (not seed_changed
                     and json.dumps(merged, sort_keys=True, ensure_ascii=False)
                     == json.dumps(_parse_shared_state(remote_blob.stdout), sort_keys=True, ensure_ascii=False)):
-                return self._remote() == remote_head
+                if self._remote() == remote_head:
+                    self.result = "unchanged"
+                    return True
+                return False
             self._temp = tempfile.TemporaryDirectory(prefix="shared-publisher-")
             self.worktree = Path(self._temp.name) / "worktree"
             if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), remote_head.decode()).returncode:
@@ -610,7 +655,10 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
                 if commit.returncode or self._git(self.worktree, "push", "origin", f"HEAD:refs/heads/{self.branch}").returncode:
                     return False
             final = self._head(self.worktree)
-            return final is not None and self._remote() == final
+            if final is not None and self._remote() == final:
+                self.result = "pushed" if staged.stdout else "unchanged"
+                return True
+            return False
         except (OSError, ValueError, TypeError, UnicodeError, subprocess.SubprocessError):
             return False
 
@@ -620,6 +668,59 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
             self.poisoned = True
         await asyncio.to_thread(self._close)
         return ok
+
+
+def checkout_storage_mode(root, *, state_path=None, check_worktree=False, git_env=None):
+    """Inspect the committed format; ambiguous or malformed shared state holds.
+
+    When `check_worktree` is set, verify the shared file and configured monitor
+    path before any live feature runs. Separate-file installations retain their
+    existing initialization behavior. Never infer shared mode from a local edit.
+    """
+    root = Path(root).resolve()
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=30, check=False, env=git_env)
+
+    state_tree = git("ls-tree", "HEAD", "--", "state/state.json")
+    old_tree = git("ls-tree", "HEAD", "--", "state/candidate_news.json")
+    if state_tree.returncode or old_tree.returncode:
+        raise ValueError("state tree unavailable")
+    if not state_tree.stdout:
+        if check_worktree and old_tree.stdout:
+            raise ValueError("main state missing while candidate ledger exists")
+        return "separate"
+    if not state_tree.stdout.startswith(b"100644 blob "):
+        raise ValueError("invalid state file mode")
+    blob = git("show", "HEAD:state/state.json")
+    if blob.returncode:
+        raise ValueError("state blob unavailable")
+    parsed = _strict_json(blob.stdout)
+    if not isinstance(parsed, dict):
+        raise ValueError("invalid main state")
+    if "candidate_news_storage" not in parsed:
+        if "candidate_news" in parsed:
+            raise ValueError("ambiguous candidate records in main state")
+        return "separate"
+    _parse_shared_state(blob.stdout)
+    if old_tree.stdout:
+        raise ValueError("both candidate ledgers exist")
+    if check_worktree:
+        path = root / "state/state.json"
+        if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
+                or (state_path is not None and Path(state_path).resolve() != path)
+                or path.read_bytes() != blob.stdout):
+            raise ValueError("shared monitor checkout is not clean")
+    return "shared"
+
+
+def ledger_for_checkout(root, branch, *, git_env=None, isolated_cls=IsolatedGitLedger,
+                        shared_cls=ExperimentalSharedGitLedger):
+    """Select from committed format only; each selected writer enforces its own checks."""
+    mode = checkout_storage_mode(root, git_env=git_env)
+    cls = shared_cls if mode == "shared" else isolated_cls
+    return cls(root, branch, git_env=git_env) if git_env is not None else cls(root, branch)
 
 
 async def reconcile_checkpointed(ledger, source, route, *, article_id, page, signature, resolution, message_id=None):
@@ -641,3 +742,52 @@ async def reconcile_checkpointed(ledger, source, route, *, article_id, page, sig
     if not await ledger.checkpoint(source, corrected):
         raise DeliveryHold("reconciliation checkpoint not confirmed; inspect the authoritative branch")
     return corrected
+
+
+def monitor_preflight(root, settings):
+    """Fail before live features if a shared checkout cannot be trusted."""
+    from .candidate_news_runner import _checkout_is_current, authoritative_branch
+
+    mode = checkout_storage_mode(root, state_path=settings.state_path, check_worktree=True)
+    if mode == "shared":
+        branch = authoritative_branch(settings, root)
+        if branch is None or not _checkout_is_current(root, branch):
+            raise ValueError("shared primary authority unavailable or stale")
+    elif settings.env.get("NEWS_CANDIDATES_BACKFILL", "").strip() == "1" and settings.news_games & SOURCES:
+        tree = subprocess.run(["git", "ls-tree", "HEAD", "--", "state/candidate_news.json"], cwd=root,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+        if tree.returncode or not tree.stdout.startswith(b"100644 blob "):
+            raise ValueError("configured candidate ledger missing")
+    return mode
+
+
+async def publish_monitor_state(root, settings):
+    """Publish shared monitor state without overwriting detached checkpoints."""
+    from .candidate_news_runner import authoritative_branch
+
+    if checkout_storage_mode(root) != "shared" or settings.state_path.resolve() != Path(root).resolve() / "state/state.json":
+        raise ValueError("shared state path required")
+    branch = authoritative_branch(settings, root)
+    if branch is None:
+        raise ValueError("shared primary authority unavailable")
+    publisher = ExperimentalSharedPublisher(root, branch)
+    if not await publisher.publish() or publisher.result not in ("pushed", "unchanged"):
+        raise ValueError("shared state publication not confirmed")
+    return publisher.result
+
+
+if __name__ == "__main__":
+    import sys
+
+    from .config import ROOT, load_settings
+
+    try:
+        if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "publish"):
+            raise ValueError("invalid command")
+        settings = load_settings()
+        if sys.argv[1] == "preflight":
+            print("mode=" + monitor_preflight(ROOT, settings))
+        else:
+            print("result=" + asyncio.run(publish_monitor_state(ROOT, settings)))
+    except Exception:  # noqa: BLE001 — never log secret-bearing environment or Git errors
+        raise SystemExit("Shared-state safety check held. Inspect the authoritative state before retry.") from None

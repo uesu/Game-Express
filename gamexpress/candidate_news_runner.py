@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import candidate_news_delivery as delivery
-from .candidate_news_checkpoint import IsolatedGitLedger
+from .candidate_news_checkpoint import IsolatedGitLedger, ledger_for_checkout
 from .config import ROOT
 
 # Release switch: ordinary use still requires explicit backfill opt-in, primary
@@ -195,9 +195,7 @@ async def run_candidate_news(ctx):
         return
     branch = authoritative_branch(settings, ROOT)
     standby_checkout = None
-    if branch is not None:
-        ledger = IsolatedGitLedger(ROOT, branch)
-    else:
+    if branch is None:
         standby = standby_authority(settings, ROOT)
         if standby is None:
             ctx.warnings.append("Candidate news: explicit primary repository/branch authority unavailable; no posts")
@@ -207,7 +205,15 @@ async def run_candidate_news(ctx):
         if not await standby_checkout.open():
             ctx.warnings.append("Candidate news: shared authority checkout unavailable; no posts")
             return
-        ledger = IsolatedGitLedger(standby_checkout.root, branch, git_env=standby_checkout.env)
+    try:
+        ledger_root = standby_checkout.root if standby_checkout is not None else ROOT
+        ledger_env = standby_checkout.env if standby_checkout is not None else None
+        ledger = ledger_for_checkout(ledger_root, branch, git_env=ledger_env, isolated_cls=IsolatedGitLedger)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        if standby_checkout is not None:
+            await standby_checkout.close()
+        ctx.warnings.append("Candidate news: invalid or ambiguous state format; no posts")
+        return
     if not await ledger.open():
         if standby_checkout is not None:
             await standby_checkout.close()

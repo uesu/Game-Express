@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from . import candidate_news_delivery as delivery
 from . import candidate_news_recovery as recovery
 from . import candidate_news_runner as runner
-from .candidate_news_checkpoint import IsolatedGitLedger
+from .candidate_news_checkpoint import IsolatedGitLedger, ledger_for_checkout
 from .config import ROOT, load_settings
 
 SOURCES = ("endfield", "nte", "silverpalace")
@@ -87,7 +87,7 @@ async def run_from_environment():
     async def inspect():
         if not await asyncio.to_thread(_refresh, branch):
             raise CatchupHold("authoritative branch update not confirmed")
-        ledger = IsolatedGitLedger(ROOT, branch)
+        ledger = ledger_for_checkout(ROOT, branch, isolated_cls=IsolatedGitLedger)
         if not await ledger.open():
             raise CatchupHold("authoritative ledger unavailable")
         try:

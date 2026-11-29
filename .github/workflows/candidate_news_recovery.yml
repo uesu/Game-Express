@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Inspect, preview without posting, resolve a hold, or initialize a first-install ledger
+        description: Inspect, preview, resolve, initialize, migrate or roll back state (never sends)
         type: choice
-        options: [inspect, preview, resolve, initialize]
+        options: [inspect, preview, resolve, initialize, migrate, rollback]
         default: inspect
       source:
-        description: Dedicated official-news source (ignored for initialization)
+        description: Dedicated news source (ignored for initialization or state transitions)
         type: choice
         options: [nte, endfield, silverpalace]
         required: true
@@ -23,7 +23,7 @@ on:
         description: Held page number from inspect (required to resolve)
         type: string
       signature:
-        description: Exact held payload signature from inspect (required to resolve)
+        description: Exact held payload signature to resolve, or full current branch HEAD SHA for a state transition
         type: string
       resolution:
         description: Delivered, or absent only when independently established
@@ -38,10 +38,10 @@ on:
         type: boolean
         default: false
       initialization_confirmation:
-        description: Type FIRST_INSTALL_BACKFILL only for a verified first install with approved historical backfill
+        description: FIRST_INSTALL_BACKFILL, MIGRATE_SHARED_STATE, or ROLLBACK_SHARED_STATE for the selected operation
         type: string
       evidence_verified:
-        description: Independently verified the exact destination and delivery outcome
+        description: Independently verified destinations and evidence, including backup and transition readiness
         type: boolean
         default: false
 

@@ -17900,6 +17900,14 @@ def test_prod_sync_workflow_and_tree_synchronizer_preserve_live_state_and_merge_
         (prod_root / "state" / "candidate_news.json").unlink()
         sync_mod.sync_tree(ROOT, prod_root, include_workflows=True)
         assert not (prod_root / "state" / "candidate_news.json").exists()
+        # After a shared-state transition, sync must preserve the combined file
+        # and must not recreate the retired candidate ledger.
+        shared_payload = b'{"schema":1,"candidate_news_storage":"shared-v1","candidate_news":{"synthetic":"keep"}}\n'
+        (prod_root / "state" / "state.json").write_bytes(shared_payload)
+        sync_mod.sync_tree(ROOT, prod_root, include_workflows=True)
+        assert (prod_root / "state" / "state.json").read_bytes() == shared_payload
+        assert not (prod_root / "state" / "candidate_news.json").exists()
+        (prod_root / "state" / "state.json").write_bytes(live_state_payload)
         (prod_root / "state" / "candidate_news.json").write_bytes(candidate_state_payload)
 
         # Monotonic workflow pin guard: newer prod Dependabot / python_version_bump pins
@@ -25155,7 +25163,7 @@ def test_live_persistence_summary_reports_observed_outcomes():
         bindir = root / 'bin'
         bindir.mkdir()
         git = bindir / 'git'
-        git.write_text('#!/bin/sh\ncase "$1 $2" in\n'
+        git.write_text('#!/bin/sh\nprintf "git\\n" >> "$RUN_LOG"\ncase "$1 $2" in\n'
                        '  "add state/state.json") [ "$MODE" != state_add_failed ] && exit 0; exit 1 ;;\n'
                        '  "add -f") [ "$MODE" != seed_add_failed ] && exit 0; exit 1 ;;\n'
                        '  "diff --cached") [ "$MODE" = unchanged ] && exit 0; exit 1 ;;\n'
@@ -25165,9 +25173,14 @@ def test_live_persistence_summary_reports_observed_outcomes():
         sleep = bindir / 'sleep'
         sleep.write_text('#!/bin/sh\nexit 0\n')
         sleep.chmod(0o755)
-        output, report = root / 'output', root / 'summary'
+        python = bindir / 'python'
+        python.write_text('#!/bin/sh\nprintf "python %s\\n" "$*" >> "$RUN_LOG"\n'
+                          '[ "$MODE" != shared_failure ] || exit 1\nprintf "result=pushed\\n"\n')
+        python.chmod(0o755)
+        output, report, run_log = root / 'output', root / 'summary', root / 'run-log'
         env = {**os.environ, 'PATH': str(bindir) + ':' + os.environ['PATH'],
-               'GITHUB_OUTPUT': str(output), 'GITHUB_STEP_SUMMARY': str(report), 'GITHUB_REF_NAME': 'main'}
+               'GITHUB_OUTPUT': str(output), 'GITHUB_STEP_SUMMARY': str(report), 'GITHUB_REF_NAME': 'main',
+               'SHARED_STORAGE_MODE': 'separate', 'RUN_LOG': str(run_log)}
         cases = [('unchanged', 0, 'unchanged', 'no staged changes observed'),
                  ('pushed', 0, 'pushed', 'committed and pushed'),
                  ('failed', 1, '', 'failed — inspect'),
@@ -25184,6 +25197,20 @@ def test_live_persistence_summary_reports_observed_outcomes():
             env.update(PERSIST_OUTCOME='success' if exit_code == 0 else 'failure', PERSIST_RESULT=observed)
             subprocess.run(['bash', '-e', '-c', summary], env=env, check=True)
             assert expected_text in report.read_text()
+        for mode, exit_code in (('shared_success', 0), ('shared_failure', 1)):
+            output.write_text('')
+            run_log.write_text('')
+            env.update(MODE=mode, SHARED_STORAGE_MODE='shared')
+            result = subprocess.run(['bash', '-e', '-c', persist], env=env, capture_output=True, check=False)
+            assert result.returncode == exit_code
+            assert run_log.read_text() == 'python -m gamexpress.candidate_news_checkpoint publish\n'
+            assert output.read_text().strip() == ('result=pushed' if exit_code == 0 else '')
+        output.write_text('')
+        run_log.write_text('')
+        env.update(MODE='unknown', SHARED_STORAGE_MODE='')
+        result = subprocess.run(['bash', '-e', '-c', persist], env=env, capture_output=True, check=False)
+        assert result.returncode == 1 and not run_log.read_text()
+        assert b'storage mode not confirmed' in result.stdout
         for outcome in ('skipped', 'cancelled', ''):
             report.write_text('')
             env.update(PERSIST_OUTCOME=outcome, PERSIST_RESULT='')
@@ -25194,6 +25221,53 @@ def test_live_persistence_summary_reports_observed_outcomes():
         assert result.returncode == 0
         assert b'Could not append repository persistence summary' in result.stderr
         assert b'::error::' not in result.stdout and b'::warning::' not in result.stdout
+
+
+def test_shared_state_failure_evidence_is_bounded_and_never_blindly_restored():
+    import os
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    import yaml
+
+    workflow = yaml.load(Path('.github/workflows/monitor.yml').read_text(), Loader=yaml.BaseLoader)
+    steps = workflow['jobs']['monitor']['steps']
+    capture = next(s for s in steps if s.get('name') == 'Preserve held shared-state evidence')
+    upload = next(s for s in steps if s.get('name') == 'Upload held shared-state evidence')
+    for step in (capture, upload):
+        assert "steps.state_mode.outputs.mode == 'shared'" in step['if']
+        assert "steps.persist_state.outcome == 'failure'" in step['if']
+        assert "inputs.mode == 'live'" in step['if']
+    assert upload['uses'].startswith('actions/upload-artifact@')
+    assert upload['with']['retention-days'] == '7'
+    assert upload['with']['if-no-files-found'] == 'error'
+    assert upload['with']['path'] == '${{ runner.temp }}/shared-state-held/'
+    assert 'restore' not in capture['run'].lower().replace('restoration', '')
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / 'state').mkdir()
+        (root / 'config').mkdir()
+        (root / 'bin').mkdir()
+        (root / 'state/state.json').write_text('{"synthetic":"state"}')
+        (root / 'config/program_announcements.json').write_text('{"synthetic":"seed"}')
+        git = root / 'bin/git'
+        git.write_text('#!/bin/sh\nprintf "synthetic-base-head\\n"\n')
+        git.chmod(0o755)
+        env = {**os.environ, 'PATH': str(root / 'bin') + ':' + os.environ['PATH'],
+               'RUNNER_TEMP': str(root), 'GITHUB_REF': 'refs/heads/test'}
+        result = subprocess.run(['bash', '-e', '-c', capture['run']], cwd=root, env=env, capture_output=True)
+        assert result.returncode == 0
+        folder = root / 'shared-state-held'
+        assert (folder / 'state.json').read_text() == '{"synthetic":"state"}'
+        assert (folder / 'program_announcements.json').read_text() == '{"synthetic":"seed"}'
+        assert (folder / 'base-head.txt').read_text().strip() == 'synthetic-base-head'
+        assert (folder / 'base-ref.txt').read_text().strip() == 'refs/heads/test'
+        assert b'inspect remote and Discord' in result.stdout
+        (root / 'state/state.json').unlink()
+        (root / 'state/state.json').symlink_to(root / 'config/program_announcements.json')
+        result = subprocess.run(['bash', '-e', '-c', capture['run']], cwd=root, env=env, capture_output=True)
+        assert result.returncode != 0 and b'unsafe to capture' in result.stdout
 
 
 def test_wuwa_labelled_maintenance_time_range_cross_day_dual_tz_and_subsystem_maint_filter():
