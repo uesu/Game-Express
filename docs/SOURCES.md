@@ -613,7 +613,7 @@ with one body image and unchanged production state; the test is locked against r
   explicit expiry and in-game redemption instructions; Endfield `ENDFIELD4PC` is labelled PC-only.
   They are still guarded by `ready: false` because neither source independence nor a complete
   first baseline has been demonstrated. The current trackers are conservatively one family, not
-  three votes; adding a destination does not enable fetching, seeding or sending. No game-account
+  multiple votes, including unverified Reddit witnesses; adding a destination does not enable fetching, seeding or sending. No game-account
   redemption has been tested. Other platform/region restrictions may not be captured.
 - [Read-only runner parser test 46260836957](https://github.com/uesu/Game-Express/actions/runs/46260836957)
   ran the actual adapters. OGC returned five Endfield codes and an empty NTE list; Gachafeed returned
@@ -629,7 +629,24 @@ with one body image and unchanged production state; the test is locked against r
   confirmed one explicitly labelled test message for each game using `FEATURE3_TEST_WEBHOOK`;
   no production state or route was used. This is delivery evidence, not visual inspection or live
   redemption validation. The temporary send scope was removed after that single invocation so it
-  cannot be inadvertently rerun from the final PR head.
+  cannot be inadvertently rerun from the final PR head. The owner supplied a screenshot of both
+  cards; the test did not supply `CODES_THUMBNAIL` or `CODES_MEDIA`, so the optional art was absent.
+  The shared current renderer supports both options, as in the owner's November 25 design example.
+- The NTE [Fandom code page](https://neverness-to-everness.fandom.com/wiki/Redemption_Codes) and
+  MediaWiki revision API were accessible to the page-fetching service. Its revision timestamp was
+  `2026-10-06T00:35:51Z`; it lists codes active that Gachafeed says expired. The new case-preserving
+  table parser rejects revisions older than seven days and malformed or time-zone-ambiguous dates;
+  revision age is not proof that any fresh revision is accurate. Page editors and upstream sites
+  retain their own credit; independence is not assumed.
+- The code-only draft uses the existing relay/Redlib reader for `NevernessToEverness`, `Endfield`
+  and `ArknightsEndfield`, and the existing X engine for official accounts
+  [NTE_GL](https://nte.perfectworld.com/en/article/news/gamebroad/20260611/262669.html) and
+  [AKEndfield](https://endfield.gryphline.com/en-us/news/5229). X requires author-matched external
+  detail and explicit labelled text, and ignores unknown deadlines; image-only/ambiguous cases can
+  be missed. Community posts are not official and can cite the same tracker: a November Reddit
+  [example](https://www.reddit.com/r/ArknightsEndfield/comments/1xspnxa/arknights_endfield_redemption_codes/)
+  explicitly credits Game8. No added tracker is activated for existing healthy HoYoverse/WuWa
+  code feeds; provenance, expired status and behavior there require independent validation first.
 - The monitor already passes repository secrets and variables through `GE_SECRETS_JSON` and
   `GE_VARS_JSON`; **no explicit workflow secret binding is required**. Dedicated destinations
   `DISCORD_WEBHOOK_CODES_NTE` and `DISCORD_WEBHOOK_CODES_ENDFIELD` must still be configured by
@@ -741,8 +758,8 @@ with one body image and unchanged production state; the test is locked against r
   Endfield, ArknightsEndfield and SilverPalaceOfficial. These are examples of relay delivery,
   not evidence of Game-Express consuming those records or continual per-target health. Merged defaults
   and aggregate polling alone do not prove every target is healthy. The optional
-  `INTAKE_QUIET_TARGETS=1` infers coverage by kind, not by each target. No subreddit,
-  official-author allowlist, or trust rule was added to Game-Express.
+  `INTAKE_QUIET_TARGETS=1` infers coverage by kind, not by each target. The earlier news-only
+  audit did not add subreddit or official-author trust to Game-Express.
 
   **Current relay versus Game-Express scope:** the newer Devvit defaults include
   `NevernessToEverness`, `Endfield` and `SilverPalaceOfficial`; the owner's screenshots show
@@ -750,19 +767,23 @@ with one body image and unchanged production state; the test is locked against r
   News-Express Twitter V3 code includes `NTE_GL`, `AKEndfield` and `SilverPalace_EN`; its Reddit
   V3 defaults include the three *leak* targets separately. Repository code does not prove live
   secrets or Devvit settings, and an intake record is not proof of delivery to an output channel.
-  Game-Express's current game configuration still lacks NTE and Endfield as active schedule/code/
-  maintenance games, so it does not yet target their Reddit or X feeds for those features; Silver
-  Palace remains website news only. A new offline reader regression checks synthetic versions of
-  the three relay record shapes and generic X account handling without registering any game,
-  allowing no community post to become official merely by arriving in the relay. Those mocked
-  checks are not source verification or live delivery. The existing reader is relay-first but
-  retains its fallback chain when a listing cannot be served; this audit does not change or disable it.
+  The guarded Feature 2 code-only draft now scopes the three named Reddit targets and the two X
+  accounts; schedule/maintenance/ordinary news remain isolated. No Reddit author is promoted to
+  official merely by posting in a community. The current News-Express repository's default Devvit
+  list includes `NevernessToEverness` and `Endfield`, but not `ArknightsEndfield`; live settings
+  cannot be independently enumerated here. A recent actual relay record is consumed first, but for
+  these three new targets an absent record triggers the fallback fleet even if quiet inference is
+  enabled; another subreddit's coverage is not assumed to prove theirs. Mocked relay-to-code tests
+  are not evidence of live delivery or continual per-target health.
 
 **Before implementation:** establish stable official listing/detail contracts, complete bounded
 pagination, UTC/timezone and media handling, safe bootstrap, outage/partial-response semantics and
 mocked end-to-end card/state tests. For schedule and maintenance, establish official program,
 version, preload and maintenance/server signals independently (including false-positive prevention);
 for codes, validate source families, availability, expiry, corroboration and in-game redemption.
+HoYoverse's [November 5 announcement](https://www.hoyolab.com/article/47328313) gives Honkai:
+Nexus Anima a **Spring 2027** launch window and says the exact date will be announced later; its
+November 25 closed beta is not a public launch. No guessed date or automatic enablement is added.
 The supplied production configuration inventory has no dedicated news/code/maintenance webhook
 secrets for these three games and no new game entries in the feature selection variables. The
 schedule mirror is optional; the primary schedule webhook is shared. Do not change secrets or

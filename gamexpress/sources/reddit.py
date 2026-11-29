@@ -41,6 +41,7 @@ import json
 import logging
 import math
 import re
+import time
 from calendar import timegm
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -53,7 +54,7 @@ from ..config import DEFAULT_REDDIT_ARCHIVE, Game, Settings
 from ..http import BROWSER_UA, Fetcher
 from ..models import CodeHit, Item
 from ..textutil import clean_text, dedupe, find_urls, find_versions, html_to_text, strip_invisible
-from .codes import extract_codes_from_text, sanitize
+from .codes import extract_codes_from_text, extract_exact_social_codes, sanitize
 
 log = logging.getLogger("gamexpress.reddit")
 
@@ -1125,7 +1126,10 @@ class RedditClient:
     async def _gather_listing(self, kind: str, target: str) -> list[dict] | None:
         # Devvit relay first: a healthy relay with records for this target IS the listing
         # (0 redlib / reddit.com requests); anything else falls through unchanged.
-        relay = await self.intake.listing(kind, target)
+        # New candidate targets may not be installed in the live relay's settings. An
+        # unrelated covered subreddit is not proof of their coverage; fall back when absent.
+        unproven = kind == "sub" and target.lower() in {"nevernesstoeverness", "endfield", "arknightsendfield"}
+        relay = await self.intake.listing(kind, target, allow_quiet=not unproven)
         if relay is not None:
             return relay
         merged: dict[str, dict] = {}
@@ -1622,7 +1626,7 @@ class RedditClient:
             author=found.get("author") or "",
         )
 
-    async def community_codes(self, subreddit: str) -> list[CodeHit] | None:
+    async def community_codes(self, subreddit: str, *, preserve_case: bool = False) -> list[CodeHit] | None:
         """Unverified `CodeHit(..., source='reddit')` extracted from recent `/r/<sub>/new` posts."""
         entries = await self.subreddit(subreddit)
         if entries is None:
@@ -1630,9 +1634,14 @@ class RedditClient:
         hits: list[CodeHit] = []
         seen: set[str] = set()
         for e in entries:
+            if preserve_case:
+                ts = e.get("ts")
+                now = time.time()
+                if not isinstance(ts, (int, float)) or ts <= 0 or ts > now + 3600 or ts < now - self.settings.lookback_hours * 3600:
+                    continue
             blob = f"{e.get('title') or ''}\n{e.get('text') or ''}"
-            found_codes = list(extract_codes_from_text(blob))
-            for link in e.get("links") or []:
+            found_codes = list(extract_exact_social_codes(blob) if preserve_case else extract_codes_from_text(blob))
+            for link in (() if preserve_case else e.get("links") or []):
                 m = _HOYO_REDEEM_LINK_RE.match(str(link or "").strip())
                 if m:
                     clean_code = sanitize(m.group(1))
@@ -1641,5 +1650,5 @@ class RedditClient:
             for code in found_codes:
                 if code not in seen:
                     seen.add(code)
-                    hits.append(CodeHit(code, "reddit", None))
+                    hits.append(CodeHit(code, "reddit", None, url=e.get("url") or ""))
         return hits

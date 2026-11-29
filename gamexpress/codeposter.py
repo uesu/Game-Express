@@ -25,13 +25,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 
 from .cards import codes_card, codes_chunk_size, codes_payloads, mark_test
 from .config import Game
 from .discord import webhook_fingerprint
 from .models import CodeHit
-from .sources.codes import VALIDATORS, extract_codes_from_text, family
+from .sources.codes import VALIDATORS, extract_codes_from_text, extract_exact_social_codes, family, social_expiry
 
 log = logging.getLogger("gamexpress.codes")
 
@@ -44,7 +45,7 @@ PENDING_DAYS = 14
 LAST_SEEN_GRANULARITY = 12 * 3600
 
 
-def official_hits_from_items(items) -> list[CodeHit]:
+def official_hits_from_items(items, *, preserve_case: bool = False, now: float | None = None) -> list[CodeHit]:
     hits: list[CodeHit] = []
     for it in items:
         if not it.official:
@@ -55,8 +56,15 @@ def official_hits_from_items(items) -> list[CodeHit]:
             src = it.source
         else:
             src = "hoyolab"
-        for code in extract_codes_from_text(it.full):
-            hits.append(CodeHit(code, src, None, verified=True, url=it.url))
+        extractor = extract_exact_social_codes if preserve_case else extract_codes_from_text
+        expired, until = social_expiry(it.full, now if now is not None else time.time()) if preserve_case else (False, None)
+        restricted = preserve_case and bool(re.search(
+            r"\b(?:region[- ](?:locked|only)|server[- ](?:locked|only)|(?:PC|mobile|Android|iOS|PS5)\s+only|"
+            r"only\s+(?:available|valid|redeemable)\s+(?:in|on|for))\b", it.full, re.I))
+        for code in extractor(it.full):
+            if restricted and not (it.game == "endfield" and code == "ENDFIELD4PC"):
+                continue
+            hits.append(CodeHit(code, src, None, verified=True, url=it.url, expired=expired, expires_at=until))
     return hits
 
 
@@ -146,7 +154,7 @@ async def run(ctx) -> None:
         answered_upstreams = {("ogc" if spec.split(":")[0] == "ogc-case" else spec.split(":")[0])
                               for spec, res in results.items() if res is not None}
         hits = drop_stale_copies(hits, results)
-        official = official_hits_from_items(ctx.items.get(game.key, []))
+        official = official_hits_from_items(ctx.items.get(game.key, []), preserve_case=bool(game.codes.get("codes_only")), now=now)
         hits.extend(official)
         if not reachable and not official:
             if any(x != "x" for x in specs):
@@ -158,7 +166,7 @@ async def run(ctx) -> None:
         if game.codes.get("codes_only"):
             # Public trackers may copy one another or the same undisclosed upstream.
             # Until per-code provenance is demonstrably independent, they are one vote.
-            tracker_sources = {"ogc", "gachafeed", "ntebuild"}
+            tracker_sources = {"ogc", "gachafeed", "ntebuild", "fandom", "reddit"}
             for info in grouped.values():
                 if info["sources"] & tracker_sources:
                     info["families"] -= {family(src) for src in tracker_sources}

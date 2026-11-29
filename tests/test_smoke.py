@@ -28461,6 +28461,14 @@ def test_code_only_games_route_and_cards():
     assert not active_code_games([], games, s)
     pc = cards.codes_card(games["endfield"], [{"code": "ENDFIELD4PC"}], s, gconfig.Ping(), 1)
     assert "PC only" in json.dumps(pc)
+    # Both candidates retain the new renderer's configured artwork and full-width media.
+    art = "https://example.com/feature2-thumb.gif"
+    media_url = "https://example.com/feature2-body.gif"
+    for key in ("nte", "endfield"):
+        decorated = settings(CODES_THUMBNAIL=art, CODES_MEDIA=media_url)
+        payload = cards.codes_card(games[key], [{"code": "Synthetic123"}], decorated, gconfig.Ping(), 1)
+        assert not cards.validate_payload(payload)
+        assert art in json.dumps(payload) and media_url in json.dumps(payload)
     # Workflow's catch-all JSON injects new secrets without changing its shared protocol.
     s = load_settings({"GE_SECRETS_JSON": json.dumps({"DISCORD_WEBHOOK_CODES_NTE": HOOK})})
     assert s.webhook("codes", "nte") == HOOK
@@ -28527,6 +28535,8 @@ def test_code_only_unproven_trackers_and_ambiguous_delivery_hold():
         table["gachafeed:nte"].append(CodeHit("NewCode123", "gachafeed"))
         table["ntebuild:nte"] = [CodeHit("NewCode123", "ntebuild")]
         table["ogc-case:nte"] = [CodeHit("NewCode123", "ogc")]
+        table["reddit-case:NevernessToEverness"] = [CodeHit("NewCode123", "reddit")]
+        table["fandom-nte:Redemption_Codes"] = [CodeHit("NewCode123", "fandom")]
         asyncio.run(codeposter.run(ctx))
         assert ctx.state.code_records("nte")["NewCode123"]["status"] == "pending"
         assert not ctx.webhook.sent
@@ -28549,6 +28559,118 @@ def test_code_only_unproven_trackers_and_ambiguous_delivery_hold():
         asyncio.run(codeposter.run(ctx))
         assert ctx.webhook.calls == 1
 
+
+def test_nte_fandom_case_rows_status_and_freshness():
+    now = datetime(2026, 11, 11, tzinfo=timezone.utc).timestamp()
+    wiki = """== Active Codes ==
+{| class="wikitable"
+! Code !! Rewards !! Expiry Date !! Expired?
+|-
+| '''NTEvtuber200''' || {{Card List|Fons*10000|multiline_text=1}}
+|TBA
+|No
+|-
+|'''PastCode1'''
+|{{Card List|Fons*500}}
+|2026-11-01 23:59 UTC
+|No
+|}
+== Expired Codes ==
+{| class="wikitable"
+! Code !! Rewards !! Expiry Date !! Expired?
+|-
+|'''NTEKokushi'''
+|
+|
+|Yes
+|}
+"""
+    def response(timestamp, text=wiki):
+        return {"query": {"pages": {"1071": {"revisions": [{"timestamp": timestamp,
+                 "slots": {"main": {"*": text}}}]}}}}
+
+    hits = csrc.parse_nte_fandom(response("2026-11-10T00:00:00Z"), now)
+    assert [(h.code, h.expired) for h in hits] == [("NTEvtuber200", False), ("PastCode1", True),
+                                                    ("NTEKokushi", True)]
+    assert hits[0].rewards == "Fons*10000" and hits[1].expires_at < now
+    assert csrc.parse_nte_fandom(response("2026-10-06T00:35:51Z"), now) is None
+    assert csrc.parse_nte_fandom(response("2026-11-10T00:00:00Z", wiki.replace(" 23:59 UTC", "")), now) is None
+    assert csrc.parse_nte_fandom(response("2026-11-10T00:00:00Z", wiki.replace("|No", "|Maybe", 1)), now) is None
+    assert csrc.parse_nte_fandom({"query": {"pages": {}}}, now) is None
+
+
+def test_exact_social_parser_and_explicit_deadlines():
+    assert csrc.extract_exact_social_codes("New code: NTEvtuber200") == ["NTEvtuber200"]
+    assert csrc.extract_exact_social_codes("Redemption codes:\n1. NTEKokushi\n2. ENDFIELD4PC\nRewards: 50") == [
+        "NTEKokushi", "ENDFIELD4PC"]
+    assert csrc.extract_exact_social_codes("Discussion\nNTEKokushi") == []
+    assert csrc.extract_exact_social_codes("New code: BAD-CODE") == []
+    assert csrc.extract_exact_social_codes("New code: EXAMPLE\nThis code expired") == []
+    assert csrc.extract_exact_social_codes("New code: Birthday") == []
+    t = datetime(2026, 11, 11, tzinfo=timezone.utc).timestamp()
+    past = Item("x", "nte", "1", "https://x.com/NTE_GL/status/1", "",
+                "New code: NTEKokushi\nExpires November 10, 2026 23:59 UTC", int(t))
+    hit = codeposter.official_hits_from_items([past], preserve_case=True, now=t)[0]
+    assert hit.code == "NTEKokushi" and hit.expired and hit.expires_at < t
+    ambiguous = replace(past, text="New code: NTEKokushi\nExpires November 12, 2026")
+    assert codeposter.official_hits_from_items([ambiguous], preserve_case=True, now=t)[0].expired
+    good = replace(past, text="New code: NTEKokushi\nExpires November 12, 2026 23:59 UTC")
+    good_hit = codeposter.official_hits_from_items([good], preserve_case=True, now=t)[0]
+    assert not good_hit.expired and good_hit.expires_at > t
+
+
+def test_code_only_official_social_silent_seed_then_send_once():
+    with tempfile.TemporaryDirectory() as tmp:
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        table = {"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]}
+        ctx = make_ctx(Path(tmp) / "state.json", codes_table=table, DISCORD_WEBHOOK_CODES_NTE=HOOK)
+        ctx.games = []
+        ctx.code_games = [game]
+        item = Item("x", "nte", "123", "https://x.com/NTE_GL/status/123", "",
+                    "New code: NTEKokushi", ctx.now)
+        ctx.items = {"nte": [item]}
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.webhook.sent and ctx.state.code_records("nte")["NTEKokushi"]["status"] == "seeded"
+        ctx.items["nte"] = [replace(item, text="New code: NTEvtuber200")]
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1 and "NTEvtuber200" in json.dumps(ctx.webhook.sent[0]["payload"])
+        assert ctx.state.code_records("nte")["NTEvtuber200"]["status"] == "posted"
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        ctx.items["nte"] = [replace(item, text="New code: RegionCode12\nPC only")]
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1 and "RegionCode12" not in ctx.state.code_records("nte")
+
+
+def test_code_only_x_verifies_detail_and_does_not_join_other_pipelines():
+    from gamexpress.runner import gather_code_only_social
+    from gamexpress.sources.twitter import XClient
+
+    class Fetch:
+        async def get_json(self, url, **kw):
+            tid = url.rsplit("/", 1)[-1]
+            if tid == "3":
+                return {"tweet": {"author": "bad", "created_timestamp": "bad"}}
+            return {"tweet": {"id": tid, "author": {"screen_name": "NTE_GL" if tid == "1" else "someone_else"},
+                              "text": "New code: NTEKokushi", "created_timestamp": 1789300000}}
+
+    game = GAMES["nte"]
+    client = XClient(Fetch(), settings())
+
+    async def timeline(account):
+        assert account == "NTE_GL"
+        return [{"id": str(i), "text": "New code: NTEKokushi", "ts": 1789300000} for i in (1, 2, 3)]
+
+    client.timeline = timeline
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json")
+        ctx.x = client
+        ctx.code_games = [game]
+        ctx.games = []
+        asyncio.run(gather_code_only_social(ctx))
+        assert [it.id for it in ctx.items["nte"]] == ["1"]
+        assert ctx.games == [] and not ctx.webhook.sent
+        assert codeposter.official_hits_from_items(ctx.items["nte"], preserve_case=True)[0].code == "NTEKokushi"
 
 def test_feature2_new_source_parsers_are_bounded_and_case_sensitive():
     from datetime import datetime, timezone

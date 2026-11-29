@@ -458,6 +458,47 @@ def test_three_candidate_subreddits_are_parseable_but_not_automatically_official
     assert all(not g.enabled for k, g in load_games().items() if k in {"nte", "endfield", "silverpalace"})
 
 
+def test_candidate_code_relay_reads_exact_case_and_ignores_expired_or_old():
+    from unittest.mock import patch
+
+    from gamexpress.runner import reddit_targets
+    from gamexpress.sources.codes import CodeSources
+
+    sub = "NevernessToEverness"
+    records = [
+        _rec(id="1nte001", sub=sub, permalink=f"/r/{sub}/comments/1nte001/new/", created=int(NOW - 100),
+             title="New code: NTEvtuber200", body="", full=True, removed=None),
+        _rec(id="1nte002", sub=sub, permalink=f"/r/{sub}/comments/1nte002/old/", created=int(NOW - 1000000),
+             title="New code: OLDCode123", body="", full=True, removed=None),
+        _rec(id="1nte003", sub=sub, permalink=f"/r/{sub}/comments/1nte003/expired/", created=int(NOW - 50),
+             title="New code: DeadCode1", body="This code expired", full=True, removed=None),
+    ]
+    fetcher = _Fetcher(_msgs(records, [40, 50, 60]))
+    game = load_games()["nte"]
+    targets = reddit_targets([game])
+    assert sub in targets["sub"] and not targets["user"]
+    client = RedditClient(fetcher, _settings(), targets=targets)
+    client.intake.now = NOW
+    with patch("gamexpress.sources.reddit.time.time", return_value=NOW):
+        hits = _run(CodeSources(fetcher, reddit=client).fetch("reddit-case:NevernessToEverness"))
+    assert [(h.code, h.source) for h in hits] == [("NTEvtuber200", "reddit")]
+    assert len(fetcher.calls) == 1 and "discord.com" in fetcher.calls[0][0]
+
+def test_candidate_reddit_no_cross_target_quiet_assumption():
+    from unittest.mock import AsyncMock
+
+    record = _rec(id="1aaa001", sub="Genshin_Impact", permalink="/r/Genshin_Impact/comments/1aaa001/test/",
+                  title="Routine", body="body", created=int(NOW - 100), removed=None)
+    fetcher = _Fetcher(_msgs([record], [40]))
+    client = RedditClient(fetcher, _settings(INTAKE_QUIET_TARGETS="1"),
+                          targets={"sub": {"Genshin_Impact", "ArknightsEndfield"}})
+    client.intake.now = NOW
+    client._probe_batch = AsyncMock(return_value=[])
+    assert _run(client.subreddit("ArknightsEndfield")) is None
+    assert "r/ArknightsEndfield" not in client.intake.quiet
+    assert client._probe_batch.await_count > 0
+
+
 def test_candidate_x_account_shapes_work_in_isolated_non_live_test():
     """Generic X client can use the named accounts; this does not enable any game."""
     for key, account in (("nte", "NTE_GL"), ("endfield", "AKEndfield"), ("silverpalace", "SilverPalace_EN")):
@@ -644,10 +685,10 @@ def test_wiring_is_in_place():
     from gamexpress import runner
     from gamexpress.sources import reddit as rmod
     src = inspect.getsource(rmod.RedditClient._gather_listing)
-    assert src.index("await self.intake.listing(kind, target)") < src.index("feed_q = format_reddit_feed_query")
+    assert src.index("await self.intake.listing(kind, target, allow_quiet=not unproven)") < src.index("feed_q = format_reddit_feed_query")
     assert "reddit.intake.summary_line()" in inspect.getsource(runner.run_once)
     src_once = inspect.getsource(runner.run_once)
-    assert "targets=reddit_targets(games)" in src_once
+    assert "targets=reddit_targets(code_games)" in src_once
     assert callable(runner.reddit_targets)   # the scope builder, covered by its own tests above
     assert isinstance(Fetcher.get_json, object) and time.time() > 0
 

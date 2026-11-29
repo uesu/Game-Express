@@ -266,6 +266,22 @@ async def gather_items(ctx: Ctx) -> None:
     await asyncio.gather(*(_gather_game(ctx, g, since) for g in ctx.games))
 
 
+async def gather_code_only_social(ctx: Ctx) -> None:
+    """Official X timelines for code-only games, without invoking schedule/news gathering."""
+    from .sources.codes import extract_exact_social_codes
+
+    async def gather(game):
+        if not game.codes.get("codes_only") or "x" not in game.codes.get("sources", []):
+            return
+        since = ctx.now - ctx.settings.lookback_hours * 3600
+        items = await ctx.x.official_code_items(game, lambda text: bool(extract_exact_social_codes(text)), since)
+        # Unknown timestamps or retweets must not be promoted to official evidence.
+        ctx.items[game.key] = [it for it in items if it.source == "x" and it.official
+                               and since <= it.published_ts <= ctx.now + 3600]
+
+    await asyncio.gather(*(gather(game) for game in ctx.code_games or []))
+
+
 async def failover_check(ctx: Ctx) -> None:
     s = ctx.settings
     if not s.peer_state_url:
@@ -327,7 +343,7 @@ def reddit_targets(games: list[Game]) -> dict[str, set[str]]:
     for g in games:
         for spec in (g.codes or {}).get("sources") or []:
             kind, _, arg = str(spec).partition(":")
-            if kind.strip().lower() == "reddit" and arg.strip():
+            if kind.strip().lower() in {"reddit", "reddit-case"} and arg.strip():
                 subs.add(arg.strip())
     return {"sub": subs, "user": users}
 
@@ -369,7 +385,7 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
         code_games = active_code_games(games, games_all, settings)
         # The relay's quiet mode may only trust a target it has demonstrably listed inside this
         # engine's own scope (`INTAKE_QUIET_TARGETS`; unused when off).
-        reddit = RedditClient(fetcher, settings, targets=reddit_targets(games))
+        reddit = RedditClient(fetcher, settings, targets=reddit_targets(code_games))
         ctx = Ctx(settings=settings, games=games, state=state, fetcher=fetcher,
                   webhook=WebhookClient(session, dry_run=settings.dry_run), x=XClient(fetcher, settings),
                   code_sources=CodeSources(fetcher, reddit=reddit), overrides=overrides,
@@ -395,6 +411,7 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
                 if "schedule" in features:
                     await _safe_step(ctx, "schedule", schedule.run(ctx))
             if "codes" in features and ctx.code_games:
+                await _safe_step(ctx, "codes social", gather_code_only_social(ctx))
                 await _safe_step(ctx, "codes", codeposter.run(ctx))
             if "maintenance" in features:
                 await _safe_step(ctx, "maintenance", maintenance.run(ctx))

@@ -341,7 +341,7 @@ async def codes_runtime():
 
     async with aiohttp.ClientSession() as session:
         sources = CodeSources(Fetcher(session, timeout=15))
-        specs = ("ogc-case:nte", "ogc-case:endfield", "gachafeed:nte", "gachafeed:endfield", "ntebuild:nte")
+        specs = ("ogc-case:nte", "ogc-case:endfield", "gachafeed:nte", "gachafeed:endfield", "ntebuild:nte", "fandom-nte:Redemption_Codes")
         results = await asyncio.gather(*(sources.fetch(spec) for spec in specs))
         for spec, hits in zip(specs, results):
             if hits is None:

@@ -510,6 +510,112 @@ def extract_codes_from_text(text: str) -> list[str]:
     return out[:10]
 
 
+_SOCIAL_LABEL = re.compile(r"(?i)^(?:new\s+)?(?:(?:redeem|redemption|promo|gift|exchange)\s+)?codes?\s*[:：-]\s*(.*)$")
+_SOCIAL_TOKEN = re.compile(r"^[`*]*([A-Za-z0-9]{5,20})[`*]*$")
+
+
+def extract_exact_social_codes(text: str) -> list[str]:
+    """Extract only explicitly labelled tokens or consecutive lines below a codes heading.
+
+    Preserve case; never turn prose, URLs or punctuation into a code. This intentionally
+    misses image-only and ambiguously formatted posts. An explicit expired notice is ignored.
+    """
+    text = text or ""
+    if re.search(r"\b(?:expired|no longer (?:works?|valid)|invalid codes?)\b", text, re.I):
+        return []
+    out = []
+    in_list = False
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        label = _SOCIAL_LABEL.fullmatch(line)
+        if label:
+            value = label.group(1).strip()
+            in_list = not value
+        elif in_list:
+            value = re.sub(r"^(?:[-*•✦]|\d+[.)])\s*", "", line)
+        else:
+            continue
+        if not value:
+            continue
+        match = _SOCIAL_TOKEN.fullmatch(value)
+        if not match:
+            in_list = False
+            continue
+        code = exact_code(match.group(1))
+        if (not code or code.upper() in _STOP or
+                not (code.isupper() or re.search(r"\d", code) or sum(c.isupper() for c in code) >= 3)):
+            in_list = False
+            continue
+        if code not in out:
+            out.append(code)
+    return out[:10]
+
+
+def social_expiry(text: str, now: float) -> tuple[bool, int | None]:
+    """Require a parseable, explicitly zoned deadline if the post mentions one."""
+    match = re.search(r"(?i)\b(?:expires?|expiration|valid until|redeem before|ends?)\b([^\n]{0,120})", text or "")
+    if not match:
+        return False, None
+    tail = match.group(1)
+    zone = re.search(r"\b(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?\b", tail, re.I)
+    if not zone or (zone.group(2) and (int(zone.group(2)) > 14 or int(zone.group(3) or 0) > 59)):
+        return True, None  # ambiguous deadline: do not publish as active
+    expired, until = parse_expiry(tail.upper(), now)
+    return (expired, until) if until is not None else (True, None)
+
+
+def parse_nte_fandom(data, now: float | None = None) -> list[CodeHit] | None:
+    """Strict NTE wiki table reader. An old/undated revision is unavailable, not empty."""
+    now = time.time() if now is None else now
+    try:
+        pages = data["query"]["pages"]
+        if not isinstance(pages, dict) or len(pages) != 1:
+            return None
+        page = next(iter(pages.values()))
+        rev = page["revisions"][0]
+        modified = _iso_timestamp(rev["timestamp"])
+        text = rev["slots"]["main"]["*"]
+    except (TypeError, KeyError, IndexError, StopIteration):
+        return None
+    if modified is None or modified > now + 3600 or now - modified > 7 * 86400 or not isinstance(text, str):
+        return None
+    headings = list(re.finditer(r"(?mi)^==\s*(Active|Expired) Codes\s*==\s*$", text))
+    if len(headings) != 2 or [m.group(1).lower() for m in headings] != ["active", "expired"]:
+        return None
+    hits, seen = [], set()
+    for index, heading in enumerate(headings):
+        segment = text[heading.end():headings[index + 1].start() if index + 1 < len(headings) else len(text)]
+        table = re.search(r"\{\|[^\n]*\n(.*?)\n\|\}", segment, re.S)
+        if not table:
+            return None
+        for row in re.split(r"(?m)^\|-\s*$", table.group(1))[1:]:
+            lines = [line[1:].strip() for line in row.splitlines() if line.startswith("|")]
+            cells = []
+            for line in lines:
+                # Double pipes separate table cells, but template pipes do not.
+                cells.extend(re.split(r"\|\|", line))
+            if len(cells) != 4:
+                return None
+            raw = re.sub(r"^'{2,3}|'{2,3}$", "", cells[0].strip()).strip()
+            code = exact_code(raw)
+            flag = cells[3].strip().lower()
+            if not code or code in seen or flag not in {"yes", "no"}:
+                return None
+            seen.add(code)
+            expiry = cells[2].strip()
+            if expiry and not looks_like_expiry(expiry):
+                return None
+            if (_ISO_DATE.search(expiry) or _NAMED_DATE.search(expiry)) and not re.search(r"\b(?:UTC|GMT)\b", expiry, re.I):
+                return None  # the NTE wiki does not establish a default time zone
+            expired, until = parse_expiry(expiry.upper(), now)
+            hits.append(CodeHit(code, "fandom", _wiki_rewards([cells[1]]),
+                                expired=index == 1 or flag == "yes" or expired, expires_at=until,
+                                url="https://neverness-to-everness.fandom.com/wiki/Redemption_Codes"))
+    return hits
+
+
 GACHAFEED = "https://gachafeed.moe/{}/codes/"
 NTEBUILD = "https://www.ntebuild.com/codes"
 
@@ -686,6 +792,10 @@ class CodeSources:
         if kind == "humbao":
             t = await self._once(f"humbao:{arg}", lambda: self._github_raw(HUMBAO, arg, source="codes:humbao"))
             return parse_humbao(t) if t is not None else None
+        if kind == "fandom-nte" and arg == "Redemption_Codes":
+            url = FANDOM.format(wiki="neverness-to-everness", page=arg).replace("rvprop=content", "rvprop=timestamp%7Ccontent")
+            data = await f.get_json(url, source="codes:fandom", headers={"User-Agent": "Game-Express (code monitor)"})
+            return parse_nte_fandom(data) if data is not None else None
         if kind == "fandom":
             wiki, _, page = arg.partition("/")
             d = await f.get_json(FANDOM.format(wiki=wiki, page=page or "Redemption_Code"),
@@ -698,11 +808,13 @@ class CodeSources:
             t = await f.get_text(WUTHERING_GG, source="codes:wuthering.gg", retries=1,
                                  headers={"Accept": "text/html,application/xhtml+xml"})
             return parse_wuthering_gg(t) if t is not None else None
-        if kind == "reddit":
+        if kind in {"reddit", "reddit-case"}:
             if self._reddit is None:
                 from ..config import load_settings
                 from .reddit import RedditClient
                 self._reddit = RedditClient(f, load_settings({}))
+            if kind == "reddit-case":
+                return await self._reddit.community_codes(arg, preserve_case=True)
             return await self._reddit.community_codes(arg)
         log.warning("unknown code source spec %r", spec)
         return None

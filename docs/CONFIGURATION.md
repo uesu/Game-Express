@@ -234,6 +234,15 @@ empty/unreachable or its route is missing; existing codes are intentionally not 
 not prove the baseline is complete, so inspect it before activation. Trackers with unverified
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
 case is retained; known explicit expiry dates can update a posted card even during an outage.
+The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine and
+`NevernessToEverness` / `Endfield` / `ArknightsEndfield` via the existing Reddit/Devvit reader.
+Only a resolved, author-matched official X post can be official evidence; Reddit posts remain
+unverified. Community trackers and Reddit count as one family until independence is demonstrated.
+For these newly scoped subreddits, no-record relay results fall back to the fleet even when
+`INTAKE_QUIET_TARGETS=1`; existing games' quiet behavior is unchanged. Image-only or ambiguously
+formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
+must be fresh and parseable to be used. The new card renderer already supports `CODES_THUMBNAIL`
+and `CODES_MEDIA`; the earlier private test omitted those options, so its screenshot has no artwork.
 Restrictions and source coverage are incomplete. See [the research](SOURCES.md#research-crimson-witch-hoyocodes-and-prospective-games-2026-11-27).
 No production route or state is changed by this PR.
 

@@ -401,7 +401,7 @@ Sources: **[docs/SOURCES.md → Beta kit & revision-diff sources](docs/SOURCES.m
 | Honkai: Star Rail | ✅ on | HoYoLAB API (gid 6) → c3kay · X `@honkaistarrail` · HoYoPlay · Reddit `u/HonkaiStarRail` backup | same set (`r/HonkaiStarRail` witness) |
 | Zenless Zone Zero | ✅ on | HoYoLAB API (gid 8) → c3kay · X `@ZZZ_EN` · HoYoPlay · Reddit `u/ZZZ_Official` backup | same set (`r/ZZZ_Official` witness) |
 | Wuthering Waves | ✅ on | X `@Wuthering_Waves` · Kuro official site · Kuro launcher · `r/WutheringWaves` official-flair backup | official X/Reddit posts · wuthering.gg (active/expired) · Open Gacha Codes · fandom · PromoGacha · `r/WutheringWaves` witness |
-| Honkai: Nexus Anima | ✅ on · ⏳ not released yet | HoYoLAB API (gid 9) · X `@HonkaiNA` · Reddit `u/HonkaiNexusAnima` backup | HoYoLAB livestream module (gid 9) · fandom · `r/HonkaiNexusAnima` witness · official X/Reddit |
+| Honkai: Nexus Anima | ✅ on · ⏳ Spring 2027 window, exact date TBA | HoYoLAB API (gid 9) · X `@HonkaiNA` · Reddit `u/HonkaiNexusAnima` backup | HoYoLAB livestream module (gid 9) · fandom · `r/HonkaiNexusAnima` witness · official X/Reddit |
 | ANANTA (NetEase) | ✅ on · ⏳ releases 2027‑01‑15 | X `@Ananta_EN` · Reddit `u/AnantaOfficial` backup | fandom · `r/AnantaOfficial` witness · official X/Reddit |
 
 **All six are monitored**, including the two that are not out yet, so a pre-release Special
@@ -830,7 +830,8 @@ Historical records are preserved in
   [torikushiii/hoyoverse-api](https://github.com/torikushiii/hoyoverse-api) (`api.ennead.cc`) and
   [Open Gacha Codes](https://github.com/torikushiii/OpenGachaCodes),
   [Hum-Bao/hoyoverse-codes](https://github.com/Hum-Bao/hoyoverse-codes),
-  [PromoGacha](https://github.com/gripcrip-blip/codehub),
+  [PromoGacha](https://github.com/gripcrip-blip/codehub), [Gachafeed](https://gachafeed.moe/),
+  [NTEbuild](https://www.ntebuild.com/codes),
   [DuolaD/HoYo_Versioncatcher](https://github.com/DuolaD/HoYo_Versioncatcher),
   [TwintailTeam/game-manifests](https://github.com/TwintailTeam/game-manifests) and
   [TomyJan/GenshinImpact-Client-Version](https://github.com/TomyJan/GenshinImpact-Client-Version),
