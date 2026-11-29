@@ -25,7 +25,7 @@
       },
       "partial": {
         "id": "999999999",
-        "inflight": false,
+        "inflight": true,
         "messages": [],
         "pages": 1,
         "signature": "e9264e3ddd4fff43cc407b13509d0c2e59eff0f6de3e85c420d0099b81ddd372"
