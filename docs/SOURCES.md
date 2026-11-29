@@ -652,9 +652,11 @@ with one body image and unchanged production state; the test is locked against r
   [example](https://www.reddit.com/r/ArknightsEndfield/comments/1xspnxa/arknights_endfield_redemption_codes/)
   explicitly credits Game8. The publicly indexed [Endfield "New code" post](https://www.reddit.com/r/Endfield/comments/1wzj8ru/new_code/)
   uses an explicit bolded code label, while the [NTE 1.5 preview post](https://www.reddit.com/r/NevernessToEverness/comments/1xhn1nk/15_preview_redeem_codes/)
-  uses a versioned redeem-code title followed by standalone code lines. The scoped Reddit parser
-  now recognizes those shapes without changing old-game extraction. Its offline fixtures are
-  reconstructed from indexed post shapes and the relay contract, not captured live records or
+  uses a versioned redeem-code title followed by standalone code lines. The operator's November 30
+  search screenshots also show "New Code - [token] for 30k Fons + Beetle Coins" and "All currently
+  active codes to redeem" titles; the latter's body is not visible in the screenshot. The scoped
+  Reddit parser recognizes those title shapes without changing old-game extraction. Its offline
+  code fixtures reconstruct post shapes and the relay contract, not captured live code records or
   proof those historical codes still work. Question/help titles, truncated relay bodies, expired
   text and unparseable deadlines are ignored; an explicit parseable deadline is retained, and a
   passed deadline is expired evidence rather than an active witness. Reddit remains a community
@@ -662,14 +664,26 @@ with one body image and unchanged production state; the test is locked against r
   platform/region caveats, image text, or other formats may be missed. No added tracker is
   activated for existing healthy HoYoverse/WuWa code feeds; provenance, expired status and behavior
   there require independent validation first.
-- The monitor already passes repository secrets and variables through `GE_SECRETS_JSON` and
-  `GE_VARS_JSON`; **no explicit workflow secret binding is required**. Dedicated destinations
-  `DISCORD_WEBHOOK_CODES_NTE` and `DISCORD_WEBHOOK_CODES_ENDFIELD` must still be configured by
-  the production operator and verified. The supplied inventory does not list them, and live
-  Actions secret/variable listing returned 403; the inventory is not independent proof of live
-  configuration. Never reset existing code state or use generic production channels for testing.
-  First seed is silent and requires a dedicated destination and a nonempty baseline; this skips
-  current codes and cannot establish completeness. `FORCE_WEBHOOK` remains a test override.
+- Owner screenshots from November 30 show actual Devvit relay discussion records for both
+  `NevernessToEverness` and `Endfield` in the shared channel, including complete body fields and
+  `record.json`; this establishes observed per-target relay output, not uninterrupted coverage,
+  a code-bearing relay record, or consumption by the disabled code-only branch. Production
+  [monitor #7791](https://github.com/uesu/8mqzv4k2n7c/blob/main/Game-Express%20Monitor%20%237791.txt)
+  reports a healthy relay and records served for existing games; NTE and Endfield were not code
+  targets in that run. It reports NTE/Endfield/Silver Palace news as up-to-date, no new deliveries,
+  and state persisted. A read-only state inspection showed posted candidate news records (103 NTE,
+  143 Endfield, 21 Silver Palace) and no NTE/Endfield code ledgers; those counts are snapshots, not
+  evidence of code delivery or future coverage. HNA had a code bootstrap marker but zero code
+  records at inspection; its existing configuration is unchanged.
+- The operator confirms codes should use the same game's news channel. The monitor passes secrets
+  through `GE_SECRETS_JSON`; **no workflow binding or new code secret is required** when the existing
+  `DISCORD_WEBHOOK_NEWS_NTE` / `DISCORD_WEBHOOK_NEWS_ENDFIELD` are available. Explicit
+  `DISCORD_WEBHOOK_CODES_NTE` / `DISCORD_WEBHOOK_CODES_ENDFIELD` override that per game; generic
+  catch-alls do not. The supplied inventory and #7791 show the news secret names configured/masked,
+  not the channel mapping or current validity; the mapping is the operator's confirmation. Never
+  reset existing code state or send a test to production channels. First seed is silent and requires
+  its route and a nonempty baseline; it skips current codes and cannot establish completeness.
+  `FORCE_WEBHOOK` remains a test override.
 - Official news candidates: [Endfield](https://endfield.gryphline.com/en-us/news),
   [NTE](https://nte.perfectworld.com/en/article/news/index.html), and
   [Silver Palace](https://silverpalace.elementagames.com/en-us/news). The page fetcher rendered

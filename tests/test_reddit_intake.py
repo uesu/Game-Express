@@ -502,11 +502,16 @@ def test_new_subreddit_relay_code_patterns_and_ambiguous_posts():
         post("1nte103", "NevernessToEverness", "Can't redeem codes?", "Code: FALSE123"),
         post("1nte104", "NevernessToEverness", "New code: STALE123", "Expires tomorrow"),
         post("1nte105", "NevernessToEverness", "Redeem Code", "First part\nTRUNC123", bodyTruncated=True),
+        post("1nte106", "NevernessToEverness", "New Code - NTE429vtuber for 30k Fons + Beetle Coins", ""),
+        post("1nte107", "NevernessToEverness", "All currently active codes to redeem", "NTEFirst1\nNTESecond2"),
+        # Screenshot-shaped ordinary discussion is not a code, even with complete relay bodies.
+        post("1nte108", "NevernessToEverness", "How do I find the last missing stone from one Area?", "Please help!"),
+        post("1end104", "Endfield", "I just wanted to share my mess.", "I am proud of my factories."),
         post("1end101", "Endfield", "New code", "New code: **ENDFIELDSTEAM**\n- 8000 T-creds"),
         post("1end102", "Endfield", "New code: ENDFIELD4PC", "This code expired"),
         post("1end103", "Endfield", "Question about codes?", "Code: WRONG123"),
     ]
-    fetcher = _Fetcher(_msgs(records, [30, 40, 50, 60, 70, 80, 90, 100]))
+    fetcher = _Fetcher(_msgs(records, list(range(30, 30 + len(records)))))
     games = load_games()
     client = RedditClient(fetcher, _settings(), targets=reddit_targets([games["nte"], games["endfield"]]))
     client.intake.now = NOW
@@ -514,7 +519,8 @@ def test_new_subreddit_relay_code_patterns_and_ambiguous_posts():
         sources = CodeSources(fetcher, reddit=client)
         nte = _run(sources.fetch("reddit-case:NevernessToEverness"))
         endfield = _run(sources.fetch("reddit-case:Endfield"))
-    assert {h.code for h in nte} == {"INVALIDNUMBER", "HIOLDFRIEND", "EXENORESPONSE", "NTEKokushi", "NTEMusou"}
+    assert {h.code for h in nte} == {"INVALIDNUMBER", "HIOLDFRIEND", "EXENORESPONSE", "NTEKokushi", "NTEMusou",
+                                   "NTE429vtuber", "NTEFirst1", "NTESecond2"}
     assert [h.code for h in endfield] == ["ENDFIELDSTEAM"]
     assert all(h.source == "reddit" and not h.verified and h.url.startswith("https://www.reddit.com/r/")
                for h in nte + endfield)
@@ -557,6 +563,14 @@ def test_code_reddit_title_patterns_do_not_turn_prose_into_codes():
     assert extract_reddit_code_candidates("Redeem Code", "Please help me.\nTHANKYOU") == []
     assert extract_reddit_code_candidates("Can't redeem codes?", "Code: FAKE123") == []
     assert extract_reddit_code_candidates("New code", "New code: **ENDFIELDSTEAM**") == ["ENDFIELDSTEAM"]
+    assert extract_reddit_code_candidates("New Code - 304738355FTUDHET", "") == ["304738355FTUDHET"]
+    assert extract_reddit_code_candidates("New Code - NTE429vtuber for 30k Fons + Beetle Coins", "") == ["NTE429vtuber"]
+    assert extract_reddit_code_candidates("New Code - NTE429vtuber for 30k Fons?", "") == []
+    assert extract_reddit_code_candidates("New Code - NTE429vtuber for 30k Fons", "Expired") == []
+    assert extract_reddit_code_candidates("All currently active codes to redeem", "NTEFirst1\nNTESecond2") == [
+        "NTEFirst1", "NTESecond2"]
+    assert extract_reddit_code_candidates("PSA: Yes the Porsche 918 Spyder Is Worth Over 1M Fons In Game Code", "") == []
+    assert extract_reddit_code_candidates("All 5 redemption codes available at launch (copy in comments)", "") == []
     assert extract_reddit_code_candidates("1.5 Preview Redeem Codes", "hello there\nhttps://example.org/secret") == []
 
 
@@ -579,7 +593,7 @@ def test_new_relay_code_is_pending_until_official_confirmation():
                   permalink="/r/NevernessToEverness/comments/1nte201/test/",
                   body="MixCase123\nOtherCode456", created=int(NOW - 100), full=True)
     fetcher = _Fetcher(_msgs([record], [40]))
-    settings = _settings(DISCORD_WEBHOOK_CODES_NTE="https://discord.com/api/webhooks/123456789012345678/test")
+    settings = _settings(DISCORD_WEBHOOK_NEWS_NTE="https://discord.com/api/webhooks/123456789012345678/test")
     client = RedditClient(fetcher, settings, targets=reddit_targets([game]))
     client.intake.now = NOW
     real_codes = CodeSources(fetcher, reddit=client)
@@ -601,6 +615,8 @@ def test_new_relay_code_is_pending_until_official_confirmation():
                                  "New code: MixCase123", int(NOW))]
         await codeposter.run(ctx)
         assert len(ctx.webhook.sent) == 1
+        from gamexpress.discord import webhook_fingerprint
+        assert ctx.webhook.sent[0]["fp"] == webhook_fingerprint(settings.env["DISCORD_WEBHOOK_NEWS_NTE"])
         assert "MixCase123" in json.dumps(ctx.webhook.sent[0]["payload"])
         assert ctx.state.code_records("nte")["MixCase123"]["status"] == "posted"
         await codeposter.run(ctx)

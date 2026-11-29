@@ -285,6 +285,7 @@ Webhooks).
 | `DISCORD_WEBHOOK_CODES_WUWA` | yes | |
 | `DISCORD_WEBHOOK_CODES_HNA` | yes | |
 | `DISCORD_WEBHOOK_CODES_ANANTA` | yes | |
+| `DISCORD_WEBHOOK_NEWS_NTE` / `DISCORD_WEBHOOK_NEWS_ENDFIELD` | candidate news routes | The guarded Feature 2 draft also uses each respective news route for code cards; optional `DISCORD_WEBHOOK_CODES_NTE` / `DISCORD_WEBHOOK_CODES_ENDFIELD` override it. This does not activate the draft. |
 | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_GI` | **set on dev** | fan-out: the schedule card is **copied** to `#gi-news` as well |
 | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_HSR` | **set on dev** | |
 | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ZZZ` | **set on dev** | |

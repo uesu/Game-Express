@@ -224,10 +224,12 @@ The Feature 2 master switch remains on by default. These two games are separatel
 `codes.ready: false` pending proven independent, fresh sources and a complete initial baseline;
 configuring a webhook does **not** turn them on yet. The branch implements code-only routing so
 schedule, maintenance and regular news are not enabled by this integration. Once reviewed and
-ready, the required dedicated repository Actions secrets are `DISCORD_WEBHOOK_CODES_NTE` and
-`DISCORD_WEBHOOK_CODES_ENDFIELD`. The monitor's existing JSON catch-all passes them to the runtime;
-no new workflow binding is needed. Generic code webhooks do not substitute for these routes;
-the existing explicit `FORCE_WEBHOOK` test override remains available.
+ready, each game's existing `DISCORD_WEBHOOK_NEWS_NTE` or `DISCORD_WEBHOOK_NEWS_ENDFIELD`
+route is used for its code cards, as requested by the operator. An optional per-game
+`DISCORD_WEBHOOK_CODES_NTE` / `DISCORD_WEBHOOK_CODES_ENDFIELD` takes precedence if explicitly set.
+The monitor's existing JSON catch-all passes those secrets to the runtime; no new workflow binding
+is needed. Generic code webhooks do not substitute for these routes; the existing explicit
+`FORCE_WEBHOOK` test override remains available.
 
 The first ready run is silent even with `BOOTSTRAP_POST=1` and is deferred if its seed source is
 empty/unreachable or its route is missing; existing codes are intentionally not posted. This does
@@ -242,8 +244,9 @@ Only an ID- and author-matched X detail from a third-party provider can be offic
 unverified. Community trackers and Reddit count as one family until independence is demonstrated.
 For these newly scoped subreddits, no-record relay results fall back to the fleet even when
 `INTAKE_QUIET_TARGETS=1`; existing games' quiet behavior is unchanged. Scoped community-code
-patterns include labelled code lines and a versioned "Preview Redeem Codes" title with standalone
-body tokens. Question/help posts, truncated relay bodies and passed/unparseable deadlines are not
+patterns include labelled code lines, "New Code - TOKEN for 30k ..." titles, and versioned preview
+or "All currently active codes to redeem" titles with standalone body tokens. Question/help posts,
+truncated relay bodies and passed/unparseable deadlines are not
 active evidence; a parseable passed deadline is retained as expired evidence. Comments and image
 text are not searched. Image-only or ambiguously formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
 must be fresh and parseable to be used. The new social/wiki date parser requires a single valid,

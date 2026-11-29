@@ -609,10 +609,13 @@ class Settings:
         > DISCORD_WEBHOOK_<FEATURE> > DISCORD_WEBHOOK_URL."""
         if self.force_webhook and feature not in DEDICATED_FEATURES:
             return "FORCE_WEBHOOK", self.force_webhook
-        # New code routes are opt-in and must never inherit another game's catch-all.
+        # These games share their own news channels for codes, not a generic catch-all.
+        # A dedicated code route remains an explicit per-game override.
         if feature == "codes" and game_key in {"nte", "endfield"}:
-            name = f"DISCORD_WEBHOOK_CODES_{slug(game_key)}"
-            return (name, _env(self.env, name)) if _env(self.env, name) else ("", None)
+            for name in (f"DISCORD_WEBHOOK_CODES_{slug(game_key)}", f"DISCORD_WEBHOOK_NEWS_{slug(game_key)}"):
+                if value := _env(self.env, name):
+                    return name, value
+            return "", None
         f = slug(feature)
         if feature == "beta":
             names = [
@@ -663,7 +666,9 @@ class Settings:
         if feature == "beta":
             s = slug(game_key)
             return f"DISCORD_WEBHOOK_BETA_{s} (or DISCORD_WEBHOOK_BETA / DISCORD_WEBHOOK_NEWS_{s})"
-        if feature in DEDICATED_FEATURES or (feature == "codes" and game_key in {"nte", "endfield"}):
+        if feature == "codes" and game_key in {"nte", "endfield"}:
+            return f"DISCORD_WEBHOOK_CODES_{slug(game_key)} (or DISCORD_WEBHOOK_NEWS_{slug(game_key)})"
+        if feature in DEDICATED_FEATURES:
             return f"DISCORD_WEBHOOK_{f}_{slug(game_key)}"
         return f"DISCORD_WEBHOOK_{f}_{slug(game_key)} (or DISCORD_WEBHOOK_{f})"
 

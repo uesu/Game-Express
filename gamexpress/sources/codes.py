@@ -558,8 +558,12 @@ def extract_exact_social_codes(text: str) -> list[str]:
 
 
 _REDDIT_LIST_TITLE = re.compile(
-    r"(?i)^(?:\d{1,2}\.\d{1,2}\s+)?(?:preview\s+)?(?:new\s+)?"
-    r"(?:redeem|redemption|promo|gift|exchange)\s+codes?\s*[!]?$"
+    r"(?i)^(?:(?:\d{1,2}\.\d{1,2}\s+)?(?:preview\s+)?(?:new\s+)?"
+    r"(?:redeem|redemption|promo|gift|exchange)\s+codes?\s*[!]?|"
+    r"all\s+(?:currently\s+)?active\s+codes\s+to\s+redeem\s*[!]?)$"
+)
+_REDDIT_NEW_CODE_REWARD_TITLE = re.compile(
+    r"(?i)^new\s+code\s*[-:：]\s*([A-Za-z0-9]{5,20})\s+for\s+\d[^\n]{0,100}$"
 )
 
 
@@ -576,6 +580,12 @@ def extract_reddit_code_candidates(title: str, body: str) -> list[str]:
             or re.search(r"(?i)(?:\?|\b(?:can(?:not|'t)|not working|does(?:n't| not) work|help)\b)", title)):
         return []
     labelled = extract_exact_social_codes(text)
+    reward_title = _REDDIT_NEW_CODE_REWARD_TITLE.fullmatch(title)
+    if reward_title:
+        code = exact_code(reward_title.group(1))
+        if code and code.upper() not in _STOP and (code.isupper() or re.search(r"\d", code)
+                                                   or sum(c.isupper() for c in code) >= 3):
+            labelled = list(dict.fromkeys([code, *labelled]))[:10]
     if not _REDDIT_LIST_TITLE.fullmatch(title):
         return labelled
     candidates, intro = [], 0

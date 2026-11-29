@@ -28446,11 +28446,17 @@ def test_code_only_games_route_and_cards():
         s = settings(DISCORD_WEBHOOK_CODES=HOOK)
         assert s.webhook("codes", key) is None
         assert not active_code_games([], games, s)
-        s = settings(**{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
+        news_name, codes_name = f"DISCORD_WEBHOOK_NEWS_{key.upper()}", f"DISCORD_WEBHOOK_CODES_{key.upper()}"
+        news_hook = "https://discord.com/api/webhooks/123456789012345678/news"
+        s = settings(**{news_name: news_hook})
+        assert s.webhook_source("codes", key) == (news_name, news_hook)
         assert not active_code_games([], games, s)
         hypothetical = dict(games, **{key: replace(game, codes={**game.codes, "ready": True})})
         assert [g.key for g in active_code_games([], hypothetical, s)] == [key]
-        assert s.expected_webhook_names("codes", key) == f"DISCORD_WEBHOOK_CODES_{key.upper()}"
+        assert s.expected_webhook_names("codes", key) == f"{codes_name} (or {news_name})"
+        s.env[codes_name] = HOOK
+        assert s.webhook_source("codes", key) == (codes_name, HOOK)  # explicit override
+        assert settings(**{news_name: news_hook}).webhook("codes", "genshin") == HOOK  # old generic fallback
         payload = cards.codes_card(game, [{"code": "NTEKokushi", "sources": ["ogc"]}], s,
                                    gconfig.Ping(), 1789300000)
         assert not cards.validate_payload(payload)
@@ -28485,9 +28491,9 @@ def test_code_only_seed_gate_case_and_expiry():
             game = replace(game, codes={**game.codes, "ready": True, "sources": [seed, "independent:test"]})
             table = {seed: []}
             ctx = make_ctx(path, codes_table=table, BOOTSTRAP_POST="1", CODES_MIN_SOURCES="1",
-                           **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
+                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
             ctx.games = [game]
-            route = f"DISCORD_WEBHOOK_CODES_{key.upper()}"
+            route = f"DISCORD_WEBHOOK_NEWS_{key.upper()}"
             ctx.settings.env.pop(route)
             table[seed] = [CodeHit("Baseline1", "ogc")]
             asyncio.run(codeposter.run(ctx))
@@ -28514,6 +28520,8 @@ def test_code_only_seed_gate_case_and_expiry():
             table[seed] = [CodeHit("NewCode123", source, expires_at=ctx.now + 20)]
             asyncio.run(codeposter.run(ctx))
             assert len(ctx.webhook.sent) == 1
+            from gamexpress.discord import webhook_fingerprint
+            assert ctx.webhook.sent[0]["fp"] == webhook_fingerprint(HOOK)
             assert ctx.state.code_records(key)["NewCode123"]["valid_until"] == ctx.now + 20
             asyncio.run(codeposter.run(ctx))
             assert len(ctx.webhook.sent) == 1
