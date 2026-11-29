@@ -1,8 +1,7 @@
-"""Manual source reconnaissance; not a health guarantee.
+"""Manual, read-only source reconnaissance; not an integration or a health guarantee.
 
-Normal research modes request fixed public URLs without secrets, posting or state writes.
-The explicitly selected --codes-private mode alone sends two labelled synthetic cards to
-the private test webhook; it does not touch production state and must not be blindly rerun.
+Only fixed public URLs are requested. No secrets, posting, state, or response bodies are
+written. Run with --self-test for offline tests, or without arguments for live probing.
 """
 from __future__ import annotations
 
@@ -353,50 +352,10 @@ async def codes_runtime():
                 print(f"::notice title=Runtime {spec}::active={active} expired={expired}")
 
 
-async def codes_private():
-    """One attended invocation: exactly two labelled synthetic posts, no saved state.
-
-    Never retry this dispatch after a timeout or ambiguous response without first
-    checking Discord. The webhook is supplied only by the private Actions secret.
-    """
-    import os
-    import time
-    from pathlib import Path
-
-    import aiohttp
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from gamexpress.cards import codes_card, mark_test, validate_payload
-    from gamexpress.config import Ping, load_games, load_settings
-    from gamexpress.discord import WebhookClient
-
-    hook = os.environ.get("FEATURE3_TEST_WEBHOOK", "").strip()
-    if not re.fullmatch(r"https://discord(?:app)?\.com/api/webhooks/[0-9]{1,32}/[A-Za-z0-9._-]{16,256}", hook):
-        raise SystemExit("Private webhook secret is missing or invalid")
-    settings = load_settings({"NO_PING": "1"})
-    games = load_games()
-    async with aiohttp.ClientSession() as session:
-        client = WebhookClient(session)
-        for key in ("nte", "endfield"):
-            code = "SyntheticNte123" if key == "nte" else "ENDFIELD4PC"
-            payload = mark_test(codes_card(games[key], [{"code": code, "rewards": "Synthetic reward",
-                                                        "sources": ["gachafeed"]}], settings, Ping(), int(time.time())),
-                                note="🧪 TEST CARD — synthetic code; do not redeem")
-            if validate_payload(payload):
-                raise SystemExit(f"{key}: invalid test card")
-            result = await client.send(hook, payload, stop_on_ambiguous=True)
-            if not result.ok or result.ambiguous or not result.message_id:
-                raise SystemExit(f"{key}: unconfirmed send; inspect Discord before doing anything else")
-            print(f"::notice title=Private codes test::{key} message {result.message_id} confirmed")
-
-
 if __name__ == "__main__":
     if sys.argv[1:] == ["--codes-runtime"]:
         import asyncio
         asyncio.run(codes_runtime())
-    elif sys.argv[1:] == ["--codes-private"]:
-        import asyncio
-        asyncio.run(codes_private())
     elif sys.argv[1:] == ["--codes-structure"]:
         codes_structure()
     elif sys.argv[1:] == ["--self-test"]:

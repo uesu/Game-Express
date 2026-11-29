@@ -28477,6 +28477,13 @@ def test_code_only_seed_gate_case_and_expiry():
             ctx = make_ctx(path, codes_table=table, BOOTSTRAP_POST="1", CODES_MIN_SOURCES="1",
                            **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
             ctx.games = [game]
+            route = f"DISCORD_WEBHOOK_CODES_{key.upper()}"
+            ctx.settings.env.pop(route)
+            table[seed] = [CodeHit("Baseline1", "ogc")]
+            asyncio.run(codeposter.run(ctx))
+            assert not ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+            ctx.settings.env[route] = HOOK
+            table[seed] = []
             asyncio.run(codeposter.run(ctx))
             assert not ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
             assert any("empty or unreachable" in line for line in ctx.report)

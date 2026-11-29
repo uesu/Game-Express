@@ -625,6 +625,11 @@ with one body image and unchanged production state; the test is locked against r
   EndfieldHub also showed internally stale active/expired information. For production, find a
   reliable independent witness or authenticated official/validator feed, account for platform and
   region, and establish a complete baseline before changing the readiness guard.
+- [Private synthetic-card run 46261159145](https://github.com/uesu/Game-Express/actions/runs/46261159145)
+  confirmed one explicitly labelled test message for each game using `FEATURE3_TEST_WEBHOOK`;
+  no production state or route was used. This is delivery evidence, not visual inspection or live
+  redemption validation. The temporary send scope was removed after that single invocation so it
+  cannot be inadvertently rerun from the final PR head.
 - The monitor already passes repository secrets and variables through `GE_SECRETS_JSON` and
   `GE_VARS_JSON`; **no explicit workflow secret binding is required**. Dedicated destinations
   `DISCORD_WEBHOOK_CODES_NTE` and `DISCORD_WEBHOOK_CODES_ENDFIELD` must still be configured by
