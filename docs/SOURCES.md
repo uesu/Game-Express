@@ -650,8 +650,17 @@ with one body image and unchanged production state; the test is locked against r
   convert to identical UTC instants; unknown or divergent windows are ignored, not expired votes.
   Image-only/ambiguous cases can be missed. Community posts are not official and can cite the same tracker: a November Reddit
   [example](https://www.reddit.com/r/ArknightsEndfield/comments/1xspnxa/arknights_endfield_redemption_codes/)
-  explicitly credits Game8. No added tracker is activated for existing healthy HoYoverse/WuWa
-  code feeds; provenance, expired status and behavior there require independent validation first.
+  explicitly credits Game8. The publicly indexed [Endfield "New code" post](https://www.reddit.com/r/Endfield/comments/1wzj8ru/new_code/)
+  uses an explicit bolded code label, while the [NTE 1.5 preview post](https://www.reddit.com/r/NevernessToEverness/comments/1xhn1nk/15_preview_redeem_codes/)
+  uses a versioned redeem-code title followed by standalone code lines. The scoped Reddit parser
+  now recognizes those shapes without changing old-game extraction. Its offline fixtures are
+  reconstructed from indexed post shapes and the relay contract, not captured live records or
+  proof those historical codes still work. Question/help titles, truncated relay bodies, expired
+  text and unparseable or passed deadlines are ignored; Reddit remains a community witness in the
+  same conservative family as the trackers. Real posts with mixed expiry, comments-only codes,
+  platform/region caveats, image text, or other formats may be missed. No added tracker is
+  activated for existing healthy HoYoverse/WuWa code feeds; provenance, expired status and behavior
+  there require independent validation first.
 - The monitor already passes repository secrets and variables through `GE_SECRETS_JSON` and
   `GE_VARS_JSON`; **no explicit workflow secret binding is required**. Dedicated destinations
   `DISCORD_WEBHOOK_CODES_NTE` and `DISCORD_WEBHOOK_CODES_ENDFIELD` must still be configured by

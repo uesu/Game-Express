@@ -241,8 +241,10 @@ future addition needs a separate reviewed configuration change and confirmed rel
 Only an ID- and author-matched X detail from a third-party provider can be official evidence (not cryptographic authentication); Reddit posts remain
 unverified. Community trackers and Reddit count as one family until independence is demonstrated.
 For these newly scoped subreddits, no-record relay results fall back to the fleet even when
-`INTAKE_QUIET_TARGETS=1`; existing games' quiet behavior is unchanged. Image-only or ambiguously
-formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
+`INTAKE_QUIET_TARGETS=1`; existing games' quiet behavior is unchanged. Scoped community-code
+patterns include labelled code lines and a versioned "Preview Redeem Codes" title with standalone
+body tokens. Question/help posts, truncated relay bodies and passed/unparseable deadlines are not
+active evidence; comments and image text are not searched. Image-only or ambiguously formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
 must be fresh and parseable to be used. The new social/wiki date parser requires a single valid,
 explicitly zoned 24-hour deadline; the known Endfield two-server format is accepted only when both
 windows resolve to the same start and end instants. Unsupported formats are conservatively unavailable

@@ -557,6 +557,51 @@ def extract_exact_social_codes(text: str) -> list[str]:
     return out[:10]
 
 
+_REDDIT_LIST_TITLE = re.compile(
+    r"(?i)^(?:\d{1,2}\.\d{1,2}\s+)?(?:preview\s+)?(?:new\s+)?"
+    r"(?:redeem|redemption|promo|gift|exchange)\s+codes?\s*[!]?$"
+)
+
+
+def extract_reddit_code_candidates(title: str, body: str) -> list[str]:
+    """Bounded community code patterns; results remain unverified, never official votes.
+
+    A real NTE title can be '1.5 Preview Redeem Codes' followed by bare code lines;
+    an Endfield post can say 'New code: **TOKEN**'. Do not mine arbitrary prose,
+    comments, links, image text, questions, or mixed/expired lists.
+    """
+    title, body = (title or "").strip(), (body or "").strip()
+    text = f"{title}\n{body}"
+    if (len(text) > 100_000 or re.search(r"\b(?:expired|no longer (?:works?|valid)|invalid codes?)\b", text, re.I)
+            or re.search(r"(?i)(?:\?|\b(?:can(?:not|'t)|not working|does(?:n't| not) work|help)\b)", title)):
+        return []
+    labelled = extract_exact_social_codes(text)
+    if not _REDDIT_LIST_TITLE.fullmatch(title):
+        return labelled
+    candidates, intro = [], 0
+    for line in body.splitlines():
+        value = re.sub(r"^(?:[-*•✦]|\d+[.)])\s+", "", line.strip())
+        if not value:
+            continue
+        match = _SOCIAL_TOKEN.fullmatch(value)
+        code = exact_code(match.group(1)) if match else ""
+        if code and code.upper() not in _STOP and (code.isupper() or re.search(r"\d", code)
+                                                   or sum(c.isupper() for c in code) >= 3):
+            candidates.append(code)
+            if len(candidates) == 10:
+                break
+        elif candidates:
+            break
+        else:
+            intro += 1
+            if intro > 3:
+                break
+    # A lone token following prose is too ambiguous; a pure one-line body is fine.
+    if len(candidates) >= 2 or (len(candidates) == 1 and intro == 0):
+        return list(dict.fromkeys(labelled + candidates))[:10]
+    return labelled
+
+
 def _strict_zoned_expiry(text: str, now: float) -> tuple[bool, int | None]:
     """Parse a single unambiguous 24-hour date and UTC/GMT offset, or reject it."""
     dates = list(_ISO_DATE.finditer(text)) + list(_NAMED_DATE.finditer(text))

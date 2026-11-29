@@ -54,7 +54,7 @@ from ..config import DEFAULT_REDDIT_ARCHIVE, Game, Settings
 from ..http import BROWSER_UA, Fetcher
 from ..models import CodeHit, Item
 from ..textutil import clean_text, dedupe, find_urls, find_versions, html_to_text, strip_invisible
-from .codes import extract_codes_from_text, extract_exact_social_codes, sanitize
+from .codes import extract_codes_from_text, extract_reddit_code_candidates, sanitize, social_expiry
 
 log = logging.getLogger("gamexpress.reddit")
 
@@ -1637,10 +1637,14 @@ class RedditClient:
             if preserve_case:
                 ts = e.get("ts")
                 now = time.time()
-                if not isinstance(ts, (int, float)) or ts <= 0 or ts > now + 3600 or ts < now - self.settings.lookback_hours * 3600:
+                if (type(ts) not in (int, float) or not math.isfinite(ts) or ts <= 0 or ts > now + 3600
+                        or ts < now - self.settings.lookback_hours * 3600 or e.get("body_truncated")):
                     continue
-            blob = f"{e.get('title') or ''}\n{e.get('text') or ''}"
-            found_codes = list(extract_exact_social_codes(blob) if preserve_case else extract_codes_from_text(blob))
+            title, text = e.get("title") or "", e.get("text") or ""
+            blob = f"{title}\n{text}"
+            if preserve_case and social_expiry(blob, now)[0]:
+                continue  # a passed or unparseable deadline is not an active witness
+            found_codes = list(extract_reddit_code_candidates(title, text) if preserve_case else extract_codes_from_text(blob))
             for link in (() if preserve_case else e.get("links") or []):
                 m = _HOYO_REDEEM_LINK_RE.match(str(link or "").strip())
                 if m:
