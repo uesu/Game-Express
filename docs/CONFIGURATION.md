@@ -400,8 +400,10 @@ The compatible runtime and workflows were synced to production by
 both production state files unchanged. That sync did not activate shared storage. A subsequent
 [attended migration](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245140442) committed
 shared state; the post-migration snapshot retained the 267 candidate records and ordinary state.
-The first live shared-mode monitor attempt was blocked before any job ran. Independent destination
-and external-writer checks and live shared-mode execution/failure recovery still require validation. A
+The first live shared-mode monitor attempt was blocked before any job ran; its second attempt
+[completed successfully](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245197647), publishing
+ordinary state with no observed candidate backlog. Independent destination and external-writer checks,
+new candidate delivery in shared mode, and live shared-mode failure recovery remain unverified. A
 [development Actions rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228156178)
 exercised the shared Git migration, archived checkpoints, stale-writer hold, ordinary-state
 publication, latest-state rollback and replay against synthetic fixture files using authenticated
@@ -438,9 +440,10 @@ remote state before any separately authorized restart. The tool cannot independe
 external writers, or an operator's attestation, and does not reconstruct missing ordinary state.
 
 The shared-file implementation includes monitor, catch-up and recovery integration. The compatible
-code is deployed and the production state was migrated, but **live shared-mode execution and
-failure recovery have not been validated**. Do not manually remove state files or perform another
-transition without verifying the attended safeguards in [production setup](PROD-REPO-SETUP.md).
+code is deployed, production state was migrated, and one live shared-mode monitor run completed
+and published state. **Live shared-mode failure recovery and a new candidate delivery remain
+unverified.** Do not manually remove state files or perform another transition without verifying
+the attended safeguards in [production setup](PROD-REPO-SETUP.md).
 In particular, restoring an old Git commit after subsequent deliveries could discard deduplication evidence.
 A candidate article may have up to 120 pages in total
 (subject to the shared character and media bounds); the existing-news `NEWS_EXPAND_MAX_PAGES`

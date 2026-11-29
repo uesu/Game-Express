@@ -533,9 +533,10 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   on an established ledger. The compatible transition runtime was synced by
   [run 46243253266](https://github.com/uesu/Game-Express/actions/runs/46243253266), but the sync
   did not migrate state. A subsequent [attended migration](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245140442)
-  committed shared state; the initial live monitor attempt was blocked before any job ran. Shared-mode
-  production execution remains unvalidated, and independent destination and external-writer checks
-  remain necessary. Its attended `migrate` and `rollback` modes reuse the signature input for
+  committed shared state. The initial live monitor attempt was blocked before any job ran; its
+  [second attempt](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245197647) completed and
+  published state. Independent destination and external-writer checks, new shared-mode candidate
+  delivery, and live failure recovery remain unverified. Its attended `migrate` and `rollback` modes reuse the signature input for
   the full expected branch-head SHA, require the writer-pause and evidence attestations, and require
   `MIGRATE_SHARED_STATE` or `ROLLBACK_SHARED_STATE` in the confirmation field. Both are no-send
   operations. Before a transition, independently verify every writer is paused, back up both current
