@@ -82,8 +82,11 @@ The token lives **only inside cron-job.org**. Do not add it to the repo, a secre
    silently stopping the monitor.
 5. **Save**, open the job, and click **TEST RUN** (or *Perform test run*).
 
-**Expected result:** **`204 No Content`**. Within a few seconds, the instance repo's **Actions** tab
-shows a *Game-Express Monitor* run labelled *"Manually run by \<you\>"*.
+**Expected result:** GitHub's workflow dispatch returns **`204 No Content`**, or **`200 OK`**
+with run details when those details are requested. Verify the response is for the dispatch request,
+then check the instance repo's **Actions** tab for a *Game-Express Monitor* run labelled
+*"Manually run by \<you\>"*. An accepted request does not establish that the job ran or persisted
+state: inspect its final outcome and the repository persistence step.
 
 ### Two instances (fail-over)
 
@@ -111,7 +114,8 @@ The raw state URL looks like this:
 
 ## Step 3: check it's running
 
-- **cron-job.org → the job → History**: a row at your selected interval with **204**.
+- **cron-job.org → the job → History**: a successful dispatch response at your selected interval
+  (normally **204**, or **200** when run details are returned). Check the matching GitHub run too.
 - **GitHub → instance repo → Actions → Game-Express Monitor**: a green run at your selected interval.
   - Open one run and read the **Summary**.
   - A normal quiet run says "nothing new" and lists source health, such as
@@ -128,12 +132,12 @@ The raw state URL looks like this:
 
 | cron-job.org shows | Meaning | Fix |
 |---|---|---|
-| **204** | triggered ✔ | — |
+| **204** or **200 with run details** | dispatch accepted | Check the matching run and persistence step; acceptance alone is not completion. |
 | **401** Bad credentials | token wrong, expired or revoked | make a new classic token (Step 1) and replace the `Authorization` header value; keep the `token ` prefix |
 | **403** | token lacks the `repo` scope, or a GitHub rate limit | regenerate with `repo`; rate limits clear by themselves |
 | **404** Not Found | wrong owner / repo / workflow file name, or the token's account can't see the repo | check the URL: `…/repos/<OWNER>/<REPO>/actions/workflows/monitor.yml/dispatches` |
 | **422** Unprocessable | the branch in the body doesn't exist, or the workflow has no `workflow_dispatch` | body `{"ref":"main"}` must match the default branch; merge the PR first |
-| **204** but no run appears | Actions are disabled in the repo | *Settings → Actions → General → Allow all actions*; also check the Actions tab isn't showing "workflows disabled" |
+| Accepted dispatch but no run appears or finishes | Disabled Actions, a queued run, or a GitHub approval/security hold are among the possibilities | Check the matching Actions run and repository settings; review any hold rather than bypassing it. |
 | run appears but is **skipped** (grey) | repository variable `ENABLED_FEATURES=none` | correct only on a development copy; delete it on the repo that posts |
 
 **Can runs overlap?** No. `monitor.yml` has a concurrency group with `cancel-in-progress: false`.

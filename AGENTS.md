@@ -44,6 +44,33 @@ save/application completion cannot certify the workflow's later commit/push.
 Keep reporting tests in the existing smoke runner; preserve cards, source order,
 announcement/code eligibility, timing and state behavior.
 
+## Feature 3 production state — read before any news or state change
+
+- The sole Game-Express production instance is `uesu/8mqzv4k2n7c` on `main`; cron-job.org
+  dispatches its monitor. Recheck the actual branch head, writers, holds and state before any
+  operation: this is orientation, not a live inventory or a cross-repository lock.
+- The 2026-11-29 attended migration moved the candidate ledger for NTE, Endfield and Silver
+  Palace into the existing `state/state.json`, marked `candidate_news_storage=shared-v1`. The
+  migration removed `state/candidate_news.json` in the same commit; its absence in shared mode
+  is intentional. **Do not recreate it, initialize the established ledger, reset state, prune
+  article/message IDs, re-migrate, or revert an old snapshot.** Do not delete the shared state.
+  Archived payload signatures may be compacted, while all article and Discord message IDs and
+  active delivery evidence are retained within independent bounded capacity limits.
+- Development [PR #180](https://github.com/uesu/Game-Express/pull/180) implements the guarded
+  shared writer, retention and transition; [PR #181](https://github.com/uesu/Game-Express/pull/181)
+  records the production rollout and carries the production test fixes upstream. Production
+  [PR #11](https://github.com/uesu/8mqzv4k2n7c/pull/11) fixes shared-checkout test isolation.
+  The [attended migration](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245140442),
+  first live shared run and subsequent scheduled runs succeeded. These observations do not prove
+  every future delivery, external writer, Discord outcome or failure-recovery scenario.
+- A failed/ambiguous POST or Git push can leave a durable shared-run hold. Preserve evidence,
+  inspect the current remote and Discord, and follow `docs/CONFIGURATION.md` and
+  `docs/PROD-REPO-SETUP.md`; never blindly retry, release a hold, or restore a stale backup.
+  Rollback splits the *latest* shared state with the upgraded runtime and attended checks.
+  Future sources require an adapter, tests, dedicated route binding and reviewed onboarding;
+  merely adding a game key is insufficient. Sync protects the production state files but is not
+  a cross-repository lock. Never infer that a sync or an empty summary proves live delivery.
+
 Read this **before changing anything**. It is the short version of how Game-Express works, which
 behaviours are deliberate (and must not be "fixed"), how to verify a change, and which traps have
 already cost a broken run. `README.md` is the user-facing manual and `docs/` is its reference
