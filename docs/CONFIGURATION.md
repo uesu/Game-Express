@@ -358,6 +358,13 @@ an uncertain result is not retried blindly. The candidate ledger retains IDs and
 it does not automatically evict them. When a validated source record is at least 90% of the
 10,000-ID per-source limit (posted plus pending), the monitor warns in the run summary. Exceeding
 the limit holds the source; never delete IDs to make room without a separately validated plan.
+All three adapters scan their advertised listings: deleting a completed ID still present there
+would queue it again, and a publisher could later reintroduce an older item. An age cutoff can
+also discard a genuinely new, backdated item. Completed records currently lack publication
+dates, so their oldest order cannot safely be inferred from the ledger. A possible future
+compaction could retain an exact ID index while archiving full delivery evidence, but it would
+need versioned validation, monotonic checkpoints, rollback and recovery tests; it would still
+grow with the number of IDs. No automatic candidate eviction is implemented here.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.
@@ -366,6 +373,17 @@ In particular, restoring an old Git commit after subsequent deliveries could dis
 A candidate article may have up to 120 pages in total
 (subject to the shared character and media bounds); the existing-news `NEWS_EXPAND_MAX_PAGES`
 setting does not lower this candidate-only bound. Articles exceeding a safety bound are held, not excerpted.
+
+**Adding a future candidate source:** this is not yet a configuration-only operation. In a
+reviewed development PR, add and test its official listing/detail adapter, explicitly register
+its key and source-specific row validation, ordering, discovery and rendering in
+`candidate_news_delivery.py`, and add a dedicated route and readable summary label. Update the
+strict checkpoint schema and attended initialization/migration/rollback to preserve all existing
+records and bind a distinct route; current shared-state validation requires exactly the three
+registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
+backdated IDs, duplicate prevention, page-level interruption/recovery, concurrent checkpoints and
+rollback, then validate an isolated private route and the deployment procedure before activation.
+Feature 1, 2 or 4 integration is separate from candidate news registration.
 
 **Experimental candidate standby (not yet production-validated):** no standby settings are
 needed for a single primary. When separately approved for failover, configure these on the standby

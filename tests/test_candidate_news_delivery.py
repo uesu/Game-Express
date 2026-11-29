@@ -814,6 +814,9 @@ class CandidateDeliveryTests(unittest.TestCase):
                 monitor_preflight(root, settings)
             settings = load_settings({"NEWS_GAMES": "genshin"})
             self.assertEqual(monitor_preflight(root, settings), "separate")
+            for disabled in ({"NEWS_ENABLED": "0"}, {"ONLY": "codes"}, {"GAME": "genshin"}):
+                settings = load_settings({"NEWS_GAMES": "silverpalace", "NEWS_CANDIDATES_BACKFILL": "1", **disabled})
+                self.assertEqual(monitor_preflight(root, settings), "separate")
 
     def test_combined_file_is_not_a_drop_in_replacement_for_isolated_ledger(self):
         ledger = IsolatedGitLedger(ROOT, "test")
@@ -2964,6 +2967,17 @@ asyncio.run(main())
         end = delivery.ingest("endfield", ROUTE, None, [{"id": "2", "title": "two", "ts": 20},
                                                         {"id": "1", "title": "one", "ts": 10}])
         self.assertEqual([r["id"] for r in end["pending"]], ["1", "2"])
+
+    def test_reintroduced_id_and_new_backdated_id_need_exact_history(self):
+        state = empty_record("silverpalace", ROUTE)
+        state["posted"]["1"] = {"messages": ["101"], "signature": "a" * 64}
+        listing = [row("1", "2024-01-01"), row("2", "2023-01-01")]
+        kept = delivery.ingest("silverpalace", ROUTE, state, listing)
+        self.assertEqual([r["id"] for r in kept["pending"]], ["2"])
+        forgotten = copy.deepcopy(state)
+        del forgotten["posted"]["1"]
+        replay = delivery.ingest("silverpalace", ROUTE, forgotten, listing)
+        self.assertEqual([r["id"] for r in replay["pending"]], ["2", "1"])
 
     def test_future_article_is_held_before_persist_or_send(self):
         state = delivery.ingest("silverpalace", ROUTE, None, [row("1", "2099-01-01")])

@@ -433,10 +433,10 @@ def reconcile_shared_state(base_content, local_content, remote_content):
 
 
 class ExperimentalSharedGitLedger(IsolatedGitLedger):
-    """Detached shared-file checkpoint prototype, not connected to live runners.
+    """Detached candidate checkpoint writer for experimental shared-file mode.
 
-    This writer changes only candidate records from its committed remote snapshot.
-    It does not solve ordinary-monitor reconciliation or provide a live migration.
+    It changes only candidate records from its committed remote snapshot; ordinary
+    monitor changes use a separate publisher and migration remains attended.
     """
 
     LEDGER = "state/state.json"
@@ -544,8 +544,8 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
 class ExperimentalSharedRollback(ExperimentalSharedMigration):
     """Split the current shared state in one commit, not a revert to old history.
 
-    Offline prototype only: callers must also ensure the deployed runtime supports
-    the separate ledger before restarting writers. A failed push is ambiguous.
+    Experimental attended operation: ensure the deployed runtime supports the
+    separate ledger before restarting writers. A failed push is ambiguous.
     """
 
     async def rollback(self, routes, *, expected_head, writers_paused=False):
@@ -557,11 +557,11 @@ class ExperimentalSharedRollback(ExperimentalSharedMigration):
 
 
 class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
-    """Offline prototype for publishing ordinary monitor state after checkpoints.
+    """Publish ordinary monitor state after checkpoints in shared-file mode.
 
-    Not used by production. A failed push poisons the instance, even if the
-    server actually accepted it. Its caller must inspect remote and Discord;
-    repeating an ambiguous operation or discarding local state is unsafe.
+    This mode remains experimental and requires an attended migration. A failed
+    push poisons the instance, even if the server actually accepted it. Inspect
+    remote and Discord before retrying; do not discard local state blindly.
     """
 
     SEED = "config/program_announcements.json"
@@ -753,7 +753,10 @@ def monitor_preflight(root, settings):
         branch = authoritative_branch(settings, root)
         if branch is None or not _checkout_is_current(root, branch):
             raise ValueError("shared primary authority unavailable or stale")
-    elif settings.env.get("NEWS_CANDIDATES_BACKFILL", "").strip() == "1" and settings.news_games & SOURCES:
+    elif (settings.news_enabled and "news" in settings.features
+          and settings.env.get("NEWS_CANDIDATES_BACKFILL", "").strip() == "1"
+          and settings.news_games & SOURCES
+          and (not settings.games_filter or bool(settings.news_games & SOURCES & settings.games_filter))):
         tree = subprocess.run(["git", "ls-tree", "HEAD", "--", "state/candidate_news.json"], cwd=root,
                               stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
         if tree.returncode or not tree.stdout.startswith(b"100644 blob "):
