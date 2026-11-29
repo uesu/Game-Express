@@ -168,6 +168,7 @@ class CandidateDeliveryTests(unittest.TestCase):
         routes = {**INITIAL_ROUTES, "future": "d" * 16}
         with (patch.object(delivery, "SOURCES", new_sources),
               patch.object(checkpoint_module, "SOURCES", new_sources),
+              patch.object(checkpoint_module, "CANDIDATE_SOURCE_ADDITION_ALLOWLIST", frozenset({"future"})),
               patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec})):
             for mode, prior in (("separate", original), ("shared", shared)):
                 with self.subTest(mode=mode):
@@ -235,6 +236,7 @@ class CandidateDeliveryTests(unittest.TestCase):
                 git("push", "origin", "test")
                 head = git("rev-parse", "HEAD").decode().strip()
                 with (patch.object(delivery, "SOURCES", sources), patch.object(checkpoint_module, "SOURCES", sources),
+                      patch.object(checkpoint_module, "CANDIDATE_SOURCE_ADDITION_ALLOWLIST", frozenset({"future"})),
                       patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec})):
                     async def add(*, checkout=root, storage=mode, original_head=head, **kwargs):
                         return await ExperimentalCandidateSourceAddition(checkout, "test").add_source(
@@ -242,6 +244,8 @@ class CandidateDeliveryTests(unittest.TestCase):
                     self.assertFalse(asyncio.run(add(writers_paused=False, evidence_verified=True)))
                     self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=False)))
                     self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True, expected_head="0" * 40)))
+                    with patch.object(checkpoint_module, "CANDIDATE_SOURCE_ADDITION_ALLOWLIST", frozenset()):
+                        self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True)))
                     state_path = root / "state/state.json"
                     original_main = state_path.read_bytes()
                     state_path.write_text('{"schema":1,"dirty":true}')
@@ -271,6 +275,15 @@ class CandidateDeliveryTests(unittest.TestCase):
                     self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True)))
                     git("merge", "--ff-only", "FETCH_HEAD")
                     self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True, expected_head=new_head)))
+                    # Simulate accidental loss of the new record in a later commit. Even if
+                    # the temporary allowlist were left enabled, history must prevent reset.
+                    (root / path).write_text(json.dumps(old))
+                    git("add", path)
+                    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "simulate loss")
+                    git("push", "origin", "test")
+                    lost_head = git("rev-parse", "HEAD").decode().strip()
+                    self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True, expected_head=lost_head)))
+                    self.assertEqual(git("ls-remote", "origin", "refs/heads/test").split()[0].decode(), lost_head)
 
     def test_future_source_ambiguous_accepted_push_poisoned_and_requires_remote_inspection(self):
         sources = delivery.SOURCES | {"future"}
@@ -300,6 +313,7 @@ class CandidateDeliveryTests(unittest.TestCase):
                     return subprocess.CompletedProcess(completed.args, 1, b"", b"")
                 return completed
             with (patch.object(delivery, "SOURCES", sources), patch.object(checkpoint_module, "SOURCES", sources),
+                  patch.object(checkpoint_module, "CANDIDATE_SOURCE_ADDITION_ALLOWLIST", frozenset({"future"})),
                   patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec}), patch.object(writer, "_git", uncertain)):
                 ok = asyncio.run(writer.add_source(routes, "future", storage="separate", expected_head=head,
                                                    writers_paused=True, evidence_verified=True))
@@ -314,6 +328,38 @@ class CandidateDeliveryTests(unittest.TestCase):
                 self.assertEqual(current["candidate_news"]["future"], empty_record("future", routes["future"]))
                 for source in delivery.SOURCES - {"future"}:
                     self.assertEqual(current["candidate_news"][source], prior["candidate_news"][source])
+
+    def test_attended_source_addition_dispatch_requires_explicit_guards(self):
+        calls = []
+        class FakeAddition:
+            def __init__(self, root, branch):
+                calls.append(("init", root, branch))
+            async def add_source(self, routes, source, **kwargs):
+                calls.append(("add", routes, source, kwargs))
+                return True
+        env = {"RECOVERY_MODE": "add-source", "RECOVERY_SOURCE": "silverpalace",
+               "RECOVERY_WRITERS_PAUSED": "true", "RECOVERY_EVIDENCE_VERIFIED": "true",
+               "RECOVERY_INIT_CONFIRM": "ADD_CANDIDATE_SOURCE", "RECOVERY_SIGNATURE": "1" * 40,
+               "RECOVERY_ARTICLE_ID": "shared"}
+        def target(_settings, source):
+            return HOOK, INITIAL_ROUTES[source]
+        with (patch.object(recovery, "authoritative_branch", return_value="test"),
+              patch.object(recovery, "_shared_monitor_ready", return_value=True),
+              patch.object(recovery, "destination", side_effect=target),
+              patch.object(recovery, "ExperimentalCandidateSourceAddition", FakeAddition)):
+            for changes in ({"RECOVERY_WRITERS_PAUSED": "false"}, {"RECOVERY_EVIDENCE_VERIFIED": "false"},
+                            {"RECOVERY_INIT_CONFIRM": ""}, {"RECOVERY_SIGNATURE": "bad"},
+                            {"RECOVERY_ARTICLE_ID": ""}, {"RECOVERY_SOURCE": "unknown"}):
+                with self.subTest(changes=changes), patch.dict(os.environ, {**env, **changes}, clear=True):
+                    with self.assertRaises(delivery.DeliveryHold):
+                        asyncio.run(recovery.run_from_environment())
+                    self.assertEqual(calls, [])
+            with patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()):
+                asyncio.run(recovery.run_from_environment())
+            self.assertEqual(calls[0], ("init", recovery.ROOT, "test"))
+            self.assertEqual(calls[1], ("add", INITIAL_ROUTES, "silverpalace",
+                                      {"storage": "shared", "expected_head": "1" * 40,
+                                       "writers_paused": True, "evidence_verified": True}))
 
     def test_offline_archive_preserves_exact_evidence_and_rejects_corruption(self):
         state = empty_record("silverpalace", ROUTE)
@@ -2007,7 +2053,11 @@ class CandidateDeliveryTests(unittest.TestCase):
         recovery_wf = yaml.safe_load(recovery_path.read_text())
         self.assertEqual(recovery_wf["concurrency"], monitor["concurrency"])
         # GitHub workflow_dispatch accepts at most ten top-level inputs.
-        self.assertLessEqual(len(recovery_wf[True]["workflow_dispatch"]["inputs"]), 10)
+        inputs = recovery_wf[True]["workflow_dispatch"]["inputs"]
+        self.assertLessEqual(len(inputs), 10)
+        self.assertIn("add-source", inputs["mode"]["options"])
+        self.assertIn("ADD_CANDIDATE_SOURCE", inputs["initialization_confirmation"]["description"])
+        self.assertIn("storage mode", inputs["article_id"]["description"])
         checkout = recovery_wf["jobs"]["recovery"]["steps"][0]["with"]
         self.assertEqual(checkout["fetch-depth"], 0)
         self.assertFalse(checkout["persist-credentials"])

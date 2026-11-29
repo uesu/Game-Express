@@ -17,6 +17,7 @@ import time
 
 from . import candidate_news_delivery as delivery
 from .candidate_news_checkpoint import (
+    ExperimentalCandidateSourceAddition,
     ExperimentalSharedMigration,
     ExperimentalSharedRollback,
     IsolatedGitLedger,
@@ -117,14 +118,15 @@ async def run_from_environment():
     source = os.environ.get("RECOVERY_SOURCE", "")
     mode = os.environ.get("RECOVERY_MODE", "")
     global_modes = ("initialize", "migrate", "rollback")
-    if mode not in ("inspect", "preview", "resolve", *global_modes) or (mode not in global_modes and source not in SOURCES):
+    if mode not in ("inspect", "preview", "resolve", "add-source", *global_modes) or (mode not in global_modes and source not in SOURCES):
         raise DeliveryHold("invalid recovery request")
     branch = authoritative_branch(settings, ROOT)
     if branch is None:
         raise DeliveryHold("authority unavailable")
-    if mode in ("migrate", "rollback"):
+    if mode in ("migrate", "rollback", "add-source"):
         expected = os.environ.get("RECOVERY_SIGNATURE", "")
-        confirmation = "MIGRATE_SHARED_STATE" if mode == "migrate" else "ROLLBACK_SHARED_STATE"
+        confirmation = {"migrate": "MIGRATE_SHARED_STATE", "rollback": "ROLLBACK_SHARED_STATE",
+                        "add-source": "ADD_CANDIDATE_SOURCE"}[mode]
         if (os.environ.get("RECOVERY_WRITERS_PAUSED") != "true"
                 or os.environ.get("RECOVERY_EVIDENCE_VERIFIED") != "true"
                 or os.environ.get("RECOVERY_INIT_CONFIRM") != confirmation
@@ -135,9 +137,18 @@ async def run_from_environment():
         if any(target is None for target in targets.values()) or len({target[1] for target in targets.values()}) != len(SOURCES):
             raise DeliveryHold("distinct dedicated destinations required")
         routes = {candidate: target[1] for candidate, target in targets.items()}
-        transition = ExperimentalSharedMigration(ROOT, branch) if mode == "migrate" else ExperimentalSharedRollback(ROOT, branch)
-        operation = transition.migrate if mode == "migrate" else transition.rollback
-        if not await operation(routes, expected_head=expected, writers_paused=True):
+        if mode == "add-source":
+            storage = os.environ.get("RECOVERY_ARTICLE_ID", "")
+            if storage not in ("shared", "separate"):
+                raise DeliveryHold("explicit existing storage mode required")
+            transition = ExperimentalCandidateSourceAddition(ROOT, branch)
+            ok = await transition.add_source(routes, source, storage=storage, expected_head=expected,
+                                             writers_paused=True, evidence_verified=True)
+        else:
+            transition = ExperimentalSharedMigration(ROOT, branch) if mode == "migrate" else ExperimentalSharedRollback(ROOT, branch)
+            operation = transition.migrate if mode == "migrate" else transition.rollback
+            ok = await operation(routes, expected_head=expected, writers_paused=True)
+        if not ok:
             raise DeliveryHold("transition not confirmed; inspect remote before retry")
         print("State transition checkpointed without Discord sends. Keep writers paused and verify the remote before resuming.")
         return

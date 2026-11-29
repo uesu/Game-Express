@@ -7,17 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Inspect, preview, resolve, initialize, migrate or roll back state (never sends)
+        description: Inspect, preview, resolve, initialize, add source, migrate or roll back state (never sends)
         type: choice
-        options: [inspect, preview, resolve, initialize, migrate, rollback]
+        options: [inspect, preview, resolve, initialize, add-source, migrate, rollback]
         default: inspect
       source:
-        description: Dedicated news source (ignored for initialization or state transitions)
+        description: Dedicated news source (also the new source for add-source; ignored for other state transitions)
         type: choice
         options: [nte, endfield, silverpalace]
         required: true
       article_id:
-        description: Held article ID from inspect (required to resolve)
+        description: Held article ID to resolve, or existing storage mode (shared or separate) for add-source
         type: string
       page:
         description: Held page number from inspect (required to resolve)
@@ -38,7 +38,7 @@ on:
         type: boolean
         default: false
       initialization_confirmation:
-        description: FIRST_INSTALL_BACKFILL, MIGRATE_SHARED_STATE, or ROLLBACK_SHARED_STATE for the selected operation
+        description: FIRST_INSTALL_BACKFILL, ADD_CANDIDATE_SOURCE, MIGRATE_SHARED_STATE, or ROLLBACK_SHARED_STATE
         type: string
       evidence_verified:
         description: Independently verified destinations and evidence, including backup and transition readiness

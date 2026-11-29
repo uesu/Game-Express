@@ -20,6 +20,11 @@ from pathlib import Path
 
 from .candidate_news_delivery import SOURCES, _validate
 
+# Empty in the currently deployed source set. A reviewed future-source release
+# must explicitly allow only the newly introduced key, and remove it after
+# onboarding; a missing existing record must never be recreated implicitly.
+CANDIDATE_SOURCE_ADDITION_ALLOWLIST = frozenset()
+
 
 class GitCheckpoint:
     """Async checkpoint callback for one source; no caller may POST unless it returns True."""
@@ -509,6 +514,7 @@ def prepare_candidate_source_addition(content, routes, new_source, *, storage):
     This function cannot establish either condition or the authenticity of a backup.
     """
     if (not isinstance(new_source, str) or new_source not in SOURCES
+            or new_source not in CANDIDATE_SOURCE_ADDITION_ALLOWLIST
             or not isinstance(routes, dict) or set(routes) != SOURCES
             or any(not isinstance(route, str) for route in routes.values())
             or len(set(routes.values())) != len(SOURCES)):
@@ -727,6 +733,42 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
 
     MAIN = "state/state.json"
     SEPARATE = "state/candidate_news.json"
+    MAX_HISTORY_COMMITS = 10000
+
+    def _never_recorded(self, source):
+        """Check reachable full history; external or force-pushed evidence is unknowable."""
+        shallow = self._git(self.root, "rev-parse", "--is-shallow-repository")
+        history = self._git(self.root, "log", "--all", "--format=%H", "--", self.MAIN, self.SEPARATE)
+        commits = history.stdout.splitlines()
+        if (shallow.returncode or shallow.stdout.strip() != b"false" or history.returncode
+                or not commits or len(commits) > self.MAX_HISTORY_COMMITS):
+            return False
+        # Deduplicate unchanged blobs: a history commit can change either file.
+        checked = set()
+        for commit in commits:
+            for path in (self.MAIN, self.SEPARATE):
+                entry = self._git(self.root, "ls-tree", commit.decode(), "--", path)
+                if entry.returncode:
+                    return False
+                if not entry.stdout:
+                    continue
+                fields = entry.stdout.split()
+                if len(fields) != 4 or fields[0] != b"100644" or fields[1] != b"blob":
+                    return False
+                blob = fields[2]
+                if blob in checked:
+                    continue
+                checked.add(blob)
+                content = self._git(self.root, "cat-file", "blob", blob.decode())
+                if content.returncode:
+                    return False
+                value = _strict_json(content.stdout)
+                if not isinstance(value, dict):
+                    return False
+                records = value.get("candidate_news", {})
+                if not isinstance(records, dict) or source in records:
+                    return False
+        return True
 
     def _add_source(self, routes, new_source, *, storage, expected_head, writers_paused, evidence_verified):
         import tempfile
@@ -769,6 +811,8 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
             else:
                 path, content = self.MAIN, main_blob.stdout
             result = prepare_candidate_source_addition(content, routes, new_source, storage=storage)
+            if not self._never_recorded(new_source):
+                return False
             self._temp = tempfile.TemporaryDirectory(prefix="candidate-add-source-")
             self.worktree = Path(self._temp.name) / "worktree"
             if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:

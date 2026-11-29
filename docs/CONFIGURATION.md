@@ -375,6 +375,10 @@ This archive integration requires further release validation and has not been de
 exercised the shared Git migration, archived checkpoints, stale-writer hold, ordinary-state
 publication, latest-state rollback and replay against synthetic fixture files using authenticated
 GitHub writes. Its send was simulated; it did not contact Discord or the production state files.
+A separate [private-webhook rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228696761)
+confirmed one synthetic message while exercising shared checkpoints, rollback and replay in a
+temporary local Git repository. It did not use the production state or an authenticated GitHub
+ledger for that send. Both test claims are one-shot and must not be reset or repeated.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.
@@ -387,18 +391,27 @@ setting does not lower this candidate-only bound. Articles exceeding a safety bo
 **Adding a future candidate source:** this is not yet a configuration-only operation. In a
 reviewed development PR, add and test its official listing/detail adapter and register its game
 name, listing precision, adapter and any official-URL or cover handling in the candidate source
-registry in `candidate_news_delivery.py`. The registry drives discovery, validation, ordering,
+registry in `candidate_news_delivery.py`. Explicitly and temporarily allow only the genuinely new
+key in `CANDIDATE_SOURCE_ADDITION_ALLOWLIST`; it is currently empty, so none of the existing
+sources can be silently reinitialized. The registry drives discovery, validation, ordering,
 preview/delivery date gates and summary labels; it does not enroll or activate the source by itself.
 Give it a distinct dedicated route. The offline-only `prepare_candidate_source_addition` helper
 can prepare exactly one new route-bound record in either storage format, after validating all
 existing routes and preserving packed archives and in-flight evidence. It does not prove the
 new destination has no untracked delivery history, pause writers, or persist anything. The draft
 `ExperimentalCandidateSourceAddition` provides an attended, no-send, exact-head Git transition
-for one source in either storage mode, but it is not exposed as an operator workflow or validated
-for production. It requires writer-pause and independent-evidence attestations; an uncertain push
-must be inspected, never blindly retried. A reviewed operator workflow and deployment procedure
-are still needed for the future source; never rerun first-install initialization. Current shared-state
-validation requires exactly the registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
+for one source in either storage mode, exposed through the recovery workflow's `add-source` mode.
+After the future adapter and workflow route are reviewed and deployed, an operator must pause all
+writers, verify the backup and that the distinct new destination has no untracked delivery history,
+and supply the full current head SHA, existing storage mode (`shared` or `separate`, in `article_id`),
+and `ADD_CANDIDATE_SOURCE` confirmation with both attestations. The operation rejects a shallow
+checkout, more than 10,000 relevant history commits, malformed history, or any reachable historical
+candidate record for that source. It cannot see external or force-pushed-away evidence: the
+independent history check remains essential. Remove the temporary allowlist entry in a subsequent
+reviewed release. The operation is experimental and not yet validated for production; a reviewed
+deployment procedure is still required. An uncertain push must be inspected, never blindly retried.
+Never rerun first-install initialization. Current shared-state validation requires exactly the
+registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
 backdated IDs, duplicate prevention, page-level interruption/recovery, concurrent checkpoints and
 rollback, then validate an isolated private route and the deployment procedure before activation.
 Feature 1, 2 or 4 integration is separate from candidate news registration.
