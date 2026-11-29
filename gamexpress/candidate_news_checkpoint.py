@@ -557,6 +557,10 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
             if (fetched.returncode or not remote_head or self._remote() != remote_head
                     or self._git(self.root, "merge-base", "--is-ancestor", base.decode(), remote_head.decode()).returncode):
                 return False
+            remote_changes = self._git(self.root, "diff", "--name-only", "-z", base.decode(), remote_head.decode())
+            if (remote_changes.returncode
+                    or set(filter(None, remote_changes.stdout.split(b"\0"))) - {self.LEDGER.encode()}):
+                return False
             for revision in (base.decode(), remote_head.decode()):
                 state_tree = self._git(self.root, "ls-tree", revision, "--", self.LEDGER)
                 old_tree = self._git(self.root, "ls-tree", revision, "--", self.OLD_LEDGER)

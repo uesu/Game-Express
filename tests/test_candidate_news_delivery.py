@@ -398,8 +398,8 @@ class CandidateDeliveryTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text()), local)
             self.assertEqual(git("worktree", "list", "--porcelain").count(b"worktree "), 1)
 
-    def test_experimental_shared_publisher_rejects_concurrent_ordinary_or_seed_writes(self):
-        for conflict in ("ordinary", "seed"):
+    def test_experimental_shared_publisher_rejects_concurrent_ordinary_seed_or_code_writes(self):
+        for conflict in ("ordinary", "seed", "code"):
             with self.subTest(conflict=conflict), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
                 root, remote = base / "root", base / "remote.git"
@@ -419,7 +419,8 @@ class CandidateDeliveryTests(unittest.TestCase):
                 path, seed = root / "state/state.json", root / "config/program_announcements.json"
                 path.write_text(json.dumps(original), encoding="utf-8")
                 seed.write_text('{"initial":true}\n', encoding="utf-8")
-                git(root, "add", "state", "config")
+                (root / "runtime.py").write_text("version = 1\n", encoding="utf-8")
+                git(root, "add", "state", "config", "runtime.py")
                 git(root, "commit", "-m", "initial")
                 git(root, "remote", "add", "origin", str(remote))
                 git(root, "push", "origin", "HEAD:refs/heads/test")
@@ -434,10 +435,16 @@ class CandidateDeliveryTests(unittest.TestCase):
                     path.write_text(json.dumps(local), encoding="utf-8")
                     (other / "state/state.json").write_text(json.dumps(concurrent), encoding="utf-8")
                     git(other, "add", "state/state.json")
-                else:
+                elif conflict == "seed":
                     seed.write_text('{"local":true}\n', encoding="utf-8")
                     (other / "config/program_announcements.json").write_text('{"remote":true}\n', encoding="utf-8")
                     git(other, "add", "config/program_announcements.json")
+                else:
+                    local = copy.deepcopy(original)
+                    local["codes"]["local"] = {"status": "posted"}
+                    path.write_text(json.dumps(local), encoding="utf-8")
+                    (other / "runtime.py").write_text("version = 2\n", encoding="utf-8")
+                    git(other, "add", "runtime.py")
                 git(other, "commit", "-m", "concurrent")
                 git(other, "push", "origin", "HEAD:refs/heads/test")
                 remote_before = git(root, "--git-dir", str(remote), "rev-parse", "refs/heads/test")
