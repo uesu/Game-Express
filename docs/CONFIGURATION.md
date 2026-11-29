@@ -354,7 +354,7 @@ Verify that the three live channels are distinct and do not already contain deli
 untracked candidate instance. Do not initialize or activate if prior delivery history is uncertain.
 Normal candidate monitoring drains each checked snapshot in fair source rounds, until a shared
 best-effort ten-minute run budget or a hold. Pages already acknowledged are durable; a source with
-an uncertain result is not retried blindly. The deployed legacy separate ledger retains all IDs,
+an uncertain result is not retried blindly. The legacy separate ledger retains all IDs,
 message IDs and payload signatures, with a 10,000-ID limit per source (posted plus pending). The
 experimental shared ledger and upgraded separate rollback format allow up to 50,000, subject to the
 byte limits below. At 90% of the applicable ID limit, the monitor warns in the run summary. Exceeding
@@ -397,8 +397,11 @@ upgraded runtime: older deployed readers cannot safely run them. Do not downgrad
 migration commit after new deliveries. Keep all writers paused until the runtime and resulting format are independently checked.
 The compatible runtime and workflows were synced to production by
 [run 46243253266](https://github.com/uesu/Game-Express/actions/runs/46243253266); this sync left
-both production state files unchanged. Shared storage was not activated by that sync, and the
-migration and live shared-mode failure recovery still require attended validation. A
+both production state files unchanged. That sync did not activate shared storage. A subsequent
+[attended migration](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245140442) committed
+shared state; the post-migration snapshot retained the 267 candidate records and ordinary state.
+The first live shared-mode monitor attempt was blocked before any job ran. Independent destination
+and external-writer checks and live shared-mode execution/failure recovery still require validation. A
 [development Actions rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228156178)
 exercised the shared Git migration, archived checkpoints, stale-writer hold, ordinary-state
 publication, latest-state rollback and replay against synthetic fixture files using authenticated
@@ -435,10 +438,10 @@ remote state before any separately authorized restart. The tool cannot independe
 external writers, or an operator's attestation, and does not reconstruct missing ordinary state.
 
 The shared-file implementation includes monitor, catch-up and recovery integration. The compatible
-code is deployed, but **production migration and shared-mode failure recovery have not been
-validated**. Do not convert or remove either production state file before the attended cutover
-preconditions in [production setup](PROD-REPO-SETUP.md) are independently verified. In particular,
-restoring an old Git commit after subsequent deliveries could discard deduplication evidence.
+code is deployed and the production state was migrated, but **live shared-mode execution and
+failure recovery have not been validated**. Do not manually remove state files or perform another
+transition without verifying the attended safeguards in [production setup](PROD-REPO-SETUP.md).
+In particular, restoring an old Git commit after subsequent deliveries could discard deduplication evidence.
 A candidate article may have up to 120 pages in total
 (subject to the shared character and media bounds); the existing-news `NEWS_EXPAND_MAX_PAGES`
 setting does not lower this candidate-only bound. Articles exceeding a safety bound are held, not excerpted.

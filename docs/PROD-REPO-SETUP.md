@@ -526,14 +526,16 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   candidate checkpoint writer validates a strict separate-file schema and uses a detached Git
   worktree; the monitor independently writes the legacy file. Moving either file or merging JSON
   without changing and testing both writers can overwrite live state or repost historical news.
-  Keep both files authoritative; do not reset, merge, prune candidate IDs or rewrite Git history.
-  Candidate sources already share one ledger. A future source needs an implemented adapter and a
+  In a separate-mode installation both files are authoritative; after attended migration the single
+  shared state is authoritative. Do not reset, manually merge, prune candidate IDs or rewrite Git
+  history. Candidate sources already share one ledger. A future source needs an implemented adapter and a
   reviewed per-source route-binding/onboarding operation; do not rerun first-install initialization
   on an established ledger. The compatible transition runtime was synced by
   [run 46243253266](https://github.com/uesu/Game-Express/actions/runs/46243253266), but the sync
-  did not migrate state. Shared-mode production cutover is not yet validated and still requires
-  independent review, paused writers, verified backups, destinations and failure handling. Its
-  attended `migrate` and `rollback` modes reuse the signature input for
+  did not migrate state. A subsequent [attended migration](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245140442)
+  committed shared state; the initial live monitor attempt was blocked before any job ran. Shared-mode
+  production execution remains unvalidated, and independent destination and external-writer checks
+  remain necessary. Its attended `migrate` and `rollback` modes reuse the signature input for
   the full expected branch-head SHA, require the writer-pause and evidence attestations, and require
   `MIGRATE_SHARED_STATE` or `ROLLBACK_SHARED_STATE` in the confirmation field. Both are no-send
   operations. Before a transition, independently verify every writer is paused, back up both current
