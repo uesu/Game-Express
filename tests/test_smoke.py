@@ -7565,6 +7565,90 @@ def test_news_cleanup_bounded_safe_floor_and_partial_protection():
     assert not old["records"] and old["floor"] == now - 31 * 86400
 
 
+def test_manual_nov29_hoyolab_records_survive_shared_conversion_and_do_not_repost():
+    """IDs/timestamps from manual runs 7709/7710; message IDs and signatures are synthetic.
+
+    These are replay fixtures, not a live Discord or publisher integration test.
+    The last article is rechecked only one second after the observed delivery;
+    later editorial recheck behavior is covered separately.
+    """
+    from unittest.mock import patch
+
+    from gamexpress.candidate_news_checkpoint import _pack_shared_state, prepare_separate_state, prepare_shared_state
+    from gamexpress.runner import run_news
+
+    observed = {
+        "genshin": [("47597059", 1795924802, 1795925620, 2)],
+        "starrail": [("47597060", 1795924805, 1795925620, 2)],
+        "zzz": [("47597058", 1795924802, 1795925620, 2), ("47597306", 1795926605, 1795927249, 0)],
+    }
+    main = {"schema": 1, "news": {}}
+    for game, entries in observed.items():
+        main["news"][game] = {
+            "floor": 1794362701, "paused": False,
+            "records": {aid: {"status": "posted", "ts": ts, "messages": [str(9100000 + index)]}
+                        for index, (aid, ts, _, _) in enumerate(entries)},
+            "rechecks": {aid: [delivered_at, stage, "a" * 16] for aid, _, delivered_at, stage in entries},
+        }
+    routes = {"nte": "a" * 16, "endfield": "b" * 16, "silverpalace": "c" * 16}
+    candidates = {source: {"version": 1, "source": source, "route": route, "pending": [],
+                           "posted": {}, "partial": None} for source, route in routes.items()}
+    candidates["silverpalace"]["posted"] = {
+        str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"} for i in range(1, 251)}
+    ledger = {"schema": 1, "candidate_news": candidates}
+    shared = _pack_shared_state(prepare_shared_state(json.dumps(main), json.dumps(ledger), routes))
+    assert shared["candidate_news"]["silverpalace"]["version"] == 2
+    rolled_back, restored = prepare_separate_state(json.dumps(shared), routes)
+    assert restored == ledger and rolled_back["news"] == main["news"]
+
+    async def listing(_fetcher, game, _since):
+        return [{"id": aid, "ts": ts} for aid, ts, _, _ in observed[game.key]]
+
+    for format_name, state in (("shared", shared), ("rolled-back", rolled_back)):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            path.write_text(json.dumps(state))
+            ctx = make_ctx(path, now=1795927250, NEWS_ENABLED="1", NEWS_GAMES="genshin,starrail,zzz",
+                           DISCORD_WEBHOOK_NEWS_GENSHIN=HOOK, DISCORD_WEBHOOK_NEWS_STARRAIL=HOOK,
+                           DISCORD_WEBHOOK_NEWS_ZZZ=HOOK)
+            ctx.games = [GAMES[game] for game in observed]
+            with (patch.object(hoyolab, "discover_news", side_effect=listing) as discovery,
+                  patch.object(hoyolab, "news_article") as article):
+                asyncio.run(run_news(ctx))
+            assert discovery.await_count == 3, format_name
+            assert article.await_count == 0, format_name
+            assert ctx.webhook.sent == [] and not ctx.warnings, (format_name, ctx.warnings)
+            for game, entries in observed.items():
+                assert ctx.state.news_record(game)["records"] == main["news"][game]["records"]
+                assert len(entries) == sum(1 for aid, *_ in entries if aid in ctx.state.news_record(game)["records"])
+            assert all("attempted=0, delivered=0" in line for line in ctx.report if "discovered=" in line)
+            assert sum("discovered=" in line for line in ctx.report) == 3
+
+            # A genuinely unseen synthetic row must still be delivered once, then
+            # stay deduplicated after the same state is reloaded from disk.
+            new_id, new_ts = "99999999", 1795927248
+            async def listing_with_new(_fetcher, game, since, *, _id=new_id, _ts=new_ts):
+                rows = await listing(_fetcher, game, since)
+                return rows + ([{"id": _id, "ts": _ts}] if game.key == "genshin" else [])
+            item = news_item(ident=new_id, ts=new_ts, title="Synthetic future article")
+            with (patch.object(hoyolab, "discover_news", side_effect=listing_with_new),
+                  patch.object(hoyolab, "news_article", return_value=item) as article):
+                asyncio.run(run_news(ctx))
+                assert article.await_count == 1 and not ctx.warnings, (format_name, ctx.warnings)
+                assert len(ctx.webhook.sent) == 1 and ctx.webhook.sent[0]["method"] == "POST"
+                assert ctx.state.news_record("genshin")["records"][new_id]["status"] == "posted"
+                assert all(ctx.state.news_record(game)["records"][aid]["status"] == "posted"
+                           for game, entries in observed.items() for aid, *_ in entries)
+                ctx.state.save()
+                resumed = make_ctx(path, now=1795927251, NEWS_ENABLED="1", NEWS_GAMES="genshin,starrail,zzz",
+                                   DISCORD_WEBHOOK_NEWS_GENSHIN=HOOK, DISCORD_WEBHOOK_NEWS_STARRAIL=HOOK,
+                                   DISCORD_WEBHOOK_NEWS_ZZZ=HOOK)
+                resumed.games = [GAMES[game] for game in observed]
+                asyncio.run(run_news(resumed))
+                assert not resumed.webhook.sent and not resumed.warnings
+                assert article.await_count == 1
+
+
 def test_news_peer_merge_deduplicates_completed_and_partial_progress():
     peer = State(Path("unused-peer"))
     rec = peer.news_record("genshin")

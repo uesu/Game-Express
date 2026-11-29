@@ -219,7 +219,13 @@ class CandidateDeliveryTests(unittest.TestCase):
             old = ledger["candidate_news"][source]
             old["posted"] = {str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"}
                              for i in range(1, 251)}
-            (root / "state/state.json").write_text(json.dumps({"schema": 1, "codes": {}}))
+            # IDs and publication timestamps from manual runs 7709/7710; message IDs are synthetic.
+            observed = {"genshin": [("47597059", 1795924802)], "starrail": [("47597060", 1795924805)],
+                        "zzz": [("47597058", 1795924802), ("47597306", 1795926605)]}
+            news = {game: {"floor": 1794362701, "records": {
+                aid: {"status": "posted", "ts": ts, "messages": [str(800000 + n)]}
+                for n, (aid, ts) in enumerate(entries)}} for game, entries in observed.items()}
+            (root / "state/state.json").write_text(json.dumps({"schema": 1, "codes": {}, "news": news}))
             (root / "state/candidate_news.json").write_text(json.dumps(ledger))
             git("add", "state")
             git("commit", "-m", "initial")
@@ -230,6 +236,7 @@ class CandidateDeliveryTests(unittest.TestCase):
             self.assertTrue(asyncio.run(migration.migrate(INITIAL_ROUTES, expected_head=head, writers_paused=True)))
             git("pull", "--ff-only", "origin", "test")
             shared_raw = json.loads(git("show", "HEAD:state/state.json"))
+            self.assertEqual(shared_raw["news"], news)
             packed = shared_raw["candidate_news"][source]
             self.assertEqual(packed["version"], 2)
             self.assertEqual(len(packed["posted"]), 100)
@@ -265,6 +272,7 @@ class CandidateDeliveryTests(unittest.TestCase):
             self.assertEqual(publisher.result, "pushed")
             published = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
             self.assertEqual(published["candidate_news"], raw_after["candidate_news"])
+            self.assertEqual(published["news"], news)
             self.assertEqual(published["codes"]["genshin"]["EXAMPLE"], {"status": "posted"})
 
             git("checkout", "--", "state/state.json")
@@ -273,6 +281,8 @@ class CandidateDeliveryTests(unittest.TestCase):
             rollback = ExperimentalSharedRollback(root, "test")
             self.assertTrue(asyncio.run(rollback.rollback(INITIAL_ROUTES, expected_head=new_head, writers_paused=True)))
             restored = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/candidate_news.json"))
+            restored_main = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(restored_main["news"], news)
             self.assertEqual(restored["candidate_news"][source], complete)
             self.assertEqual(restored["candidate_news"][source]["version"], 1)
             replay = delivery.ingest(source, route, restored["candidate_news"][source],
