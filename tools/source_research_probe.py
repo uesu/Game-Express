@@ -296,24 +296,27 @@ def codes_structure():
         "game8-endfield": "https://game8.co/games/Arknights-Endfield/archives/571509",
     }
     for name, url in urls.items():
-        print("\n===", name, url, "===", flush=True)
+        pieces = [name, url]
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Game-Express research"})
             with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
                 raw = response.read(LIMIT + 1)
                 if len(raw) > LIMIT:
-                    print("response exceeds limit")
-                    continue
-                page = raw.decode("utf-8", errors="replace")
-                print("status", response.status, "bytes", len(raw))
-                for match in list(re.finditer(r"CALLELYMS|NTEKokushi|ENDFIELD4PC|ENDFIELDSTEAM|AKEGACHAGAMING",
-                                              page, re.I))[:8]:
-                    print("---", page[max(0, match.start()-400):match.end()+450].replace("\n", " "))
-                for script in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
-                                         page, re.I | re.S)[:3]:
-                    print("jsonld", script[:8000].replace("\n", " "))
+                    pieces.append("response exceeds limit")
+                else:
+                    page = raw.decode("utf-8", errors="replace")
+                    pieces.append(f"status {response.status} bytes {len(raw)}")
+                    for match in list(re.finditer(
+                            r"CALLELYMS|COMEBACK|NTEKokushi|ENDFIELD4PC|ENDFIELDSTEAM|AKEGACHAGAMING",
+                            page, re.I))[:5]:
+                        pieces.append(page[max(0, match.start()-300):match.end()+350].replace("\n", " "))
+                    for script in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+                                             page, re.I | re.S)[:2]:
+                        pieces.append("jsonld " + script[:4500].replace("\n", " "))
         except Exception as exc:  # fixed public URLs; errors are research outcomes
-            print("unavailable", type(exc).__name__, str(exc)[:160])
+            pieces.append(f"unavailable {type(exc).__name__} {str(exc)[:160]}")
+        msg = " | ".join(pieces)[:10000].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::notice title=Code research {name}::{msg}", flush=True)
 
 
 if __name__ == "__main__":
