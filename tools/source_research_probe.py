@@ -1,7 +1,8 @@
-"""Manual, read-only source reconnaissance; not an integration or a health guarantee.
+"""Manual source reconnaissance; not a health guarantee.
 
-Only fixed public URLs are requested. No secrets, posting, state, or response bodies are
-written. Run with --self-test for offline tests, or without arguments for live probing.
+Normal research modes request fixed public URLs without secrets, posting or state writes.
+The explicitly selected --codes-private mode alone sends two labelled synthetic cards to
+the private test webhook; it does not touch production state and must not be blindly rerun.
 """
 from __future__ import annotations
 
@@ -370,8 +371,8 @@ async def codes_private():
     from gamexpress.discord import WebhookClient
 
     hook = os.environ.get("FEATURE3_TEST_WEBHOOK", "").strip()
-    if not hook:
-        raise SystemExit("Private webhook secret is not configured on this repository")
+    if not re.fullmatch(r"https://discord(?:app)?\.com/api/webhooks/[0-9]{1,32}/[A-Za-z0-9._-]{16,256}", hook):
+        raise SystemExit("Private webhook secret is missing or invalid")
     settings = load_settings({"NO_PING": "1"})
     games = load_games()
     async with aiohttp.ClientSession() as session:

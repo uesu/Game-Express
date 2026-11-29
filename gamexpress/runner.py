@@ -340,7 +340,7 @@ def active_code_games(games: list[Game], games_all: dict[str, Game], settings: S
     """
     out = list(games)
     for game in games_all.values():
-        if not game.codes.get("codes_only") or not game.codes.get("enabled"):
+        if not game.codes.get("codes_only") or not game.codes.get("enabled") or not game.codes.get("ready", True):
             continue
         if settings.games_filter and game.key not in settings.games_filter:
             continue
@@ -369,7 +369,7 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
         code_games = active_code_games(games, games_all, settings)
         # The relay's quiet mode may only trust a target it has demonstrably listed inside this
         # engine's own scope (`INTAKE_QUIET_TARGETS`; unused when off).
-        reddit = RedditClient(fetcher, settings, targets=reddit_targets(code_games))
+        reddit = RedditClient(fetcher, settings, targets=reddit_targets(games))
         ctx = Ctx(settings=settings, games=games, state=state, fetcher=fetcher,
                   webhook=WebhookClient(session, dry_run=settings.dry_run), x=XClient(fetcher, settings),
                   code_sources=CodeSources(fetcher, reddit=reddit), overrides=overrides,

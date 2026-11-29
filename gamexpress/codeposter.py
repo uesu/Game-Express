@@ -155,6 +155,14 @@ async def run(ctx) -> None:
             if not game.codes.get("codes_only") or not ctx.state.is_bootstrapped("codes", game.key):
                 continue
         grouped = group_hits(hits, now)
+        if game.codes.get("codes_only"):
+            # Public trackers may copy one another or the same undisclosed upstream.
+            # Until per-code provenance is demonstrably independent, they are one vote.
+            tracker_sources = {"ogc", "gachafeed", "ntebuild"}
+            for info in grouped.values():
+                if info["sources"] & tracker_sources:
+                    info["families"] -= {family(src) for src in tracker_sources}
+                    info["families"].add("unverified-trackers")
         bootstrapped = ctx.state.is_bootstrapped("codes", game.key)
         seed_source = game.codes.get("seed_source")
         if not bootstrapped and seed_source:
@@ -290,19 +298,26 @@ async def _post(ctx, game: Game, codes: list[dict], records: dict) -> None:
         chunk = codes[i * size:(i + 1) * size]
         if s.test_mode:
             payload = mark_test(payload)
-        res = await ctx.webhook.send(webhook, payload)
+        if game.codes.get("codes_only"):
+            res = await ctx.webhook.send(webhook, payload, stop_on_ambiguous=True)
+        else:
+            res = await ctx.webhook.send(webhook, payload)
         for c in chunk:
             rec = records[c["code"]]
             if res.ok:
                 rec.update({"status": "posted", "posted_at": ctx.now, "message_id": res.message_id,
                             "webhook_fp": webhook_fingerprint(webhook),
                             "msg_codes": [x["code"] for x in chunk], "msg_part": [i + 1, len(payloads)]})
+            elif game.codes.get("codes_only") and res.ambiguous:
+                rec["status"] = "ambiguous"  # manual reconciliation, never blind replay
             else:
                 rec["status"] = "pending"     # retried next run
         if res.ok:
             ctx.report.append(f"🎁 {game.short}: posted {len(chunk)} code(s): {', '.join(c['code'] for c in chunk)}")
         else:
             ctx.errors.append(f"{game.short}: code post failed ({res.status}) {res.error}")
+            if game.codes.get("codes_only") and res.ambiguous:
+                break
 
 
 async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str]) -> None:
@@ -317,6 +332,9 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str])
     for mid, dead in by_msg.items():
         first = records[dead[0]]
         if not webhook or webhook_fingerprint(webhook) != first.get("webhook_fp"):
+            if game.codes.get("codes_only"):
+                for code in dead:
+                    records[code].pop("expired_at", None)
             ctx.report.append(f"ℹ️ {game.short}: {', '.join(dead)} expired — the card was posted through another "
                               "webhook, so it can't be edited from here")
             continue
@@ -332,4 +350,7 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str])
         if res.ok:
             ctx.report.append(f"🧊 {game.short}: marked expired on the posted card: {', '.join(dead)}")
         else:
+            if game.codes.get("codes_only"):
+                for code in dead:
+                    records[code].pop("expired_at", None)
             ctx.warnings.append(f"{game.short}: could not edit the code card {mid} ({res.status}) {res.error}")

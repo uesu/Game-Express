@@ -28442,12 +28442,14 @@ def test_code_only_games_route_and_cards():
     for key in ("nte", "endfield"):
         game = games[key]
         assert not game.enabled and not game.auto_enable_on and not game.redeem_url
-        assert game.codes["enabled"] and game.codes["codes_only"]
+        assert game.codes["enabled"] and game.codes["codes_only"] and not game.codes["ready"]
         s = settings(DISCORD_WEBHOOK_CODES=HOOK)
         assert s.webhook("codes", key) is None
         assert not active_code_games([], games, s)
         s = settings(**{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
-        assert [g.key for g in active_code_games([], games, s)] == [key]
+        assert not active_code_games([], games, s)
+        hypothetical = dict(games, **{key: replace(game, codes={**game.codes, "ready": True})})
+        assert [g.key for g in active_code_games([], hypothetical, s)] == [key]
         assert s.expected_webhook_names("codes", key) == f"DISCORD_WEBHOOK_CODES_{key.upper()}"
         payload = cards.codes_card(game, [{"code": "NTEKokushi", "sources": ["ogc"]}], s,
                                    gconfig.Ping(), 1789300000)
@@ -28469,6 +28471,8 @@ def test_code_only_seed_gate_case_and_expiry():
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state.json"
             game = GAMES[key]
+            # Exercise an independently sourced future integration, not today's unproven trackers.
+            game = replace(game, codes={**game.codes, "ready": True, "sources": [seed, "independent:test"]})
             table = {seed: []}
             ctx = make_ctx(path, codes_table=table, BOOTSTRAP_POST="1", CODES_MIN_SOURCES="1",
                            **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
@@ -28477,8 +28481,8 @@ def test_code_only_seed_gate_case_and_expiry():
             assert not ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
             assert any("empty or unreachable" in line for line in ctx.report)
             source = "ogc" if key == "endfield" else "gachafeed"
-            other = "gachafeed:endfield" if key == "endfield" else "ntebuild:nte"
-            other_source = "gachafeed" if key == "endfield" else "ntebuild"
+            other = "independent:test"
+            other_source = "independent"
             table[seed] = [CodeHit("Baseline1", source)]
             asyncio.run(codeposter.run(ctx))
             assert ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
@@ -28502,6 +28506,41 @@ def test_code_only_seed_gate_case_and_expiry():
             asyncio.run(codeposter.run(ctx))
             assert len(ctx.webhook.sent) == 2 and ctx.webhook.sent[-1]["method"] == "PATCH"
             assert "expired" in json.dumps(ctx.webhook.sent[-1]["payload"])
+
+
+def test_code_only_unproven_trackers_and_ambiguous_delivery_hold():
+    from gamexpress.discord import SendResult
+
+    with tempfile.TemporaryDirectory() as tmp:
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        table = {"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]}
+        ctx = make_ctx(Path(tmp) / "state.json", codes_table=table, DISCORD_WEBHOOK_CODES_NTE=HOOK)
+        ctx.games = [game]
+        asyncio.run(codeposter.run(ctx))
+        table["gachafeed:nte"].append(CodeHit("NewCode123", "gachafeed"))
+        table["ntebuild:nte"] = [CodeHit("NewCode123", "ntebuild")]
+        table["ogc-case:nte"] = [CodeHit("NewCode123", "ogc")]
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.code_records("nte")["NewCode123"]["status"] == "pending"
+        assert not ctx.webhook.sent
+        # An independently verified witness is hypothetical; exercise uncertain Discord response.
+        game = replace(game, codes={**game.codes, "sources": [*game.codes["sources"], "independent:test"]})
+        ctx.games = [game]
+        table["independent:test"] = [CodeHit("NewCode123", "independent")]
+
+        class Uncertain:
+            calls = 0
+
+            async def send(self, url, payload, *, stop_on_ambiguous=False):
+                assert stop_on_ambiguous
+                self.calls += 1
+                return SendResult(False, 0, ambiguous=True)
+
+        ctx.webhook = Uncertain()
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.code_records("nte")["NewCode123"]["status"] == "ambiguous"
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.webhook.calls == 1
 
 
 def test_feature2_new_source_parsers_are_bounded_and_case_sensitive():

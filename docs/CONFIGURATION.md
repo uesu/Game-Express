@@ -224,6 +224,26 @@ subtitle.
 
 ---
 
+### NTE and Endfield redemption codes — draft, not active
+
+The Feature 2 master switch remains on by default. These two games are separately guarded with
+`codes.ready: false` pending proven independent, fresh sources and a complete initial baseline;
+configuring a webhook does **not** turn them on yet. The branch implements code-only routing so
+schedule, maintenance and regular news are not enabled by this integration. Once reviewed and
+ready, the required dedicated repository Actions secrets are `DISCORD_WEBHOOK_CODES_NTE` and
+`DISCORD_WEBHOOK_CODES_ENDFIELD`. The monitor's existing JSON catch-all passes them to the runtime;
+no new workflow binding is needed. Generic code webhooks do not substitute for these routes.
+
+The first ready run is silent even with `BOOTSTRAP_POST=1` and is deferred if its seed source is
+empty/unreachable or its route is missing; existing codes are intentionally not posted. This does
+not prove the baseline is complete, so inspect it before activation. Trackers with unverified
+common ancestry are one source family, and source outages cannot supply stale second votes. Exact
+case is retained; known explicit expiry dates can update a posted card even during an outage.
+Restrictions and source coverage are incomplete. See [the research](SOURCES.md#research-crimson-witch-hoyocodes-and-prospective-games-2026-11-27).
+No production route or state is changed by this PR.
+
+---
+
 ## `config/overrides.json`
 
 Human-verified corrections. Overrides win over **every** automatic source, and the posted card is
