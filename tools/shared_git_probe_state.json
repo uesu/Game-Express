@@ -23,7 +23,13 @@
         "format": "zlib-json-v1",
         "sha256": "dd57c0e7e08b5cec3d5ec33522a5f24c966aef9c8eeb1eeb733095971c23e0e3"
       },
-      "partial": null,
+      "partial": {
+        "id": "999999999",
+        "inflight": false,
+        "messages": [],
+        "pages": 1,
+        "signature": "e9264e3ddd4fff43cc407b13509d0c2e59eff0f6de3e85c420d0099b81ddd372"
+      },
       "pending": [
         {
           "date": "2025-01-01",
