@@ -18,32 +18,14 @@
     },
     "silverpalace": {
       "archive": {
-        "count": 150,
-        "data": "eNqt271yJFUQhNF3aXuNunX/9SoEhgCxgQEGAmtj331Flsz0+GSOoYqeqXuyI2f629Oel2/Pn2/v769f396fl5+eFh9/7fn5y/P+x9e/Xv/59++35+WJ//fXnu9fPv6zm/XxKjvrtWa5Yf+9ig5bo4Y1Owx+F9esYWmHJTxs1bBuh3V42K5hww4b8LBTw6YdNuFht4YtO2zBwz5Xf9thGx72Sw07dtiBh/1aw64dduFhv2mYlbHRMta7aGlsNI3rrYZZregrW7/XMKtVg7XaUcOsVg3WaleaNatVg7XaWcOsVg3WavcaZrVqsFa7srNZrRqs1a7sbFarBmu1Kzub1arBWu3KzrRawccsiuG0WiWs1a6cTqtVwlrtyum0WiWtVeV0Wq2S1qoSJq1WSWv1uSBWq6S1qpxOq1XSWlV2ptUqaa0qO9NqlbBWp7IzrVYJa3UqO7vVCt78qP3oVqsOa3Uqp7vVqsNancrpbrXqsFancrpbrTr8mZ3K6W616rBWp3K6W606rNWpnO5Wqw5rdSo7u9Wqw1qdys5uteq0VpWd3WrVaa0qO4fVCl7GqIAZVqtBa1U5PaxWg9aqHB5Wq0Fr9fk2Wq0GrVXl9LBaDXhBbuX0sFoNWKtbOT2sVgPW6lZ2DqvVgLW6lZ3DajVgrW5l57BaDVirW9k5rVbwfkRt/rRaTVirWzm97IXBu9jqlG07C17FVofs2FnwJrY6Y9fOghex6YjZRoL+miJ0WbaQCLqQaDrMto8Iuo9oOsu2jgi6jmg6XraNCLqNaLoLtmVE0GVE002w7SKC7iKa7oFtFRF0FdF0C2ybiKCbiKY7YFtEBF1ENN2U2h4i6B6i6Z7Urjz95WZIQ9tCBN1CNN392hIi6BKi6RbAdhBBdxCpVLYVRNAVRCqVbQMRdAORii9bQARdQGTtoSWK7h9SUWnrh6Drh1RU2vYh6PYhFZW2fAi6fEhFpV1D+icRoY/LVg9BVw+pVLbNQ9DNQyqVbfEQdPGQSmXbOwTdO6RS2dYOQdcOqVS2rUPQrUMqlW3pEHTpkIpK2zkE3TmkotJWDkFXDl1RaRuHoBuHrqi0q0H/kCqkvO0bgu4bulJ5WqImTFRXKk9L1ISJ6mJ+WqImTFSvz8sSNWGiulJ52j2c8B52pfK0RE2YqK6onJaoCRPVFZXTEjVpohSV0xI1aaIUlfbjon9+GVrDZYlaNFFK5WWJWjRRSuVliVo0UUrlZYlaNFFK5WWJWjBRQ6m8LFELJmoolZfd+QXv/FBULkvUgokaispliVowUUNRuSxRCyZqKCrtW0j/aDuUXtsStWGihjjclqgNEzXquixRGyZqKJW3JWrDRA2l8rZEbZoopfK2RG2aKKXytkRtmihF5bbna9NEKSq3JWrTRCkqtyVq00QpKu1l0Y96hI7XsUQdmKipVD6WqAMTNZXKxxJ1YKKmUvlYog5M1FQqH0vUgYmaSuVjiTowUVOpfCxRByZqKiqPJerARE1F5bFn+cBnedZZtkQdmKipqLSj6AfEokZZoi5NlFL5WqIuTZRS+VqiLk2UUvlaoi5NlFL5WqIuTZRS+VqiLk2UUvlaoi79bKmi8lqiLv1oqaLyWqIu/WSpovJaNy79YOlHVH7/AWL6nJU=",
+        "count": 151,
+        "data": "eNqt271yJFUQhNF3aXuNunX/9SoEhgCxgQEGAmtj331Flsz0+GSOoYrpqXuyI2f629Oel2/Pn2/v769f396fl5+eFh9/7fn5y/P+x9e/Xv/59++35+WJ//fXnu9fPv6zm/XxKjvrtWa5Yf+9ig5bo4Y1Owy+imvWsLTDEh62ali3wzo8bNewYYcNeNipYdMOm/CwW8OWHbbgYZ+rv+2wDQ/7pYYdO+zAw36tYdcOu/Cw3zTMythoGesqWhobTeN6q2FWK/qdrd9rmNWqwVrtqGFWqwZrtSvNmtWqwVrtrGFWqwZrtXsNs1o1WKtd2dmsVg3Wald2NqtVg7XalZ3NatVgrXZlZ1qt4GMWxXBarRLWaldOp9UqYa125XRarZLWqnI6rVZJa1UJk1arpLX6XBCrVdJaVU6n1SpprSo702qVtFaVnWm1SlirU9mZVquEtTqVnd1qBW9+1H50q1WHtTqV091q1WGtTuV0t1p1WKtTOd2tVh3+zE7ldLdadVirUzndrVYd1upUTnerVYe1OpWd3WrVYa1OZWe3WnVaq8rObrXqtFaVncNqBS9jVMAMq9WgtaqcHlarQWtVDg+r1aC1+ryMVqtBa1U5PaxWA16QWzk9rFYD1upWTg+r1YC1upWdw2o1YK1uZeewWg1Yq1vZOaxWA9bqVnZOqxW8H1GbP61WE9bqVk5Pq9WEtbqV08teRXjxWx3pbWfBe9/qRB87C177Vgf62lnw1jedZ1t/0N+JhN6WbT+Cbj+a5LDlR9DlRxMctvsIuvtoOsu2+gi6+mg6yrb5CLr5aLrjtsVH0MVH0w237T2C7j2a7rdt7RF07dF0u21bj6Bbj6Y7YFt6BF16NN0A25Wnv0kNaWgrj6Arj6Zbbdt4BN14NN1v2MIj6MIjlcq27wi670ilsq07gq47UvFl246g246sPbRE0WVHKipt1xF015GKSlt1BF11pKLSNh1BNx2pqLRrSP/+IvRx2Z4j6J4jlcq25gi65kilsm05gm45UqlsS46gS45UKtuOI+iOI5XKtuIIuuJIpbJtOIJuOFJRaQuOoAuOVFTafiPofqMrKm29EXS90RWVdjXoX22FlLflRtDlRlcq224j6G6jK5WnJWrCRHUxPy1REyaq1+dliZowUV2pPO0eTngPu1J5WqImTFRXVE5L1ISJ6orKaYmaNFGKymmJmjRRikr7cdG/9Qyt4bJELZoopfKyRC2aKKXyskQtmiil8rJELZoopfKyRC2YqKFUXpaoBRM1lMrL7vyCd34oKpclasFEDUXlskQtmKihqFyWqAUTNRSV9hLSvxAPpde2RG2YqCEOtyVqw0SNel+WqA0TNZTK2xK1YaKGUnlbojZNlFJ5W6I2TZRSeVuiNk2UonLb87VpohSV2xK1aaIUldsStWmiFJX2bdHPlYSO17FEHZioqVQ+lqgDEzWVyscSdWCiplL5WKIOTNRUKh9L1IGJmkrlY4k6MFFTqXwsUQcmaioqjyXqwERNReWxZ/nAZ3nWWbZEHZioqai0o+in0aJGWaIuTZRS+VqiLk2UUvlaoi5NlFL5WqIuTZRS+VqiLk2UUvlaoi5NlFL5WqIu/SCrovJaoi79HKui8lqiLv0Yq6LyWjcu/RTrR1R+/wEyBLWY",
         "format": "zlib-json-v1",
-        "sha256": "dd57c0e7e08b5cec3d5ec33522a5f24c966aef9c8eeb1eeb733095971c23e0e3"
+        "sha256": "9e32c65d2d31de5169146b0735f446383bb4f1296aa32c4c17ff12c5b69f0a73"
       },
-      "partial": {
-        "id": "999999999",
-        "inflight": true,
-        "messages": [],
-        "pages": 1,
-        "signature": "e9264e3ddd4fff43cc407b13509d0c2e59eff0f6de3e85c420d0099b81ddd372"
-      },
-      "pending": [
-        {
-          "date": "2025-01-01",
-          "id": "999999999",
-          "title": "Synthetic shared-state rehearsal"
-        }
-      ],
+      "partial": null,
+      "pending": [],
       "posted": {
-        "151": {
-          "messages": [
-            "100151"
-          ],
-          "signature": "0000000000000000000000000000000000000000000000000000000000000097"
-        },
         "152": {
           "messages": [
             "100152"
@@ -637,6 +619,12 @@
             "100250"
           ],
           "signature": "00000000000000000000000000000000000000000000000000000000000000fa"
+        },
+        "999999999": {
+          "messages": [
+            "123456789"
+          ],
+          "signature": "e9264e3ddd4fff43cc407b13509d0c2e59eff0f6de3e85c420d0099b81ddd372"
         }
       },
       "route": "cccccccccccccccc",
