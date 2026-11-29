@@ -607,6 +607,18 @@ class CandidateDeliveryTests(unittest.TestCase):
             del removed["posted"]["1"]
             with self.assertRaises(ValueError):
                 checkpoint_module._candidate_advance(expanded, removed, allow_compaction=True)
+            changed = copy.deepcopy(expanded)
+            changed["posted"]["1"]["messages"] = ["999"]
+            with self.assertRaises(ValueError):
+                checkpoint_module._candidate_advance(expanded, changed, allow_compaction=True)
+            changed = copy.deepcopy(expanded)
+            changed["posted"]["5"] = {"compacted": True, "messages": ["999"]}
+            with self.assertRaises(ValueError):
+                checkpoint_module._candidate_advance(expanded, changed, allow_compaction=True)
+            changed["posted"]["5"]["messages"] = ["105"]
+            with self.assertRaises(ValueError):
+                checkpoint_module._candidate_advance(expanded, changed)  # normal checkpoint cannot discard details
+            checkpoint_module._candidate_advance(expanded, changed, allow_compaction=True)
 
     def test_id_only_real_threshold_retains_every_article_and_message_id(self):
         source, route = "silverpalace", INITIAL_ROUTES["silverpalace"]
