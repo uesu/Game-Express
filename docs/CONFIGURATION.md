@@ -354,7 +354,7 @@ Verify that the three live channels are distinct and do not already contain deli
 untracked candidate instance. Do not initialize or activate if prior delivery history is uncertain.
 Normal candidate monitoring drains each checked snapshot in fair source rounds, until a shared
 best-effort ten-minute run budget or a hold. Pages already acknowledged are durable; a source with
-an uncertain result is not retried blindly. The deployed legacy separate ledger retains all IDs,
+an uncertain result is not retried blindly. The legacy separate ledger retains all IDs,
 message IDs and payload signatures, with a 10,000-ID limit per source (posted plus pending). The
 experimental shared ledger and upgraded separate rollback format allow up to 50,000, subject to the
 byte limits below. At 90% of the applicable ID limit, the monitor warns in the run summary. Exceeding
@@ -362,7 +362,7 @@ any limit holds the source; never delete article or message IDs to make room. De
 article ID still present in a listing would queue it again, and a publisher could later reintroduce
 an older item. An age cutoff can also discard a genuinely new, backdated item.
 
-The draft shared ledger compresses older completed records in the same JSON once 200 records exist,
+The experimental shared ledger compresses older completed records in the same JSON once 200 records exist,
 retaining 100 uncompressed. "Older" is by first Discord message ID (delivery order), not publisher
 article date. Once a source reaches 20,000 completed records, its next checkpoint removes the payload
 signatures from older completions, retaining the latest 1,000 full records and a compact index of
@@ -395,7 +395,15 @@ legacy separate schema 1 if all sources fit 10,000 IDs and no details were remov
 produces separate schema 2 with the same bounded archives. Schema 2 and shared v3/v4 require the
 upgraded runtime: older deployed readers cannot safely run them. Do not downgrade or simply revert a
 migration commit after new deliveries. Keep all writers paused until the runtime and resulting format are independently checked.
-This archive integration requires further release validation and has not been deployed. A
+The compatible runtime and workflows were synced to production by
+[run 46243253266](https://github.com/uesu/Game-Express/actions/runs/46243253266); this sync left
+both production state files unchanged. That sync did not activate shared storage. A subsequent
+[attended migration](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245140442) committed
+shared state; the post-migration snapshot retained the 267 candidate records and ordinary state.
+The first live shared-mode monitor attempt was blocked before any job ran; its second attempt
+[completed successfully](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245197647), publishing
+ordinary state with no observed candidate backlog. Independent destination and external-writer checks,
+new candidate delivery in shared mode, and live shared-mode failure recovery remain unverified. A
 [development Actions rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228156178)
 exercised the shared Git migration, archived checkpoints, stale-writer hold, ordinary-state
 publication, latest-state rollback and replay against synthetic fixture files using authenticated
@@ -407,7 +415,7 @@ the test channel; it is display evidence, not evidence of a production deploymen
 did not use the production state or an authenticated GitHub ledger for that send. Both test claims
 are one-shot and must not be reset or repeated.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
-The draft also experiments with a durable per-run shared monitor hold. It is written and verified
+The shared implementation also uses a durable per-run shared monitor hold. It is written and verified
 before the live monitor, and successful publication removes it together with the ordinary snapshot.
 A failed or interrupted run, unconfirmed ordinary POST, or an ambiguous Git result can leave the
 hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings also conservatively
@@ -431,9 +439,11 @@ pages. A failed or ambiguous push requires checking the remote before any retry.
 remote state before any separately authorized restart. The tool cannot independently verify Discord,
 external writers, or an operator's attestation, and does not reconstruct missing ordinary state.
 
-The draft shared-file implementation includes monitor, catch-up and recovery integration, but
-migration, failure recovery and deployment are **not yet validated or ready for production**.
-Do not convert or remove either production state file using the experimental transition classes.
+The shared-file implementation includes monitor, catch-up and recovery integration. The compatible
+code is deployed, production state was migrated, and one live shared-mode monitor run completed
+and published state. **Live shared-mode failure recovery and a new candidate delivery remain
+unverified.** Do not manually remove state files or perform another transition without verifying
+the attended safeguards in [production setup](PROD-REPO-SETUP.md).
 In particular, restoring an old Git commit after subsequent deliveries could discard deduplication evidence.
 A candidate article may have up to 120 pages in total
 (subject to the shared character and media bounds); the existing-news `NEWS_EXPAND_MAX_PAGES`
