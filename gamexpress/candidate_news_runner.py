@@ -268,17 +268,18 @@ async def run_candidate_news(ctx):
                         metrics[source]["status"] = "held"
                         ctx.warnings.append(f"{source} news: initialized route missing; source held")
                         continue
-                    delivery._validate(prior, source, fingerprint)
+                    capacity = getattr(ledger, "max_ids", None) or delivery.MAX_IDS
+                    delivery._validate(prior, source, fingerprint, max_ids=capacity)
                     used = len(prior["posted"]) + len(prior["pending"])
-                    if used * 10 >= delivery.MAX_IDS * 9 and source not in capacity_warned:
+                    if used * 10 >= capacity * 9 and source not in capacity_warned:
                         ctx.warnings.append(
-                            f"{source} news: ledger capacity {used}/{delivery.MAX_IDS}; "
+                            f"{source} news: ledger capacity {used}/{capacity}; "
                             "approaching the hold limit, no automatic eviction"
                         )
                         capacity_warned.add(source)
                     if source not in snapshots:
                         snapshots[source] = await delivery.discover(ctx.fetcher, source)
-                    state = delivery.ingest(source, fingerprint, prior, snapshots[source])
+                    state = delivery.ingest(source, fingerprint, prior, snapshots[source], max_ids=capacity)
                     stat = metrics[source]
                     if stat["discovered"] is None:
                         known = set(prior["posted"]) | {row["id"] for row in prior["pending"]}
@@ -315,7 +316,8 @@ async def run_candidate_news(ctx):
                     stat["attempted"] += 1
                     state = await delivery.deliver_oldest(state, source, fingerprint, as_of=ctx.now,
                                                           checkpoint=checkpoint, render=render, send=send,
-                                                          max_pages=MAX_PAGES_PER_SOURCE_RUN, can_start_page=has_time)
+                                                          max_pages=MAX_PAGES_PER_SOURCE_RUN, can_start_page=has_time,
+                                                          max_ids=capacity)
                     pages = len(state["partial"]["messages"]) if state["partial"] else 0
                     stat["completed"] += len(state["posted"]) - before[0]
                     stat["pending"] = len(state["pending"])

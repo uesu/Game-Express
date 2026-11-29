@@ -58,7 +58,7 @@ def inspect_record(ledger, source, route):
     record = ledger.data.get("candidate_news", {}).get(source)
     if record is None:
         raise DeliveryHold("candidate record unavailable")
-    record = _validate(record, source, route)
+    record = _validate(record, source, route, max_ids=getattr(ledger, "max_ids", None))
     partial = record["partial"]
     result = {"source": source, "pending": len(record["pending"]), "posted": len(record["posted"]),
               "partial": partial is not None}
@@ -90,7 +90,7 @@ async def preview_record(ledger, settings, source, route, fetcher, *, as_of):
         raise DeliveryHold("invalid observation time")
     prior = ledger.data["candidate_news"][source]
     rows = await delivery.discover(fetcher, source)
-    state = delivery.ingest(source, route, prior, rows)
+    state = delivery.ingest(source, route, prior, rows, max_ids=getattr(ledger, "max_ids", None))
     result = {"source": source, "pending": len(state["pending"]), "posted": len(state["posted"]),
               "sends": 0, "checkpoints": 0}
     if not state["pending"]:

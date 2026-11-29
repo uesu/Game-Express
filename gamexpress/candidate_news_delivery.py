@@ -52,7 +52,10 @@ CANDIDATE_SOURCES = {
     "silverpalace": CandidateSource("Silver Palace", "Silver Palace", silverpalace, "date", remove_duplicate_cover=True),
 }
 SOURCES = frozenset(CANDIDATE_SOURCES)
+# Separate v1 remains compatible with the currently deployed reader. Shared
+# storage may retain more evidence, but remains bounded by archive/file limits.
 MAX_IDS = 10000
+MAX_SHARED_IDS = 50000
 MAX_CANDIDATE_PAGES = 120
 _ID = re.compile(r"[0-9]{1,32}\Z")
 _HASH = re.compile(r"[a-f0-9]{16}\Z")
@@ -122,7 +125,11 @@ def future_dated(source, row, as_of):
     return row["date"] > datetime.fromtimestamp(as_of, UTC).date().isoformat()
 
 
-def _validate(state, source, route):
+def _validate(state, source, route, *, max_ids=None):
+    if max_ids is None:
+        max_ids = MAX_IDS
+    if type(max_ids) is not int or not 1 <= max_ids <= MAX_SHARED_IDS:
+        raise DeliveryHold("invalid ledger capacity")
     if (source not in SOURCES or not isinstance(route, str) or not _HASH.fullmatch(route)
             or not isinstance(state, dict) or set(state) != {"version", "source", "route", "pending", "posted", "partial"}
             or type(state["version"]) is not int or state["version"] != 1
@@ -132,7 +139,7 @@ def _validate(state, source, route):
     rows = [_row(source, row) for row in state["pending"]]
     pending_ids = [row["id"] for row in rows]
     posted = state["posted"]
-    if (len(rows) + len(posted) > MAX_IDS or len(set(pending_ids)) != len(rows)
+    if (len(rows) + len(posted) > max_ids or len(set(pending_ids)) != len(rows)
             or set(pending_ids) & set(posted)):
         raise DeliveryHold("duplicate or excessive IDs")
     for cid, rec in posted.items():
@@ -160,23 +167,29 @@ def _validate(state, source, route):
     return copy.deepcopy(state)
 
 
-def ingest(source, route, current, snapshot):
+def ingest(source, route, current, snapshot, *, max_ids=None):
     """Queue a verified complete snapshot; preserve all posted IDs and incomplete pages."""
+    if max_ids is None:
+        max_ids = MAX_IDS
+    if type(max_ids) is not int or not 1 <= max_ids <= MAX_SHARED_IDS:
+        raise DeliveryHold("invalid ledger capacity")
     if source not in SOURCES or not isinstance(route, str) or not _HASH.fullmatch(route):
         raise DeliveryHold("invalid route")
-    if not isinstance(snapshot, list) or not snapshot or len(snapshot) > MAX_IDS:
+    if not isinstance(snapshot, list) or not snapshot or len(snapshot) > max_ids:
         raise DeliveryHold("complete snapshot required")
     rows = [_row(source, value) for value in snapshot]
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise DeliveryHold("duplicate snapshot IDs")
     if current is None:
+        if len(rows) > max_ids:
+            raise DeliveryHold("ID capacity exceeded")
         return {"version": 1, "source": source, "route": route, "pending": sorted(rows, key=lambda r: _order(source, r)),
                 "posted": {}, "partial": None}
-    state = _validate(current, source, route)
+    state = _validate(current, source, route, max_ids=max_ids)
     known = set(state["posted"]) | {row["id"] for row in state["pending"]}
     state["pending"].extend(row for row in rows if row["id"] not in known)
-    if len(state["pending"]) + len(state["posted"]) > MAX_IDS:
+    if len(state["pending"]) + len(state["posted"]) > max_ids:
         raise DeliveryHold("ID capacity exceeded")
     # An already-started multi-page article must finish before newly discovered backdated rows.
     prefix = state["pending"][:1] if state["partial"] else []
@@ -185,7 +198,7 @@ def ingest(source, route, current, snapshot):
     return state
 
 
-def reconcile_inflight(state, source, route, *, article_id, page, signature, resolution, message_id=None):
+def reconcile_inflight(state, source, route, *, article_id, page, signature, resolution, message_id=None, max_ids=None):
     """Create a reviewed correction for one ambiguous page; never send or persist it.
 
     An operator must pause every writer, independently inspect the destination, and
@@ -194,7 +207,7 @@ def reconcile_inflight(state, source, route, *, article_id, page, signature, res
     non-delivery, never merely for an unknown result. The exact article, page, route
     and payload signature must match the held record, preventing stale corrections.
     """
-    corrected = _validate(state, source, route)
+    corrected = _validate(state, source, route, max_ids=max_ids)
     partial = corrected["partial"]
     if (not partial or not partial["inflight"] or article_id != partial["id"]
             or type(page) is not int or page != len(partial["messages"]) + 1
@@ -209,18 +222,18 @@ def reconcile_inflight(state, source, route, *, article_id, page, signature, res
     elif resolution != "absent" or message_id is not None:
         raise DeliveryHold("invalid reconciliation resolution")
     partial["inflight"] = False
-    return _validate(corrected, source, route)
+    return _validate(corrected, source, route, max_ids=max_ids)
 
 
 async def deliver_oldest(state, source, route, *, as_of, checkpoint, render, send, max_pages=120,
-                         can_start_page=None):
+                         can_start_page=None, max_ids=None):
     """Deliver at most one article, persisting intent BEFORE each one-shot POST.
 
     A restart with `inflight` is held for human reconciliation. A payload signature
     mismatch also holds. Each successful message ID is checkpointed before continuing.
     The checkpoint and sender must be supplied by the integration.
     """
-    state = _validate(state, source, route)
+    state = _validate(state, source, route, max_ids=max_ids)
     if not state["pending"]:
         return state
     if state["partial"] and state["partial"]["inflight"]:

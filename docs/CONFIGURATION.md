@@ -355,23 +355,37 @@ untracked candidate instance. Do not initialize or activate if prior delivery hi
 Normal candidate monitoring drains each checked snapshot in fair source rounds, until a shared
 best-effort ten-minute run budget or a hold. Pages already acknowledged are durable; a source with
 an uncertain result is not retried blindly. The candidate ledger retains all IDs and message
-evidence; it does not delete completed history. When a validated source record is at least 90%
-of the 10,000-ID per-source limit (posted plus pending), the monitor warns in the run summary.
-Exceeding the limit holds the source; never delete IDs to make room without a separately
-validated plan. All three adapters scan their advertised listings: deleting a completed ID still
-present there would queue it again, and a publisher could later reintroduce an older item. An
-age cutoff can also discard a genuinely new, backdated item.
+evidence; it does not delete completed history. The deployed legacy separate ledger allows 10,000
+IDs per source (posted plus pending). The draft shared ledger and its upgraded separate rollback
+format allow up to 50,000, subject to the byte limits below. At 90% of the applicable ID limit,
+the monitor warns in the run summary. Exceeding any limit holds the source; never delete IDs to
+make room. All three adapters scan their advertised listings: deleting a completed ID still present
+there would queue it again, and a publisher could later reintroduce an older item. An age cutoff
+can also discard a genuinely new, backdated item.
 
-In the draft shared-file mode only, migration and candidate checkpoints compact older completed
-records into a lossless archive in the same JSON once 200 records exist, retaining 100 uncompressed.
-"Older" is by first Discord message ID (delivery order), not publication date. Every article ID,
-message ID and signature remains available to deduplication and recovery. Compression is skipped
-if it would not shrink the record or the bounded codec cannot hold it; the 10,000-ID safety hold
-still applies and history still grows. A source checkpoint preserves the validated on-disk archive
-encoding for other sources rather than recompressing their unchanged histories. The decoder rejects
-ambiguous or corrupt archives. Rollback
-expands the current archive to v1 in the separate ledger, preserving later deliveries; never
-simply revert to old code while shared v2 archives exist. Separate-file operation remains v1.
+The draft shared ledger compacts older completed records in the same JSON once 200 records exist,
+retaining 100 uncompressed. "Older" is by first Discord message ID (delivery order), not publisher
+article date. Every article ID, message ID and signature remains available to deduplication and
+recovery. Up to 10,000 IDs use the existing v2 archive; above that, v3 uses checksummed compressed
+chunks of at most 1,000 records. Each chunk expands to at most 8 MiB, with at most 48 MiB encoded
+and 64 MiB expanded archive data per source. The complete shared state or upgraded separate ledger
+is limited to 64 MiB serialized. These bounds are independent: an unusually large record or ordinary
+state may hold before the ID limit. This is bounded storage, not unlimited history. Below the legacy
+ID limit compression may fall back to v1; above it segmented encoding is mandatory. A checkpoint
+preserves unchanged source encodings instead of recompressing them, but still expands the full
+history to validate each checkpoint. Runtime and memory therefore grow with history; plan capacity
+and rehearse on the target runner before cutover. Checksums and the manifest detect accidental
+corruption, including a missing chunk with a stale manifest; they do not authenticate data against
+someone who can rewrite the archive and its checksums. No IDs are evicted. A pre-send checkpoint
+cannot guarantee the acknowledgement will fit: if saving the acknowledgement fails after a POST,
+the durable in-flight intent holds on restart. Inspect Discord and the authoritative ledger, then
+use attended reconciliation; never blindly resend.
+
+Rollback splits the **latest** shared snapshot without discarding later deliveries. It produces the
+legacy separate schema 1 if all sources fit 10,000 IDs; above that, it produces separate schema 2
+with the same bounded archives. Schema 2 and shared v3 require the upgraded runtime: older deployed
+readers cannot safely run them. Do not downgrade or simply revert a migration commit after new
+deliveries. Keep all writers paused until the runtime and resulting format are independently checked.
 This archive integration requires further release validation and has not been deployed. A
 [development Actions rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228156178)
 exercised the shared Git migration, archived checkpoints, stale-writer hold, ordinary-state

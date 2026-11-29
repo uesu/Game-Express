@@ -18,7 +18,7 @@ import subprocess
 import zlib
 from pathlib import Path
 
-from .candidate_news_delivery import SOURCES, _validate
+from .candidate_news_delivery import MAX_SHARED_IDS, SOURCES, _validate
 
 # Empty in the currently deployed source set. A reviewed future-source release
 # must explicitly allow only the newly introduced key, and remove it after
@@ -117,6 +117,11 @@ class IsolatedGitLedger:
 
     LEDGER = "state/candidate_news.json"
 
+    @property
+    def max_ids(self):
+        # Schema 1 stays compatible with the existing deployed separate reader.
+        return MAX_SHARED_IDS if isinstance(self.data, dict) and self.data.get("schema") == 2 else None
+
     def __init__(self, root: Path, branch: str, *, git_env=None):
         self.root = root.resolve()
         self.branch = branch
@@ -143,15 +148,7 @@ class IsolatedGitLedger:
         return result.stdout.strip() if result.returncode == 0 else None
 
     def _parse(self, content):
-        value = _strict_json(content)
-        if not isinstance(value, dict) or set(value) != {"schema", "candidate_news"} or type(value["schema"]) is not int or value["schema"] != 1:
-            raise ValueError("invalid candidate ledger")
-        records = value["candidate_news"]
-        if not isinstance(records, dict) or not set(records) <= SOURCES:
-            raise ValueError("invalid candidate ledger")
-        for source, record in records.items():
-            _validate(record, source, record.get("route") if isinstance(record, dict) else None)
-        return value
+        return _parse_separate_state(content)
 
     def _open(self):
         import tempfile
@@ -248,18 +245,31 @@ class IsolatedGitLedger:
         return ok
 
     def _encode_state(self, data):
-        """Separate mode remains v1, readable by the existing deployed runtime."""
-        return data
+        """Preserve legacy v1; newer separate schema uses lossless archives."""
+        return _pack_shared_state(data) if data.get("schema") == 2 else data
 
     def _encode_checkpoint_state(self, data, source, committed):
-        """Separate mode writes its existing v1 representation."""
-        return self._encode_state(data)
+        """Keep legacy v1 unchanged; preserve untouched extended encodings."""
+        if data.get("schema") != 2:
+            return self._encode_state(data)
+        raw = _strict_json(committed)
+        packed = _pack_shared_state(data, sources={source})
+        for other in SOURCES - {source}:
+            packed["candidate_news"][other] = copy.deepcopy(raw["candidate_news"][other])
+        return packed
+
+    def _serialize_checkpoint_state(self, data):
+        text = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        if data.get("schema") == 2 and len(text.encode("utf-8")) > _SHARED_FILE_MAX_BYTES:
+            raise ValueError("candidate ledger size limit exceeded")
+        return text
 
     def _save(self, source, snapshot):
         try:
             if self.poisoned or self.worktree is None or self.data is None or source not in SOURCES:
                 return False
-            _validate(snapshot, source, snapshot.get("route") if isinstance(snapshot, dict) else None)
+            _validate(snapshot, source, snapshot.get("route") if isinstance(snapshot, dict) else None,
+                      max_ids=self.max_ids)
             head = self._head(self.worktree)
             if not head or self._remote() != head:
                 return False
@@ -274,7 +284,7 @@ class IsolatedGitLedger:
             new["candidate_news"][source] = copy.deepcopy(snapshot)
             path = self.worktree / self.LEDGER
             stored = self._encode_checkpoint_state(new, source, blob.stdout)
-            path.write_text(json.dumps(stored, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            path.write_text(self._serialize_checkpoint_state(stored), encoding="utf-8")
             if self._git(self.worktree, "add", "--", self.LEDGER).returncode:
                 return False
             staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
@@ -346,6 +356,49 @@ def _strict_json(content):
 _ARCHIVE_MAX_BYTES = 8 * 1024 * 1024
 _ARCHIVE_MIN_POSTED = 200
 _ARCHIVE_RETAIN_POSTED = 100
+_ARCHIVE_CHUNK_RECORDS = 1000
+_ARCHIVE_TOTAL_BYTES = 48 * 1024 * 1024
+_ARCHIVE_EXPANDED_TOTAL_BYTES = 64 * 1024 * 1024
+_SHARED_FILE_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _archive_manifest(count, chunks):
+    manifest = [count, [[chunk["count"], chunk["sha256"]] for chunk in chunks]]
+    return hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def _archive_chunk(records):
+    payload = json.dumps(records, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+    if len(payload) > _ARCHIVE_MAX_BYTES:
+        raise ValueError("archive expansion limit exceeded")
+    compressed = zlib.compress(payload, 9)
+    if len(compressed) > _ARCHIVE_MAX_BYTES:
+        raise ValueError("archive size limit exceeded")
+    return ({"count": len(records), "sha256": hashlib.sha256(payload).hexdigest(),
+             "data": base64.b64encode(compressed).decode("ascii")}, len(payload))
+
+
+def _expand_archive_chunk(chunk):
+    if (not isinstance(chunk, dict) or set(chunk) != {"count", "sha256", "data"}
+            or type(chunk["count"]) is not int or not 0 <= chunk["count"] <= MAX_SHARED_IDS
+            or not isinstance(chunk["sha256"], str) or not isinstance(chunk["data"], str)
+            or len(chunk["data"]) > 4 * ((_ARCHIVE_MAX_BYTES + 2) // 3)):
+        raise ValueError("invalid candidate archive")
+    try:
+        compressed = base64.b64decode(chunk["data"], validate=True)
+        if len(compressed) > _ARCHIVE_MAX_BYTES or base64.b64encode(compressed).decode("ascii") != chunk["data"]:
+            raise ValueError("invalid archive encoding")
+        decoder = zlib.decompressobj()
+        payload = decoder.decompress(compressed, _ARCHIVE_MAX_BYTES + 1)
+        if (len(payload) > _ARCHIVE_MAX_BYTES or not decoder.eof or decoder.unconsumed_tail or decoder.unused_data
+                or hashlib.sha256(payload).hexdigest() != chunk["sha256"]):
+            raise ValueError("invalid archive payload")
+        records = _strict_json(payload)
+    except (binascii.Error, zlib.error, UnicodeError, TypeError) as exc:
+        raise ValueError("invalid candidate archive") from exc
+    if not isinstance(records, dict) or len(records) != chunk["count"]:
+        raise ValueError("invalid archived records")
+    return records, len(payload)
 
 
 def compact_completed(record, source, route, *, retain=100):
@@ -357,55 +410,77 @@ def compact_completed(record, source, route, *, retain=100):
     """
     if type(retain) is not int or retain < 0:
         raise ValueError("invalid active retention")
-    value = _validate(record, source, route)
+    value = _validate(record, source, route, max_ids=MAX_SHARED_IDS)
     ids = sorted(value["posted"], key=lambda cid: (int(value["posted"][cid]["messages"][0]), cid))
     archived = {cid: value["posted"].pop(cid) for cid in ids[:max(0, len(ids) - retain)]}
-    payload = json.dumps(archived, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
-    if len(payload) > _ARCHIVE_MAX_BYTES:
-        raise ValueError("archive expansion limit exceeded")
-    compressed = zlib.compress(payload, 9)
-    if len(compressed) > _ARCHIVE_MAX_BYTES:
-        raise ValueError("archive size limit exceeded")
-    value["version"] = 2
-    value["archive"] = {"format": "zlib-json-v1", "count": len(archived),
-                        "sha256": hashlib.sha256(payload).hexdigest(),
-                        "data": base64.b64encode(compressed).decode("ascii")}
+    if len(record["posted"]) + len(record["pending"]) <= 10000:
+        value["version"] = 2
+        chunk, _ = _archive_chunk(archived)
+        value["archive"] = {"format": "zlib-json-v1", **chunk}
+    else:
+        keys = list(archived)
+        chunks = []
+        total_encoded = total_expanded = 0
+        for i in range(0, len(keys), _ARCHIVE_CHUNK_RECORDS):
+            chunk, expanded_size = _archive_chunk({cid: archived[cid] for cid in keys[i:i + _ARCHIVE_CHUNK_RECORDS]})
+            total_encoded += len(chunk["data"])
+            total_expanded += expanded_size
+            if total_encoded > _ARCHIVE_TOTAL_BYTES or total_expanded > _ARCHIVE_EXPANDED_TOTAL_BYTES:
+                raise ValueError("total archive size limit exceeded")
+            chunks.append(chunk)
+        value["version"] = 3
+        value["archive"] = {"format": "zlib-json-chunks-v1", "count": len(archived), "chunks": chunks,
+                            "sha256": _archive_manifest(len(archived), chunks)}
     return value
 
 
 def expand_completed(record, source, route):
-    """Strictly decode a v2 archive into a fully validated v1 record."""
+    """Strictly decode v2 or segmented v3 into a fully validated v1 record."""
     if (not isinstance(record, dict)
             or set(record) != {"version", "source", "route", "pending", "posted", "partial", "archive"}
-            or type(record["version"]) is not int or record["version"] != 2):
+            or type(record["version"]) is not int or record["version"] not in (2, 3)
+            or not isinstance(record["posted"], dict)):
         raise ValueError("invalid archived candidate state")
     archive = record["archive"]
-    if (not isinstance(archive, dict) or set(archive) != {"format", "count", "sha256", "data"}
-            or archive["format"] != "zlib-json-v1" or type(archive["count"]) is not int
-            or not 0 <= archive["count"] <= 10000 or not isinstance(archive["sha256"], str)
-            or not isinstance(archive["data"], str) or len(archive["data"]) > 4 * ((_ARCHIVE_MAX_BYTES + 2) // 3)):
-        raise ValueError("invalid candidate archive")
-    try:
-        compressed = base64.b64decode(archive["data"], validate=True)
-        if len(compressed) > _ARCHIVE_MAX_BYTES or base64.b64encode(compressed).decode("ascii") != archive["data"]:
-            raise ValueError("invalid archive encoding")
-        decoder = zlib.decompressobj()
-        payload = decoder.decompress(compressed, _ARCHIVE_MAX_BYTES + 1)
-        if (len(payload) > _ARCHIVE_MAX_BYTES or not decoder.eof or decoder.unconsumed_tail or decoder.unused_data
-                or hashlib.sha256(payload).hexdigest() != archive["sha256"]):
-            raise ValueError("invalid archive payload")
-        archived = _strict_json(payload)
-    except (binascii.Error, zlib.error, UnicodeError, TypeError) as exc:
-        raise ValueError("invalid candidate archive") from exc
-    if not isinstance(archived, dict) or len(archived) != archive["count"] or not isinstance(record["posted"], dict):
-        raise ValueError("invalid archived records")
+    if record["version"] == 2:
+        if (not isinstance(archive, dict) or set(archive) != {"format", "count", "sha256", "data"}
+                or archive["format"] != "zlib-json-v1" or type(archive["count"]) is not int
+                or not 0 <= archive["count"] <= 10000):
+            raise ValueError("invalid candidate archive")
+        archived, _ = _expand_archive_chunk({key: archive[key] for key in ("count", "sha256", "data")})
+    else:
+        if (not isinstance(archive, dict) or set(archive) != {"format", "count", "chunks", "sha256"}
+                or archive["format"] != "zlib-json-chunks-v1" or type(archive["count"]) is not int
+                or not 0 <= archive["count"] <= MAX_SHARED_IDS or not isinstance(archive["chunks"], list)
+                or not isinstance(archive["sha256"], str)
+                or len(archive["chunks"]) > (MAX_SHARED_IDS + _ARCHIVE_CHUNK_RECORDS - 1) // _ARCHIVE_CHUNK_RECORDS):
+            raise ValueError("invalid segmented candidate archive")
+        archived = {}
+        size = expanded_size = 0
+        for chunk in archive["chunks"]:
+            if (not isinstance(chunk, dict) or not isinstance(chunk.get("data"), str)
+                    or type(chunk.get("count")) is not int or not 1 <= chunk["count"] <= _ARCHIVE_CHUNK_RECORDS):
+                raise ValueError("invalid archive chunk")
+            size += len(chunk["data"])
+            if size > _ARCHIVE_TOTAL_BYTES:
+                raise ValueError("total archive size limit exceeded")
+            part, part_size = _expand_archive_chunk(chunk)
+            expanded_size += part_size
+            if expanded_size > _ARCHIVE_EXPANDED_TOTAL_BYTES:
+                raise ValueError("total archive expansion limit exceeded")
+            if any(cid in archived or cid in record["posted"] for cid in part):
+                raise ValueError("duplicate archived IDs")
+            archived.update(part)
+        if (len(archived) != archive["count"]
+                or _archive_manifest(archive["count"], archive["chunks"]) != archive["sha256"]):
+            raise ValueError("invalid archive manifest")
     if set(archived) & set(record["posted"]):
         raise ValueError("duplicate archived IDs")
     expanded = copy.deepcopy(record)
     del expanded["archive"]
     expanded["version"] = 1
     expanded["posted"] = {**archived, **expanded["posted"]}
-    return _validate(expanded, source, route)
+    return _validate(expanded, source, route, max_ids=MAX_SHARED_IDS)
 
 
 def _pack_shared_state(value, *, sources=None):
@@ -419,16 +494,22 @@ def _pack_shared_state(value, *, sources=None):
     if sources is not None and (not isinstance(sources, (set, frozenset)) or not sources <= SOURCES):
         raise ValueError("invalid archive source selection")
     for source, record in stored["candidate_news"].items():
-        _validate(record, source, record.get("route") if isinstance(record, dict) else None)
-        if (sources is not None and source not in sources) or len(record["posted"]) < _ARCHIVE_MIN_POSTED:
+        _validate(record, source, record.get("route") if isinstance(record, dict) else None, max_ids=MAX_SHARED_IDS)
+        if ((sources is not None and source not in sources)
+                or (len(record["posted"]) < _ARCHIVE_MIN_POSTED
+                    and len(record["posted"]) + len(record["pending"]) <= 10000)):
             continue
         try:
             packed = compact_completed(record, source, record["route"], retain=_ARCHIVE_RETAIN_POSTED)
         except ValueError:
+            # Above the legacy bound the segmented archive is mandatory: do not
+            # create an oversized plain record that an old runtime cannot read.
+            if len(record["posted"]) + len(record["pending"]) > 10000:
+                raise
             continue
         plain_size = len(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True))
         packed_size = len(json.dumps(packed, indent=2, ensure_ascii=False, sort_keys=True))
-        if packed_size < plain_size:
+        if packed_size < plain_size or len(record["posted"]) + len(record["pending"]) > 10000:
             if expand_completed(packed, source, record["route"]) != record:
                 raise ValueError("archive round-trip mismatch")
             stored["candidate_news"][source] = packed
@@ -442,6 +523,30 @@ def _valid_main_state(value):
             and all(key not in value or isinstance(value[key], dict) for key in slots))
 
 
+def _parse_separate_state(content, *, expected_sources=None):
+    value = _strict_json(content)
+    if (not isinstance(value, dict) or set(value) != {"schema", "candidate_news"}
+            or type(value["schema"]) is not int or value["schema"] not in (1, 2)):
+        raise ValueError("invalid candidate ledger")
+    records = value["candidate_news"]
+    if not isinstance(records, dict) or not set(records) <= SOURCES:
+        raise ValueError("invalid candidate ledger")
+    expected = SOURCES if expected_sources is None else expected_sources
+    if (value["schema"] == 2 and (set(records) != expected
+            or len(content.encode("utf-8") if isinstance(content, str) else content) > _SHARED_FILE_MAX_BYTES)):
+        raise ValueError("invalid expanded candidate ledger")
+    routes = []
+    for source, record in records.items():
+        route = record.get("route") if isinstance(record, dict) else None
+        if value["schema"] == 2 and isinstance(record, dict) and type(record.get("version")) is int and record["version"] in (2, 3):
+            records[source] = expand_completed(record, source, route)
+        else:
+            _validate(record, source, route, max_ids=MAX_SHARED_IDS if value["schema"] == 2 else None)
+        routes.append(route)
+    if value["schema"] == 2 and len(set(routes)) != len(expected):
+        raise ValueError("candidate routes are not distinct")
+    return value
+
 def prepare_shared_state(state_content, ledger_content, routes):
     """Build an exact shared-state candidate for offline review; never write or send.
 
@@ -449,19 +554,17 @@ def prepare_shared_state(state_content, ledger_content, routes):
     existing live destinations. An ambiguous, already-migrated or partial input
     is rejected rather than guessed. Both inputs remain the rollback evidence.
     """
-    state, ledger = _strict_json(state_content), _strict_json(ledger_content)
+    state, ledger = _strict_json(state_content), _parse_separate_state(ledger_content)
     if (not _valid_main_state(state)
             or "candidate_news" in state or "candidate_news_storage" in state):
         raise ValueError("invalid or already migrated main state")
-    if (not isinstance(ledger, dict) or set(ledger) != {"schema", "candidate_news"}
-            or type(ledger["schema"]) is not int or ledger["schema"] != 1
-            or not isinstance(ledger["candidate_news"], dict)
-            or set(ledger["candidate_news"]) != SOURCES):
+    if set(ledger["candidate_news"]) != SOURCES:
         raise ValueError("invalid or incomplete candidate ledger")
     if not isinstance(routes, dict) or set(routes) != SOURCES:
         raise ValueError("three distinct candidate routes required")
     for source in SOURCES:
-        _validate(ledger["candidate_news"][source], source, routes[source])
+        _validate(ledger["candidate_news"][source], source, routes[source],
+                  max_ids=MAX_SHARED_IDS if ledger["schema"] == 2 else None)
     if len(set(routes.values())) != len(SOURCES):
         raise ValueError("three distinct candidate routes required")
     result = copy.deepcopy(state)
@@ -480,16 +583,23 @@ def prepare_separate_state(shared_content, routes):
     if not isinstance(routes, dict) or set(routes) != SOURCES:
         raise ValueError("three distinct candidate routes required")
     for source in SOURCES:
-        _validate(shared["candidate_news"][source], source, routes[source])
+        _validate(shared["candidate_news"][source], source, routes[source], max_ids=MAX_SHARED_IDS)
     if len(set(routes.values())) != len(SOURCES):
         raise ValueError("three distinct candidate routes required")
     state = copy.deepcopy(shared)
     records = state.pop("candidate_news")
     del state["candidate_news_storage"]
-    return state, {"schema": 1, "candidate_news": records}
+    # An old separate runtime cannot represent more than 10,000 IDs. Keep the
+    # legacy encoding whenever possible; otherwise require the upgraded reader.
+    extended = any(len(record["posted"]) + len(record["pending"]) > 10000 for record in records.values())
+    ledger = {"schema": 2 if extended else 1, "candidate_news": records}
+    return state, _pack_shared_state(ledger) if extended else ledger
 
 
 def _parse_shared_state(content, *, expected_sources=None):
+    if (not isinstance(content, (str, bytes))
+            or len(content.encode("utf-8") if isinstance(content, str) else content) > _SHARED_FILE_MAX_BYTES):
+        raise ValueError("shared state size limit exceeded")
     value = _strict_json(content)
     if not _valid_main_state(value) or value.get("candidate_news_storage") != "shared-v1":
         raise ValueError("invalid shared ledger")
@@ -500,10 +610,10 @@ def _parse_shared_state(content, *, expected_sources=None):
     routes = []
     for source, record in records.items():
         route = record.get("route") if isinstance(record, dict) else None
-        if isinstance(record, dict) and type(record.get("version")) is int and record["version"] == 2:
+        if isinstance(record, dict) and type(record.get("version")) is int and record["version"] in (2, 3):
             records[source] = expand_completed(record, source, route)
         else:
-            _validate(record, source, route)
+            _validate(record, source, route, max_ids=MAX_SHARED_IDS)
         routes.append(route)
     if len(set(routes)) != len(expected):
         raise ValueError("candidate routes are not distinct")
@@ -531,17 +641,16 @@ def prepare_candidate_source_addition(content, routes, new_source, *, storage):
         stored = _strict_json(content)
         records = expanded["candidate_news"]
     elif storage == "separate":
+        expanded = _parse_separate_state(content, expected_sources=existing)
         stored = _strict_json(content)
-        if (not isinstance(stored, dict) or set(stored) != {"schema", "candidate_news"}
-                or type(stored["schema"]) is not int or stored["schema"] != 1
-                or not isinstance(stored["candidate_news"], dict)
-                or set(stored["candidate_news"]) != existing):
+        records = expanded["candidate_news"]
+        if set(records) != existing:
             raise ValueError("invalid candidate ledger")
-        records = stored["candidate_news"]
     else:
         raise ValueError("invalid candidate storage mode")
+    extended = storage == "shared" or (storage == "separate" and stored["schema"] == 2)
     for source in existing:
-        _validate(records[source], source, routes[source])
+        _validate(records[source], source, routes[source], max_ids=MAX_SHARED_IDS if extended else None)
     new = {"version": 1, "source": new_source, "route": routes[new_source],
            "pending": [], "posted": {}, "partial": None}
     _validate(new, new_source, routes[new_source])
@@ -611,6 +720,7 @@ class ExperimentalSharedGitLedger(IsolatedGitLedger):
 
     LEDGER = "state/state.json"
     OLD_LEDGER = "state/candidate_news.json"
+    max_ids = MAX_SHARED_IDS
 
     def _parse(self, content):
         return _parse_shared_state(content)
@@ -627,6 +737,12 @@ class ExperimentalSharedGitLedger(IsolatedGitLedger):
         for other in SOURCES - {source}:
             packed["candidate_news"][other] = copy.deepcopy(raw["candidate_news"][other])
         return packed
+
+    def _serialize_checkpoint_state(self, data):
+        text = super()._serialize_checkpoint_state(data)
+        if len(text.encode("utf-8")) > _SHARED_FILE_MAX_BYTES:
+            raise ValueError("shared state size limit exceeded")
+        return text
 
     def _open(self):
         try:
@@ -690,11 +806,14 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
             self.worktree = Path(self._temp.name) / "worktree"
             if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
                 return False
-            (self.worktree / self.LEDGER).write_text(
-                json.dumps(new_state, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            state_text = self._serialize_checkpoint_state(new_state) if not rollback else (
+                json.dumps(new_state, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+            (self.worktree / self.LEDGER).write_text(state_text, encoding="utf-8")
             if rollback:
-                (self.worktree / self.OLD_LEDGER).write_text(
-                    json.dumps(new_ledger, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+                ledger_text = json.dumps(new_ledger, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+                if new_ledger.get("schema") == 2 and len(ledger_text.encode("utf-8")) > _SHARED_FILE_MAX_BYTES:
+                    return False
+                (self.worktree / self.OLD_LEDGER).write_text(ledger_text, encoding="utf-8")
                 staged_ok = self._git(self.worktree, "add", "--", self.LEDGER, self.OLD_LEDGER).returncode == 0
             else:
                 staged_ok = (self._git(self.worktree, "add", "--", self.LEDGER).returncode == 0
@@ -833,8 +952,10 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
             self.worktree = Path(self._temp.name) / "worktree"
             if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
                 return False
-            (self.worktree / path).write_text(
-                json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            text = json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+            if (storage == "shared" or result.get("schema") == 2) and len(text.encode("utf-8")) > _SHARED_FILE_MAX_BYTES:
+                return False
+            (self.worktree / path).write_text(text, encoding="utf-8")
             if self._git(self.worktree, "add", "--", path).returncode:
                 return False
             staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
@@ -946,8 +1067,7 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
             # Preserve the validated remote's exact storage encoding; reconcile
             # returns expanded records for evidence comparison, not for storage.
             merged["candidate_news"] = _strict_json(remote_blob.stdout)["candidate_news"]
-            (self.worktree / self.LEDGER).write_text(
-                json.dumps(merged, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            (self.worktree / self.LEDGER).write_text(self._serialize_checkpoint_state(merged), encoding="utf-8")
             if seed_changed:
                 (self.worktree / self.SEED).write_bytes(seed_data)
             paths = [self.LEDGER] + ([self.SEED] if seed_changed else [])
@@ -1046,7 +1166,8 @@ async def reconcile_checkpointed(ledger, source, route, *, article_id, page, sig
     if not isinstance(records, dict) or source not in records:
         raise DeliveryHold("candidate record unavailable")
     corrected = reconcile_inflight(records[source], source, route, article_id=article_id, page=page,
-                                   signature=signature, resolution=resolution, message_id=message_id)
+                                   signature=signature, resolution=resolution, message_id=message_id,
+                                   max_ids=getattr(ledger, "max_ids", None))
     if not await ledger.checkpoint(source, corrected):
         raise DeliveryHold("reconciliation checkpoint not confirmed; inspect the authoritative branch")
     return corrected
