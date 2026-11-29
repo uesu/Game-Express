@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import candidate_news_delivery as delivery
-from .candidate_news_checkpoint import IsolatedGitLedger, ledger_for_checkout
+from .candidate_news_checkpoint import IsolatedGitLedger, _actions_run_token, ledger_for_checkout
 from .config import ROOT
 
 # Release switch: ordinary use still requires explicit backfill opt-in, primary
@@ -221,6 +221,20 @@ async def run_candidate_news(ctx):
         for source in selected:
             ctx.report.append(f"📰 {source} news: status=held, discovery and ledger counts unknown")
         return
+    held_run = ledger.data.get("candidate_news_monitor_hold") if isinstance(ledger.data, dict) else None
+    if held_run is not None:
+        try:
+            owns_hold = _actions_run_token() == held_run
+        except ValueError:
+            owns_hold = False
+        if not owns_hold:
+            await ledger.close()
+            if standby_checkout is not None:
+                await standby_checkout.close()
+            ctx.warnings.append("Candidate news: another shared monitor run requires reconciliation; no posts")
+            for source in selected:
+                ctx.report.append(f"📰 {source} news: status=held, discovery and ledger counts unknown")
+            return
     # Per-run counts, not lifetime delivery counts. Unknown stays unknown if a
     # route, ledger or snapshot cannot be checked. Candidate eligibility rules
     # differ from legacy news, so do not label these as legacy eligible counts.

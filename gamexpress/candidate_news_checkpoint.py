@@ -14,6 +14,8 @@ import copy
 import hashlib
 import json
 import math
+import os
+import re
 import secrets
 import subprocess
 import zlib
@@ -25,6 +27,18 @@ from .candidate_news_delivery import MAX_SHARED_IDS, SOURCES, _validate
 # must explicitly allow only the newly introduced key, and remove it after
 # onboarding; a missing existing record must never be recreated implicitly.
 CANDIDATE_SOURCE_ADDITION_ALLOWLIST = frozenset()
+_SHARED_RUN_HOLD = "candidate_news_monitor_hold"
+
+
+def _valid_run_token(token):
+    return isinstance(token, str) and re.fullmatch(r"[0-9]{1,32}:[0-9]{1,10}", token) is not None
+
+
+def _actions_run_token():
+    token = f"{os.environ.get('GITHUB_RUN_ID', '')}:{os.environ.get('GITHUB_RUN_ATTEMPT', '')}"
+    if not _valid_run_token(token):
+        raise ValueError("Actions run identity unavailable")
+    return token
 
 
 class GitCheckpoint:
@@ -639,7 +653,7 @@ def prepare_shared_state(state_content, ledger_content, routes):
     is rejected rather than guessed. Both inputs remain the rollback evidence.
     """
     state, ledger = _strict_json(state_content), _parse_separate_state(ledger_content)
-    if (not _valid_main_state(state)
+    if (not _valid_main_state(state) or _SHARED_RUN_HOLD in state
             or "candidate_news" in state or "candidate_news_storage" in state):
         raise ValueError("invalid or already migrated main state")
     if set(ledger["candidate_news"]) != SOURCES:
@@ -664,6 +678,8 @@ def prepare_separate_state(shared_content, routes):
     commit or run older code. External writers must be stopped for any cutover.
     """
     shared = _parse_shared_state(shared_content)
+    if _SHARED_RUN_HOLD in shared:
+        raise ValueError("shared monitor hold requires reconciliation")
     if not isinstance(routes, dict) or set(routes) != SOURCES:
         raise ValueError("three distinct candidate routes required")
     for source in SOURCES:
@@ -692,6 +708,8 @@ def _parse_shared_state(content, *, expected_sources=None):
     value = _strict_json(content)
     if not _valid_main_state(value) or value.get("candidate_news_storage") != "shared-v1":
         raise ValueError("invalid shared ledger")
+    if _SHARED_RUN_HOLD in value and not _valid_run_token(value[_SHARED_RUN_HOLD]):
+        raise ValueError("invalid shared monitor hold")
     records = value.get("candidate_news")
     expected = SOURCES if expected_sources is None else expected_sources
     if not isinstance(records, dict) or set(records) != expected:
@@ -729,6 +747,8 @@ def prepare_candidate_source_addition(content, routes, new_source, *, storage):
     existing = SOURCES - {new_source}
     if storage == "shared":
         expanded = _parse_shared_state(content, expected_sources=existing)
+        if _SHARED_RUN_HOLD in expanded:
+            raise ValueError("shared monitor hold requires reconciliation")
         stored = _strict_json(content)
         records = expanded["candidate_news"]
     elif storage == "separate":
@@ -1085,6 +1105,77 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
         return ok
 
 
+class ExperimentalSharedRunGuard(ExperimentalSharedGitLedger):
+    """Durably hold the shared ledger before any ordinary feature can post.
+
+    A crash, failed or ambiguous push leaves a hold requiring operator review.
+    Only a successful guarded publisher can clear it with the ordinary snapshot.
+    """
+
+    def _begin(self, token):
+        import tempfile
+
+        try:
+            if (self.poisoned or self.worktree is not None or not _valid_run_token(token)
+                    or not isinstance(self.branch, str) or not self.branch):
+                return False
+            current = self._git(self.root, "symbolic-ref", "--quiet", "--short", "HEAD")
+            head = self._head(self.root)
+            if (current.returncode or current.stdout.strip() != self.branch.encode()
+                    or self._git(self.root, "check-ref-format", "--branch", self.branch).returncode
+                    or not head or self._remote() != head
+                    or self._git(self.root, "diff", "--quiet").returncode
+                    or self._git(self.root, "diff", "--cached", "--quiet").returncode):
+                return False
+            path = self.root / self.LEDGER
+            if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+                return False
+            tree = self._git(self.root, "ls-tree", head.decode(), "--", self.LEDGER)
+            old = self._git(self.root, "ls-tree", head.decode(), "--", self.OLD_LEDGER)
+            blob = self._git(self.root, "show", f"{head.decode()}:{self.LEDGER}")
+            if (tree.returncode or not tree.stdout.startswith(b"100644 blob ") or old.returncode or old.stdout
+                    or blob.returncode or path.read_bytes() != blob.stdout):
+                return False
+            expanded = self._parse(blob.stdout)
+            if _SHARED_RUN_HOLD in expanded:
+                return False
+            stored = _strict_json(blob.stdout)
+            stored[_SHARED_RUN_HOLD] = token
+            text = self._serialize_checkpoint_state(stored)
+            self._parse(text)
+            self._temp = tempfile.TemporaryDirectory(prefix="shared-monitor-hold-")
+            self.worktree = Path(self._temp.name) / "worktree"
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), head.decode()).returncode:
+                return False
+            (self.worktree / self.LEDGER).write_text(text, encoding="utf-8")
+            if self._git(self.worktree, "add", "--", self.LEDGER).returncode:
+                return False
+            staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
+            if staged.returncode or staged.stdout != self.LEDGER.encode() + b"\0":
+                return False
+            if self._git(self.worktree, "-c", "user.name=github-actions[bot]", "-c",
+                         "user.email=41898282+github-actions[bot]@users.noreply.github.com", "commit", "-m",
+                         f"auto: hold shared monitor {secrets.token_hex(16)} [skip ci]").returncode:
+                return False
+            if self._git(self.worktree, "push", "origin", f"HEAD:refs/heads/{self.branch}").returncode:
+                return False
+            final = self._head(self.worktree)
+            if not final or self._remote() != final:
+                return False
+            if self._git(self.root, "merge", "--ff-only", final.decode()).returncode:
+                return False
+            return self._head(self.root) == final and self._remote() == final
+        except (OSError, ValueError, TypeError, UnicodeError, subprocess.SubprocessError):
+            return False
+
+    async def begin(self, token):
+        ok = await asyncio.to_thread(self._begin, token)
+        if not ok:
+            self.poisoned = True
+        await asyncio.to_thread(self._close)
+        return ok
+
+
 class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
     """Publish ordinary monitor state after checkpoints in shared-file mode.
 
@@ -1095,9 +1186,11 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
 
     SEED = "config/program_announcements.json"
 
-    def __init__(self, root, branch, *, git_env=None):
+    def __init__(self, root, branch, *, git_env=None, expected_run=None, release_hold=False):
         super().__init__(root, branch, git_env=git_env)
         self.result = None
+        self.expected_run = expected_run
+        self.release_hold = release_hold
 
     def _publish(self):
         import tempfile
@@ -1143,6 +1236,14 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
             if base_blob.returncode or remote_blob.returncode:
                 return False
             merged = reconcile_shared_state(base_blob.stdout, local, remote_blob.stdout)
+            hold = merged.get(_SHARED_RUN_HOLD)
+            if hold is not None:
+                if not _valid_run_token(self.expected_run) or hold != self.expected_run:
+                    return False
+                if self.release_hold:
+                    del merged[_SHARED_RUN_HOLD]
+            elif self.expected_run is not None or self.release_hold:
+                return False
             changed_paths = set(filter(None, changes.stdout.split(b"\0")))
             seed_changed = self.SEED.encode() in changed_paths
             if seed_changed:
@@ -1285,6 +1386,9 @@ def monitor_preflight(root, settings):
         branch = authoritative_branch(settings, root)
         if branch is None or not _checkout_is_current(root, branch):
             raise ValueError("shared primary authority unavailable or stale")
+        value = _strict_json((Path(root) / "state/state.json").read_bytes())
+        if _SHARED_RUN_HOLD in value:
+            raise ValueError("previous shared monitor run requires reconciliation")
     elif (settings.news_enabled and "news" in settings.features
           and settings.env.get("NEWS_CANDIDATES_BACKFILL", "").strip() == "1"
           and settings.news_games & SOURCES
@@ -1296,18 +1400,45 @@ def monitor_preflight(root, settings):
     return mode
 
 
-async def publish_monitor_state(root, settings):
-    """Publish shared monitor state without overwriting detached checkpoints."""
+def verify_monitor_run(root, settings):
+    """Require this run's committed, remotely confirmed hold before live execution."""
+    from .candidate_news_runner import _checkout_is_current, authoritative_branch
+
+    if checkout_storage_mode(root, state_path=settings.state_path, check_worktree=True) != "shared":
+        raise ValueError("shared state required")
+    branch = authoritative_branch(settings, root)
+    value = _strict_json((Path(root) / "state/state.json").read_bytes())
+    if (branch is None or not _checkout_is_current(root, branch)
+            or value.get(_SHARED_RUN_HOLD) != _actions_run_token()):
+        raise ValueError("shared monitor hold is not confirmed for this run")
+
+
+async def begin_monitor_run(root, settings):
+    """Persist a unique run hold before any live feature is allowed to send."""
     from .candidate_news_runner import authoritative_branch
 
-    if checkout_storage_mode(root) != "shared" or settings.state_path.resolve() != Path(root).resolve() / "state/state.json":
-        raise ValueError("shared state path required")
+    if monitor_preflight(root, settings) != "shared":
+        raise ValueError("shared state required")
+    branch = authoritative_branch(settings, root)
+    guard = ExperimentalSharedRunGuard(Path(root), branch)
+    if not await guard.begin(_actions_run_token()):
+        raise ValueError("shared monitor hold not confirmed; inspect the authoritative branch")
+
+
+async def publish_monitor_state(root, settings, *, run_succeeded):
+    """Publish ordinary state and clear this run's hold only after success."""
+    from .candidate_news_runner import authoritative_branch
+
+    if type(run_succeeded) is not bool or checkout_storage_mode(root) != "shared" or settings.state_path.resolve() != Path(root).resolve() / "state/state.json":
+        raise ValueError("shared state path and run outcome required")
     branch = authoritative_branch(settings, root)
     if branch is None:
         raise ValueError("shared primary authority unavailable")
-    publisher = ExperimentalSharedPublisher(root, branch)
+    publisher = ExperimentalSharedPublisher(Path(root), branch, expected_run=_actions_run_token(), release_hold=run_succeeded)
     if not await publisher.publish() or publisher.result not in ("pushed", "unchanged"):
         raise ValueError("shared state publication not confirmed")
+    if not run_succeeded:
+        raise ValueError("failed monitor run remains held for reconciliation")
     return publisher.result
 
 
@@ -1317,12 +1448,17 @@ if __name__ == "__main__":
     from .config import ROOT, load_settings
 
     try:
-        if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "publish"):
+        if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "begin", "publish"):
             raise ValueError("invalid command")
         settings = load_settings()
         if sys.argv[1] == "preflight":
             print("mode=" + monitor_preflight(ROOT, settings))
+        elif sys.argv[1] == "begin":
+            asyncio.run(begin_monitor_run(ROOT, settings))
         else:
-            print("result=" + asyncio.run(publish_monitor_state(ROOT, settings)))
+            outcome = os.environ.get("SHARED_MONITOR_RUN_OUTCOME", "")
+            if outcome not in ("success", "failure", "cancelled"):
+                raise ValueError("monitor run outcome unavailable")
+            print("result=" + asyncio.run(publish_monitor_state(ROOT, settings, run_succeeded=outcome == "success")))
     except Exception:  # noqa: BLE001 — never log secret-bearing environment or Git errors
         raise SystemExit("Shared-state safety check held. Inspect the authoritative state before retry.") from None

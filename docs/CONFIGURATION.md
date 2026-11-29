@@ -403,6 +403,16 @@ the test channel; it is display evidence, not evidence of a production deploymen
 did not use the production state or an authenticated GitHub ledger for that send. Both test claims
 are one-shot and must not be reset or repeated.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
+The draft also experiments with a durable per-run shared monitor hold. It is written and verified
+before the live monitor, and successful publication removes it together with the ordinary snapshot.
+A failed or interrupted run, unconfirmed ordinary POST, or an ambiguous Git result can leave the
+hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings also conservatively
+hold the run, even when they do not prove a delivery failure. Preserve the remote head, local evidence
+artifact if available, logs, and Discord messages for attended review; do not clear the hold or
+resume based only on a successful dispatch. An operator-safe hold-resolution procedure is not yet
+implemented or validated. All external writers, including standby instances and old runtimes, must
+remain paused throughout migration, hold investigation, and rollback.
+
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.
 Do not convert or remove either production state file using the experimental transition classes.

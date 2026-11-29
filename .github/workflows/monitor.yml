@@ -187,6 +187,10 @@ jobs:
           GAME: ${{ inputs.game }}
         run: python -m gamexpress.candidate_news_checkpoint preflight >> "$GITHUB_OUTPUT"
 
+      - name: Guard shared live run before posting
+        if: inputs.mode == 'live' && steps.state_mode.outputs.mode == 'shared'
+        run: python -m gamexpress.candidate_news_checkpoint begin
+
       - name: LIVE · monitor run
         id: run
         if: inputs.mode == 'live'
@@ -201,6 +205,7 @@ jobs:
         if: always() && inputs.mode == 'live' && steps.run.conclusion != 'skipped'
         env:
           SHARED_STORAGE_MODE: ${{ steps.state_mode.outputs.mode }}
+          SHARED_MONITOR_RUN_OUTCOME: ${{ steps.run.conclusion }}
         run: |
           case "${SHARED_STORAGE_MODE:-}" in
             shared)

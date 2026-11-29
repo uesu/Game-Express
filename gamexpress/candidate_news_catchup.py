@@ -91,6 +91,8 @@ async def run_from_environment():
         if not await ledger.open():
             raise CatchupHold("authoritative ledger unavailable")
         try:
+            if ledger.data.get("candidate_news_monitor_hold") is not None:
+                raise CatchupHold("shared monitor run requires attended reconciliation")
             result = {}
             for source in SOURCES:
                 record = recovery.inspect_record(ledger, source, targets[source][1])

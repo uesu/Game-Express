@@ -1851,6 +1851,9 @@ class CandidateDeliveryTests(unittest.TestCase):
             with (patch.object(runner, "authoritative_branch", return_value=branch),
                   patch.object(runner, "_checkout_is_current", return_value=False), self.assertRaises(ValueError)):
                 monitor_preflight(root, settings)
+            with (patch.object(runner, "authoritative_branch", return_value=branch),
+                  patch.dict("os.environ", {"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"})):
+                asyncio.run(checkpoint_module.begin_monitor_run(root, settings))
             state = State.load(settings.state_path)
             state.data["codes"]["genshin"] = {"NEW": {"status": "posted"}}
             state.save()
@@ -1884,6 +1887,7 @@ class CandidateDeliveryTests(unittest.TestCase):
             async def run_at(checkout):
                 context = ctx()
                 with (patch.object(runner, "ROOT", checkout), patch.object(runner, "authoritative_branch", return_value=branch),
+                      patch.dict("os.environ", {"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"}),
                       patch.object(runner.asyncio, "sleep", sleep), patch.object(delivery, "discover", discover),
                       patch.object(delivery, "render_candidate_animated", render),
                       patch.object(delivery, "send_candidate_once", send)):
@@ -1892,8 +1896,9 @@ class CandidateDeliveryTests(unittest.TestCase):
 
             first = asyncio.run(run_at(root))
             self.assertFalse(first.warnings)
-            with patch.object(runner, "authoritative_branch", return_value=branch):
-                self.assertEqual(asyncio.run(publish_monitor_state(root, settings)), "pushed")
+            with (patch.object(runner, "authoritative_branch", return_value=branch),
+                  patch.dict("os.environ", {"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"})):
+                self.assertEqual(asyncio.run(publish_monitor_state(root, settings, run_succeeded=True)), "pushed")
             saved = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
             self.assertEqual(saved["codes"]["genshin"]["NEW"]["status"], "posted")
             self.assertEqual(saved["candidate_news"]["silverpalace"]["posted"]["1"]["messages"], ["101"])
@@ -1958,6 +1963,9 @@ class CandidateDeliveryTests(unittest.TestCase):
             git("remote", "add", "origin", str(remote))
             git("push", "origin", "HEAD:refs/heads/test")
             sends = []
+            with (patch.object(runner, "authoritative_branch", return_value="test"),
+                  patch.dict("os.environ", {"GITHUB_RUN_ID": "456", "GITHUB_RUN_ATTEMPT": "1"})):
+                asyncio.run(checkpoint_module.begin_monitor_run(root, settings))
 
             async def ordinary_news(ctx):
                 ctx.state.data["codes"]["genshin"] = {"SYNTHETIC": {"status": "posted", "last_seen": ctx.now}}
@@ -1975,7 +1983,9 @@ class CandidateDeliveryTests(unittest.TestCase):
                 return SimpleNamespace(ok=True, ambiguous=False, message_id="101")
 
             with (patch.object(monitor, "run_news", ordinary_news), patch.object(runner, "ROOT", root),
+                  patch("gamexpress.config.ROOT", root),
                   patch.object(runner, "authoritative_branch", return_value="test"),
+                  patch.dict("os.environ", {"GITHUB_RUN_ID": "456", "GITHUB_RUN_ATTEMPT": "1"}),
                   patch.object(runner.asyncio, "sleep", sleep), patch.object(delivery, "discover", discover),
                   patch.object(delivery, "render_candidate_animated", render),
                   patch.object(delivery, "send_candidate_once", send)):
@@ -1983,8 +1993,9 @@ class CandidateDeliveryTests(unittest.TestCase):
             self.assertFalse(context.errors)
             self.assertFalse(context.warnings)
             self.assertEqual(len(sends), 1)
-            with patch.object(runner, "authoritative_branch", return_value="test"):
-                self.assertEqual(asyncio.run(publish_monitor_state(root, settings)), "pushed")
+            with (patch.object(runner, "authoritative_branch", return_value="test"),
+                  patch.dict("os.environ", {"GITHUB_RUN_ID": "456", "GITHUB_RUN_ATTEMPT": "1"})):
+                self.assertEqual(asyncio.run(publish_monitor_state(root, settings, run_succeeded=True)), "pushed")
             saved = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
             self.assertEqual(saved["codes"]["genshin"]["SYNTHETIC"]["status"], "posted")
             self.assertEqual(saved["candidate_news"]["silverpalace"]["posted"]["1"]["messages"], ["101"])
@@ -4496,10 +4507,6 @@ asyncio.run(main())
         self.assertEqual(result["posted"]["1"]["messages"], ["101", "102"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def test_heading_moves_with_following_paragraph_without_losing_text():
     from gamexpress.cards import _keep_headings_with_following_text, news_payloads, text, validate_payload
     from gamexpress.config import Game
@@ -4520,3 +4527,110 @@ def test_heading_moves_with_following_paragraph_without_losing_text():
     assert "**Important Notes**" not in texts[0]
     assert "**Important Notes**\n\n1. Only one work link" in texts[1]
     assert all("Excerpt —" not in part for part in texts)
+
+
+class SharedRunGuardTests(unittest.TestCase):
+    def test_shared_monitor_hold_crash_failed_publish_and_ambiguous_begin(self):
+        """Offline bare remote: uncertain Git outcomes never authorize a fresh monitor."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(where, *args):
+                return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+
+            git(base, "init", "--bare", str(remote))
+            git(root, "init", "-b", "test")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            shared = prepare_shared_state('{"schema":1,"codes":{}}',
+                                          json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            (root / "state/state.json").write_text(json.dumps(shared), encoding="utf-8")
+            git(root, "add", "state")
+            git(root, "commit", "-m", "initial")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            settings = load_settings({"STATE_PATH": str(root / "state/state.json")})
+            token = {"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"}
+
+            # A hold push accepted by the remote but reported failed prevents posting.
+            guard = checkpoint_module.ExperimentalSharedRunGuard(root, "test")
+            actual_git = guard._git
+            def lost_response(where, *args):
+                result = actual_git(where, *args)
+                if args and args[0] == "push":
+                    assert result.returncode == 0
+                    return subprocess.CompletedProcess(result.args, 1, result.stdout, result.stderr)
+                return result
+            guard._git = lost_response
+            assert not asyncio.run(guard.begin("123:1"))
+            assert guard.poisoned
+            remote_state = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+            assert remote_state["candidate_news_monitor_hold"] == "123:1"
+            git(root, "pull", "--ff-only", "origin", "test")
+            # Model a successful ordinary POST followed by a crash before publication.
+            # The remote still lacks the ordinary snapshot but does retain the hold.
+            local = State.load(root / "state/state.json")
+            local.data["codes"]["genshin"] = {"SYNTHETIC": {"status": "posted"}}
+            local.save()
+            crashed = base / "crashed-restart"
+            git(base, "clone", "-b", "test", str(remote), str(crashed))
+            remote_state = json.loads((crashed / "state/state.json").read_text())
+            assert "genshin" not in remote_state["codes"]
+            assert remote_state["candidate_news_monitor_hold"] == "123:1"
+            restart_settings = load_settings({"STATE_PATH": str(crashed / "state/state.json")})
+            with (patch.object(runner, "authoritative_branch", return_value="test"), patch.dict(os.environ, token),
+                  self.assertRaises(ValueError)):
+                monitor_preflight(crashed, restart_settings)
+            # Restore the clean checkout to verify the owner and failed publication path.
+            git(root, "checkout", "--", "state/state.json")
+            with patch.object(runner, "authoritative_branch", return_value="test"), patch.dict(os.environ, token):
+                with unittest.TestCase().assertRaises(ValueError):
+                    monitor_preflight(root, settings)  # restart cannot blindly send
+                checkpoint_module.verify_monitor_run(root, settings)
+                with unittest.TestCase().assertRaises(ValueError):
+                    asyncio.run(publish_monitor_state(root, settings, run_succeeded=False))
+            held = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+            assert held["candidate_news_monitor_hold"] == "123:1"
+            with patch.object(runner, "authoritative_branch", return_value="test"), patch.dict(os.environ, {
+                "GITHUB_RUN_ID": "124", "GITHUB_RUN_ATTEMPT": "1",
+            }):
+                with unittest.TestCase().assertRaises(ValueError):
+                    checkpoint_module.verify_monitor_run(root, settings)
+                with unittest.TestCase().assertRaises(ValueError):
+                    asyncio.run(publish_monitor_state(root, settings, run_succeeded=True))
+            with unittest.TestCase().assertRaises(ValueError):
+                prepare_separate_state(json.dumps(held), INITIAL_ROUTES)
+
+
+    def test_shared_strict_post_does_not_retry_ambiguous_server_error(self):
+        from gamexpress.discord import WebhookClient
+
+        class Response:
+            status = 500
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return None
+            async def text(self): return "error"
+
+        class Session:
+            def __init__(self): self.calls = 0
+            def request(self, *args, **kwargs):
+                self.calls += 1
+                return Response()
+
+        session = Session()
+        client = WebhookClient(session)
+        client.strict_posts = True
+        result = asyncio.run(client.send(HOOK, payload("1")))
+        assert session.calls == 1
+        assert result.ambiguous and not result.ok
+        assert client.unconfirmed_post
+        again = asyncio.run(client.send(HOOK, payload("2")))
+        assert not again.ok and again.ambiguous
+        assert session.calls == 1
+
+
+if __name__ == "__main__":
+    unittest.main()
