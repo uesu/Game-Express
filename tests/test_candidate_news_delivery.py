@@ -5016,5 +5016,90 @@ class SharedRunGuardTests(unittest.TestCase):
         assert result["pending"][0]["id"] == "1" and result["posted"] == {}
 
 
+    def test_successful_ordinary_post_and_failed_or_lost_publish_do_not_repost(self):
+        from gamexpress import runner as monitor
+
+        for accepted in (False, True):
+            with self.subTest(push_accepted=accepted), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                root, remote = base / "root", base / "remote.git"
+                root.mkdir()
+                def git(where, *args):
+                    return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+                git(base, "init", "--bare", str(remote))
+                git(root, "init", "-b", "test")
+                git(root, "config", "user.name", "Test")
+                git(root, "config", "user.email", "test@example.invalid")
+                (root / "state").mkdir()
+                state = prepare_shared_state('{"schema":1,"codes":{}}',
+                                             json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+                (root / "state/state.json").write_text(json.dumps(state), encoding="utf-8")
+                git(root, "add", "state")
+                git(root, "commit", "-m", "initial")
+                git(root, "remote", "add", "origin", str(remote))
+                git(root, "push", "origin", "HEAD:refs/heads/test")
+                def settings_for(checkout):
+                    return load_settings({"STATE_PATH": str(checkout / "state/state.json"), "ENABLED_FEATURES": "news"})
+                settings = settings_for(root)
+                class Response:
+                    status = 200
+                    async def __aenter__(self): return self
+                    async def __aexit__(self, *args): return None
+                    async def text(self): return '{"id":"123456789"}'
+                class Session:
+                    def __init__(self): self.calls = 0
+                    def request(self, *args, **kwargs):
+                        self.calls += 1
+                        return Response()
+                session = Session()
+                async def ordinary(ctx):
+                    records = ctx.state.data["codes"].setdefault("genshin", {})
+                    if "SYNTHETIC" not in records:
+                        result = await ctx.webhook.send(HOOK, payload("1"))
+                        assert result.ok and result.message_id == "123456789"
+                        records["SYNTHETIC"] = {"status": "posted", "message_id": result.message_id}
+                        ctx.state.save()
+                token = {"GITHUB_RUN_ID": "333", "GITHUB_RUN_ATTEMPT": "1"}
+                with (patch.object(runner, "authoritative_branch", return_value="test"),
+                      patch.dict(os.environ, token), patch("gamexpress.config.ROOT", root),
+                      patch.object(monitor, "run_news", ordinary), contextlib.redirect_stdout(io.StringIO())):
+                    asyncio.run(checkpoint_module.begin_monitor_run(root, settings))
+                    context = asyncio.run(monitor.run_once(settings, games_all={}, overrides={}, session=session))
+                assert not context.errors and session.calls == 1
+                publisher = ExperimentalSharedPublisher(root, "test", expected_run="333:1", release_hold=True)
+                real_git, pushes = publisher._git, []
+                def uncertain(where, *args, _pushes=pushes, _accepted=accepted, _git=real_git):
+                    if args and args[0] == "push":
+                        _pushes.append(True)
+                        if _accepted:
+                            result = _git(where, *args)
+                            assert result.returncode == 0
+                        return subprocess.CompletedProcess(["git", *args], 1, b"", b"lost or rejected")
+                    return _git(where, *args)
+                publisher._git = uncertain
+                assert not asyncio.run(publisher.publish()) and publisher.poisoned and len(pushes) == 1
+                remote_state = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+                fresh = base / "fresh"
+                git(base, "clone", "-b", "test", str(remote), str(fresh))
+                fresh_settings = settings_for(fresh)
+                next_token = {"GITHUB_RUN_ID": "334", "GITHUB_RUN_ATTEMPT": "1"}
+                with (patch.object(runner, "authoritative_branch", return_value="test"),
+                      patch.dict(os.environ, next_token), patch("gamexpress.config.ROOT", fresh),
+                      patch.object(monitor, "run_news", ordinary), contextlib.redirect_stdout(io.StringIO())):
+                    if accepted:
+                        assert "candidate_news_monitor_hold" not in remote_state
+                        assert remote_state["codes"]["genshin"]["SYNTHETIC"]["message_id"] == "123456789"
+                        asyncio.run(checkpoint_module.begin_monitor_run(fresh, fresh_settings))
+                        again = asyncio.run(monitor.run_once(fresh_settings, games_all={}, overrides={}, session=session))
+                        assert not again.errors
+                        assert asyncio.run(publish_monitor_state(fresh, fresh_settings, run_succeeded=True)) == "pushed"
+                    else:
+                        assert remote_state["candidate_news_monitor_hold"] == "333:1"
+                        assert "genshin" not in remote_state["codes"]
+                        with self.assertRaises(ValueError):
+                            asyncio.run(checkpoint_module.begin_monitor_run(fresh, fresh_settings))
+                assert session.calls == 1
+
+
 if __name__ == "__main__":
     unittest.main()
