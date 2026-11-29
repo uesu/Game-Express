@@ -1,4 +1,5 @@
 {
+  "bootstrapped": {},
   "candidate_news": {
     "endfield": {
       "partial": null,
@@ -633,9 +634,14 @@
     }
   },
   "candidate_news_storage": "shared-v1",
+  "codes": {},
+  "heartbeat": {},
+  "icons": {},
   "probe": {
+    "ordinary_update": "preserved",
     "run": "46228156178",
     "status": "claimed"
   },
+  "schedule": {},
   "schema": 1
 }
