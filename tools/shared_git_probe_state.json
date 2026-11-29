@@ -24,7 +24,13 @@
         "sha256": "dd57c0e7e08b5cec3d5ec33522a5f24c966aef9c8eeb1eeb733095971c23e0e3"
       },
       "partial": null,
-      "pending": [],
+      "pending": [
+        {
+          "date": "2025-01-01",
+          "id": "999999999",
+          "title": "Synthetic shared-state rehearsal"
+        }
+      ],
       "posted": {
         "151": {
           "messages": [
