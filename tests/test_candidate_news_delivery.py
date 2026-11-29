@@ -460,6 +460,52 @@ class CandidateDeliveryTests(unittest.TestCase):
         with self.assertRaises(delivery.DeliveryHold):
             delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"], expanded, [row("10001")])
 
+    def test_shared_checkpoint_recompresses_only_changed_source_and_preserves_other_encodings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            git("remote", "add", "origin", str(remote))
+            (root / "state").mkdir()
+            initial = initialized_ledger(INITIAL_ROUTES)
+            for record in initial["candidate_news"].values():
+                record["posted"] = {str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"}
+                                    for i in range(1, 251)}
+            shared = _pack_shared_state(prepare_shared_state('{"schema":1}', json.dumps(initial), INITIAL_ROUTES))
+            # Preserve a valid uncompressed record, even though it meets the threshold.
+            shared["candidate_news"]["endfield"] = copy.deepcopy(initial["candidate_news"]["endfield"])
+            (root / "state/state.json").write_text(json.dumps(shared))
+            git("add", "state/state.json")
+            git("commit", "-m", "shared fixture")
+            git("push", "origin", "test")
+            writer = ExperimentalSharedGitLedger(root, "test")
+            self.assertTrue(asyncio.run(writer.open()))
+            try:
+                record = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
+                                         writer.data["candidate_news"]["silverpalace"], [row("999")])
+                with patch.object(checkpoint_module, "compact_completed", wraps=compact_completed) as compact:
+                    self.assertTrue(asyncio.run(writer.checkpoint("silverpalace", record)))
+                self.assertEqual(compact.call_count, 1)
+                self.assertEqual(compact.call_args.args[1], "silverpalace")
+            finally:
+                asyncio.run(writer.close())
+            saved = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(saved["candidate_news"]["nte"], shared["candidate_news"]["nte"])
+            self.assertEqual(saved["candidate_news"]["endfield"], shared["candidate_news"]["endfield"])
+            self.assertEqual(expand_completed(saved["candidate_news"]["silverpalace"], "silverpalace",
+                                              INITIAL_ROUTES["silverpalace"]), record)
+            split_state, split_ledger = prepare_separate_state(json.dumps(saved), INITIAL_ROUTES)
+            self.assertNotIn("candidate_news", split_state)
+            self.assertEqual(split_ledger["candidate_news"]["nte"], initial["candidate_news"]["nte"])
+            self.assertEqual(split_ledger["candidate_news"]["endfield"], initial["candidate_news"]["endfield"])
+            self.assertEqual(split_ledger["candidate_news"]["silverpalace"], record)
+
     def test_archived_shared_migration_delivery_publisher_and_rollback(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

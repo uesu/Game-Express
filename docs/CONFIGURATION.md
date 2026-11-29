@@ -367,7 +367,9 @@ records into a lossless archive in the same JSON once 200 records exist, retaini
 "Older" is by first Discord message ID (delivery order), not publication date. Every article ID,
 message ID and signature remains available to deduplication and recovery. Compression is skipped
 if it would not shrink the record or the bounded codec cannot hold it; the 10,000-ID safety hold
-still applies and history still grows. The decoder rejects ambiguous or corrupt archives. Rollback
+still applies and history still grows. A source checkpoint preserves the validated on-disk archive
+encoding for other sources rather than recompressing their unchanged histories. The decoder rejects
+ambiguous or corrupt archives. Rollback
 expands the current archive to v1 in the separate ledger, preserving later deliveries; never
 simply revert to old code while shared v2 archives exist. Separate-file operation remains v1.
 This archive integration requires further release validation and has not been deployed. A
@@ -377,8 +379,10 @@ publication, latest-state rollback and replay against synthetic fixture files us
 GitHub writes. Its send was simulated; it did not contact Discord or the production state files.
 A separate [private-webhook rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228696761)
 confirmed one synthetic message while exercising shared checkpoints, rollback and replay in a
-temporary local Git repository. It did not use the production state or an authenticated GitHub
-ledger for that send. Both test claims are one-shot and must not be reset or repeated.
+temporary local Git repository. The operator supplied a screenshot of the synthetic test card in
+the test channel; it is display evidence, not evidence of a production deployment. The rehearsal
+did not use the production state or an authenticated GitHub ledger for that send. Both test claims
+are one-shot and must not be reset or repeated.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.

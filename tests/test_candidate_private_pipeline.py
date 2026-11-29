@@ -131,7 +131,23 @@ class SharedWebhookProbeTests(unittest.TestCase):
             return SendResult(True, 200, message_id="123456789")
         asyncio.run(exercise("c" * 16, send))
         self.assertEqual(len(sent), 1)
-        self.assertIn("Private shared-state rehearsal", json.dumps(sent[0], ensure_ascii=False))
+        # The user's 2026-11-29 screenshot shows this synthetic card in the
+        # private test channel. Assertions cover the outgoing payload, not a
+        # claim that a screenshot proves anything about production state.
+        page = sent[0]
+        self.assertEqual(page["flags"], 32768)
+        self.assertEqual(page["allowed_mentions"], {"parse": []})
+        self.assertEqual(len(page["components"]), 1)
+        card = page["components"][0]
+        self.assertEqual(card["type"], 17)
+        parts = card["components"]
+        self.assertEqual(parts[0]["content"],
+                         "## [🧪 Private shared-state rehearsal](https://example.invalid/shared-state-test)\n-# Official News")
+        self.assertEqual(parts[1]["content"], "Synthetic test only. No production news or state.")
+        buttons = next(part["components"] for part in parts if part["type"] == 1)
+        self.assertEqual([button["label"] for button in buttons], ["Read Post", "Citlali News", "Donate"])
+        self.assertEqual(buttons[0]["url"], "https://example.invalid/shared-state-test")
+        self.assertTrue(all(button["type"] == 2 and button["style"] == 5 for button in buttons))
 
     def test_shared_private_rehearsal_never_retries_uncertain_send(self):
         from gamexpress.candidate_news_delivery import DeliveryHold

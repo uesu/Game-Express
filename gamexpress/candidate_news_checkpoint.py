@@ -251,6 +251,10 @@ class IsolatedGitLedger:
         """Separate mode remains v1, readable by the existing deployed runtime."""
         return data
 
+    def _encode_checkpoint_state(self, data, source, committed):
+        """Separate mode writes its existing v1 representation."""
+        return self._encode_state(data)
+
     def _save(self, source, snapshot):
         try:
             if self.poisoned or self.worktree is None or self.data is None or source not in SOURCES:
@@ -269,7 +273,7 @@ class IsolatedGitLedger:
             new = copy.deepcopy(self.data)
             new["candidate_news"][source] = copy.deepcopy(snapshot)
             path = self.worktree / self.LEDGER
-            stored = self._encode_state(new)
+            stored = self._encode_checkpoint_state(new, source, blob.stdout)
             path.write_text(json.dumps(stored, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
             if self._git(self.worktree, "add", "--", self.LEDGER).returncode:
                 return False
@@ -404,17 +408,19 @@ def expand_completed(record, source, route):
     return _validate(expanded, source, route)
 
 
-def _pack_shared_state(value):
-    """Compact completed shared records only when the result actually shrinks.
+def _pack_shared_state(value, *, sources=None):
+    """Compact selected shared records only when the result actually shrinks.
 
     The working representation remains v1 and preserves all evidence. If an
     archive cannot fit the bounded codec, fall back to bounded v1 rather than
     jeopardize a final acknowledgement after a successful Discord POST.
     """
     stored = copy.deepcopy(value)
+    if sources is not None and (not isinstance(sources, (set, frozenset)) or not sources <= SOURCES):
+        raise ValueError("invalid archive source selection")
     for source, record in stored["candidate_news"].items():
         _validate(record, source, record.get("route") if isinstance(record, dict) else None)
-        if len(record["posted"]) < _ARCHIVE_MIN_POSTED:
+        if (sources is not None and source not in sources) or len(record["posted"]) < _ARCHIVE_MIN_POSTED:
             continue
         try:
             packed = compact_completed(record, source, record["route"], retain=_ARCHIVE_RETAIN_POSTED)
@@ -611,6 +617,16 @@ class ExperimentalSharedGitLedger(IsolatedGitLedger):
 
     def _encode_state(self, data):
         return _pack_shared_state(data)
+
+    def _encode_checkpoint_state(self, data, source, committed):
+        # _save has validated and compared the entire expanded committed state
+        # with self.data. Preserve the original on-disk encodings for unchanged
+        # sources; recompressing their archives at every page is unnecessary.
+        raw = _strict_json(committed)
+        packed = _pack_shared_state(data, sources={source})
+        for other in SOURCES - {source}:
+            packed["candidate_news"][other] = copy.deepcopy(raw["candidate_news"][other])
+        return packed
 
     def _open(self):
         try:
