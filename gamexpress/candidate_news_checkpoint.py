@@ -303,6 +303,321 @@ class IsolatedGitLedger:
         await asyncio.to_thread(self._close)
 
 
+def _strict_json(content):
+    """Reject ambiguous JSON rather than silently discard duplicate object keys."""
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON key")
+            result[key] = value
+        return result
+
+    def invalid_constant(_value):
+        raise ValueError("non-finite JSON number")
+
+    return json.loads(content, object_pairs_hook=unique, parse_constant=invalid_constant)
+
+
+def prepare_shared_state(state_content, ledger_content, routes):
+    """Build an exact shared-state candidate for offline review; never write or send.
+
+    The operator must provide the independently checked fingerprints of all three
+    existing live destinations. An ambiguous, already-migrated or partial input
+    is rejected rather than guessed. Both inputs remain the rollback evidence.
+    """
+    state, ledger = _strict_json(state_content), _strict_json(ledger_content)
+    if (not isinstance(state, dict) or type(state.get("schema")) is not int or state["schema"] != 1
+            or "candidate_news" in state or "candidate_news_storage" in state):
+        raise ValueError("invalid or already migrated main state")
+    if (not isinstance(ledger, dict) or set(ledger) != {"schema", "candidate_news"}
+            or type(ledger["schema"]) is not int or ledger["schema"] != 1
+            or not isinstance(ledger["candidate_news"], dict)
+            or set(ledger["candidate_news"]) != SOURCES):
+        raise ValueError("invalid or incomplete candidate ledger")
+    if not isinstance(routes, dict) or set(routes) != SOURCES:
+        raise ValueError("three distinct candidate routes required")
+    for source in SOURCES:
+        _validate(ledger["candidate_news"][source], source, routes[source])
+    if len(set(routes.values())) != len(SOURCES):
+        raise ValueError("three distinct candidate routes required")
+    result = copy.deepcopy(state)
+    result["candidate_news_storage"] = "shared-v1"
+    result["candidate_news"] = copy.deepcopy(ledger["candidate_news"])
+    return result
+
+
+def prepare_separate_state(shared_content, routes):
+    """Split the *current* shared snapshot without throwing away later deliveries.
+
+    This is a pure rollback preparation, not an authorization to restore an old
+    commit or run older code. External writers must be stopped for any cutover.
+    """
+    shared = _parse_shared_state(shared_content)
+    if not isinstance(routes, dict) or set(routes) != SOURCES:
+        raise ValueError("three distinct candidate routes required")
+    for source in SOURCES:
+        _validate(shared["candidate_news"][source], source, routes[source])
+    if len(set(routes.values())) != len(SOURCES):
+        raise ValueError("three distinct candidate routes required")
+    state = copy.deepcopy(shared)
+    records = state.pop("candidate_news")
+    del state["candidate_news_storage"]
+    return state, {"schema": 1, "candidate_news": records}
+
+
+def _parse_shared_state(content):
+    value = _strict_json(content)
+    if (not isinstance(value, dict) or type(value.get("schema")) is not int or value["schema"] != 1
+            or value.get("candidate_news_storage") != "shared-v1"):
+        raise ValueError("invalid shared ledger")
+    records = value.get("candidate_news")
+    if not isinstance(records, dict) or set(records) != SOURCES:
+        raise ValueError("invalid shared ledger records")
+    routes = []
+    for source, record in records.items():
+        route = record.get("route") if isinstance(record, dict) else None
+        _validate(record, source, route)
+        routes.append(route)
+    if len(set(routes)) != len(SOURCES):
+        raise ValueError("candidate routes are not distinct")
+    return value
+
+
+def reconcile_shared_state(base_content, local_content, remote_content):
+    """Prepare a monitor snapshot atop candidate-only remote changes, or hold.
+
+    This pure operation does not prove ancestry, remote identity, or durable push;
+    the caller must establish those separately. Never merge concurrent ordinary
+    feature changes or accept a monitor that modified the candidate records.
+    """
+    base = _parse_shared_state(base_content)
+    local = _parse_shared_state(local_content)
+    remote = _parse_shared_state(remote_content)
+    if local["candidate_news"] != base["candidate_news"]:
+        raise ValueError("monitor modified candidate records")
+    remote_ordinary = {k: v for k, v in remote.items() if k != "candidate_news"}
+    base_ordinary = {k: v for k, v in base.items() if k != "candidate_news"}
+    if (json.dumps(remote_ordinary, sort_keys=True, ensure_ascii=False)
+            != json.dumps(base_ordinary, sort_keys=True, ensure_ascii=False)):
+        raise ValueError("remote ordinary state changed")
+    for source in SOURCES:
+        before, after = base["candidate_news"][source], remote["candidate_news"][source]
+        if (before["route"] != after["route"]
+                or any(after["posted"].get(cid) != record for cid, record in before["posted"].items())):
+            raise ValueError("remote candidate evidence changed or disappeared")
+        remaining = {row["id"]: row for row in after["pending"]}
+        if any(remaining.get(row["id"]) != row and row["id"] not in after["posted"] for row in before["pending"]):
+            raise ValueError("remote pending record changed or disappeared")
+        partial = before["partial"]
+        if partial:
+            next_partial = after["partial"]
+            if next_partial and next_partial["id"] == partial["id"]:
+                if (next_partial["signature"] != partial["signature"] or next_partial["pages"] != partial["pages"]
+                        or next_partial["messages"][:len(partial["messages"])] != partial["messages"]):
+                    raise ValueError("remote partial evidence changed")
+            else:
+                completed = after["posted"].get(partial["id"])
+                if (not completed or completed["signature"] != partial["signature"]
+                        or completed["messages"][:len(partial["messages"])] != partial["messages"]):
+                    raise ValueError("remote partial evidence disappeared")
+    result = copy.deepcopy(local)
+    result["candidate_news"] = copy.deepcopy(remote["candidate_news"])
+    return result
+
+
+class ExperimentalSharedGitLedger(IsolatedGitLedger):
+    """Detached shared-file checkpoint prototype, not connected to live runners.
+
+    This writer changes only candidate records from its committed remote snapshot.
+    It does not solve ordinary-monitor reconciliation or provide a live migration.
+    """
+
+    LEDGER = "state/state.json"
+    OLD_LEDGER = "state/candidate_news.json"
+
+    def _parse(self, content):
+        return _parse_shared_state(content)
+
+    def _open(self):
+        try:
+            old = self._git(self.root, "ls-tree", "HEAD", "--", self.OLD_LEDGER)
+            if old.returncode or old.stdout:
+                return False
+            return super()._open()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
+    def _initialize_empty(self, routes):
+        # A missing shared state is never treated as a first install.
+        return False
+
+
+class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
+    """One-commit migration prototype for local rehearsal; not exposed by a workflow.
+
+    Pause all writers and independently verify destination fingerprints. A prior
+    commit remains Git history, but reverting that commit after later deliveries
+    would discard evidence and is not a safe rollback.
+    """
+
+    def _migrate(self, routes, expected_head, writers_paused):
+        import tempfile
+
+        try:
+            if (self.poisoned or self.worktree is not None or writers_paused is not True
+                    or not isinstance(expected_head, str) or not isinstance(self.branch, str) or not self.branch):
+                return False
+            current = self._git(self.root, "symbolic-ref", "--quiet", "--short", "HEAD")
+            head = self._head(self.root)
+            if (current.returncode or current.stdout.strip() != self.branch.encode()
+                    or self._git(self.root, "check-ref-format", "--branch", self.branch).returncode
+                    or not head or head.decode() != expected_head or self._remote() != head
+                    or self._git(self.root, "diff", "--quiet").returncode
+                    or self._git(self.root, "diff", "--cached", "--quiet").returncode):
+                return False
+            for path in (self.LEDGER, self.OLD_LEDGER):
+                entry = self._git(self.root, "ls-tree", "HEAD", "--", path)
+                working = self.root / path
+                if (entry.returncode or not entry.stdout.startswith(b"100644 blob ")
+                        or working.is_symlink() or working.parent.is_symlink() or not working.is_file()):
+                    return False
+            state_blob = self._git(self.root, "show", f"HEAD:{self.LEDGER}")
+            candidate_blob = self._git(self.root, "show", f"HEAD:{self.OLD_LEDGER}")
+            if state_blob.returncode or candidate_blob.returncode:
+                return False
+            combined = prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes)
+            self._temp = tempfile.TemporaryDirectory(prefix="shared-migration-")
+            self.worktree = Path(self._temp.name) / "worktree"
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
+                return False
+            (self.worktree / self.LEDGER).write_text(
+                json.dumps(combined, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            if (self._git(self.worktree, "add", "--", self.LEDGER).returncode
+                    or self._git(self.worktree, "rm", "--", self.OLD_LEDGER).returncode):
+                return False
+            staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
+            if staged.returncode or set(filter(None, staged.stdout.split(b"\0"))) != {
+                    self.LEDGER.encode(), self.OLD_LEDGER.encode()}:
+                return False
+            commit = self._git(self.worktree, "-c", "user.name=github-actions[bot]",
+                               "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                               "commit", "-m", f"auto: migrate shared state {secrets.token_hex(16)} [skip ci]")
+            if commit.returncode or self._git(self.worktree, "push", "origin", f"HEAD:refs/heads/{self.branch}").returncode:
+                return False
+            final = self._head(self.worktree)
+            return final is not None and self._remote() == final
+        except (OSError, ValueError, TypeError, UnicodeError, subprocess.SubprocessError):
+            return False
+
+    async def migrate(self, routes, *, expected_head, writers_paused=False):
+        ok = await asyncio.to_thread(self._migrate, routes, expected_head, writers_paused)
+        if not ok:
+            self.poisoned = True
+        await asyncio.to_thread(self._close)
+        return ok
+
+
+class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
+    """Offline prototype for publishing ordinary monitor state after checkpoints.
+
+    Not used by production. A failed push poisons the instance, even if the
+    server actually accepted it. Its caller must inspect remote and Discord;
+    repeating an ambiguous operation or discarding local state is unsafe.
+    """
+
+    SEED = "config/program_announcements.json"
+
+    def _publish(self):
+        import tempfile
+
+        try:
+            if self.poisoned or self.worktree is not None or not isinstance(self.branch, str) or not self.branch:
+                return False
+            current = self._git(self.root, "symbolic-ref", "--quiet", "--short", "HEAD")
+            if (current.returncode or current.stdout.strip() != self.branch.encode()
+                    or self._git(self.root, "check-ref-format", "--branch", self.branch).returncode
+                    or self._git(self.root, "diff", "--cached", "--quiet").returncode):
+                return False
+            changes = self._git(self.root, "diff", "--name-only", "-z")
+            if changes.returncode or set(filter(None, changes.stdout.split(b"\0"))) - {
+                    self.LEDGER.encode(), self.SEED.encode()}:
+                return False
+            base = self._head(self.root)
+            if not base:
+                return False
+            state_path = self.root / self.LEDGER
+            if state_path.is_symlink() or state_path.parent.is_symlink() or not state_path.is_file():
+                return False
+            local = state_path.read_bytes()
+            if self._git(self.root, "fetch", "--no-tags", "origin", f"refs/heads/{self.branch}").returncode:
+                return False
+            fetched = self._git(self.root, "rev-parse", "--verify", "FETCH_HEAD")
+            remote_head = fetched.stdout.strip()
+            if (fetched.returncode or not remote_head or self._remote() != remote_head
+                    or self._git(self.root, "merge-base", "--is-ancestor", base.decode(), remote_head.decode()).returncode):
+                return False
+            for revision in (base.decode(), remote_head.decode()):
+                state_tree = self._git(self.root, "ls-tree", revision, "--", self.LEDGER)
+                old_tree = self._git(self.root, "ls-tree", revision, "--", self.OLD_LEDGER)
+                if (state_tree.returncode or not state_tree.stdout.startswith(b"100644 blob ")
+                        or old_tree.returncode or old_tree.stdout):
+                    return False
+            base_blob = self._git(self.root, "show", f"{base.decode()}:{self.LEDGER}")
+            remote_blob = self._git(self.root, "show", f"{remote_head.decode()}:{self.LEDGER}")
+            if base_blob.returncode or remote_blob.returncode:
+                return False
+            merged = reconcile_shared_state(base_blob.stdout, local, remote_blob.stdout)
+            changed_paths = set(filter(None, changes.stdout.split(b"\0")))
+            seed_changed = self.SEED.encode() in changed_paths
+            if seed_changed:
+                seed_path = self.root / self.SEED
+                if seed_path.is_symlink() or seed_path.parent.is_symlink() or not seed_path.is_file():
+                    return False
+                seed_data = seed_path.read_bytes()
+                base_seed = self._git(self.root, "show", f"{base.decode()}:{self.SEED}")
+                remote_seed = self._git(self.root, "show", f"{remote_head.decode()}:{self.SEED}")
+                if base_seed.returncode or remote_seed.returncode or base_seed.stdout != remote_seed.stdout:
+                    return False
+            else:
+                seed_data = None
+            if (not seed_changed
+                    and json.dumps(merged, sort_keys=True, ensure_ascii=False)
+                    == json.dumps(_parse_shared_state(remote_blob.stdout), sort_keys=True, ensure_ascii=False)):
+                return self._remote() == remote_head
+            self._temp = tempfile.TemporaryDirectory(prefix="shared-publisher-")
+            self.worktree = Path(self._temp.name) / "worktree"
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), remote_head.decode()).returncode:
+                return False
+            (self.worktree / self.LEDGER).write_text(
+                json.dumps(merged, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            if seed_changed:
+                (self.worktree / self.SEED).write_bytes(seed_data)
+            paths = [self.LEDGER] + ([self.SEED] if seed_changed else [])
+            if self._git(self.worktree, "add", "--", *paths).returncode:
+                return False
+            staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
+            if staged.returncode or set(filter(None, staged.stdout.split(b"\0"))) - {path.encode() for path in paths}:
+                return False
+            if staged.stdout:
+                commit = self._git(self.worktree, "-c", "user.name=github-actions[bot]",
+                                   "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                                   "commit", "-m", f"auto: publish shared state {secrets.token_hex(16)} [skip ci]")
+                if commit.returncode or self._git(self.worktree, "push", "origin", f"HEAD:refs/heads/{self.branch}").returncode:
+                    return False
+            final = self._head(self.worktree)
+            return final is not None and self._remote() == final
+        except (OSError, ValueError, TypeError, UnicodeError, subprocess.SubprocessError):
+            return False
+
+    async def publish(self):
+        ok = await asyncio.to_thread(self._publish)
+        if not ok:
+            self.poisoned = True
+        await asyncio.to_thread(self._close)
+        return ok
+
+
 async def reconcile_checkpointed(ledger, source, route, *, article_id, page, signature, resolution, message_id=None):
     """Persist a human-reviewed correction; never post or resume automatically.
 

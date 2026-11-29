@@ -359,6 +359,10 @@ it does not automatically evict them. When a validated source record is at least
 10,000-ID per-source limit (posted plus pending), the monitor warns in the run summary. Exceeding
 the limit holds the source; never delete IDs to make room without a separately validated plan.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
+The shared-file conversion and checkpoint classes in `candidate_news_checkpoint.py` are
+**offline prototypes only**: they are not wired into the monitor, catch-up, recovery or live
+persistence. Do not convert or remove either production state file using them. In particular,
+restoring an old Git commit after subsequent deliveries could discard deduplication evidence.
 A candidate article may have up to 120 pages in total
 (subject to the shared character and media bounds); the existing-news `NEWS_EXPAND_MAX_PAGES`
 setting does not lower this candidate-only bound. Articles exceeding a safety bound are held, not excerpted.

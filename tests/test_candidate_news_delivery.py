@@ -23,7 +23,17 @@ from gamexpress import candidate_news_catchup as catchup  # noqa: E402
 from gamexpress import candidate_news_delivery as delivery  # noqa: E402
 from gamexpress import candidate_news_recovery as recovery  # noqa: E402
 from gamexpress import candidate_news_runner as runner  # noqa: E402
-from gamexpress.candidate_news_checkpoint import GitCheckpoint, IsolatedGitLedger, reconcile_checkpointed  # noqa: E402
+from gamexpress.candidate_news_checkpoint import (  # noqa: E402
+    ExperimentalSharedGitLedger,
+    ExperimentalSharedMigration,
+    ExperimentalSharedPublisher,
+    GitCheckpoint,
+    IsolatedGitLedger,
+    prepare_separate_state,
+    prepare_shared_state,
+    reconcile_checkpointed,
+    reconcile_shared_state,
+)
 from gamexpress.cards import news_payloads  # noqa: E402
 from gamexpress.config import Game, load_settings  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
@@ -81,6 +91,437 @@ class Storage:
 
 
 class CandidateDeliveryTests(unittest.TestCase):
+    def test_shared_conversion_preserves_all_records_and_rejects_ambiguous_inputs(self):
+        state = {"schema": 1, "codes": {"genshin": {"EXAMPLE": {"status": "posted"}}},
+                 "news": {"genshin": {"floor": 123}}, "custom": ["untouched"]}
+        ledger = initialized_ledger(INITIAL_ROUTES)
+        silver = ledger["candidate_news"]["silverpalace"]
+        silver["posted"]["1"] = {"messages": ["101", "102"], "signature": "a" * 64}
+        silver["pending"] = [row("2")]
+        silver["partial"] = {"id": "2", "signature": "b" * 64, "pages": 2,
+                             "messages": ["103"], "inflight": True}
+        state_before, ledger_before = copy.deepcopy(state), copy.deepcopy(ledger)
+
+        def convert(a=state, b=ledger, routes=INITIAL_ROUTES):
+            return prepare_shared_state(json.dumps(a), json.dumps(b), routes)
+
+        combined = convert()
+        self.assertEqual(state, state_before)
+        self.assertEqual(ledger, ledger_before)
+        self.assertEqual(combined["candidate_news"], ledger["candidate_news"])
+        self.assertEqual({k: v for k, v in combined.items() if k not in ("candidate_news", "candidate_news_storage")}, state)
+        combined["candidate_news"]["silverpalace"]["posted"]["1"]["messages"].append("104")
+        self.assertEqual(ledger, ledger_before)  # no alias back to either input
+
+        for bad_state in ({**state, "candidate_news": {}}, {**state, "candidate_news_storage": "shared-v1"},
+                          {**state, "schema": True}, []):
+            with self.subTest(state=bad_state), self.assertRaises(ValueError):
+                convert(a=bad_state)
+        for bad_ledger in ({"schema": 1, "candidate_news": {}}, {**ledger, "extra": {}},
+                           {**ledger, "schema": True}, []):
+            with self.subTest(ledger=bad_ledger), self.assertRaises(ValueError):
+                convert(b=bad_ledger)
+        for routes in ({}, {**INITIAL_ROUTES, "nte": INITIAL_ROUTES["endfield"]},
+                       {**INITIAL_ROUTES, "nte": "d" * 16}):
+            with self.subTest(routes=routes), self.assertRaises(ValueError):
+                convert(routes=routes)
+        with self.assertRaises(ValueError):
+            prepare_shared_state('{"schema":1,"schema":1}', json.dumps(ledger), INITIAL_ROUTES)
+        with self.assertRaises(ValueError):
+            prepare_shared_state('{"schema":1,"other":NaN}', json.dumps(ledger), INITIAL_ROUTES)
+
+    def test_shared_migration_atomic_and_rollback_preparation_keeps_later_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base, branch = Path(tmp), "test"
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+            git("init", "--bare", str(remote))
+            git("init", "-b", branch)
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            state = {"schema": 1, "codes": {"genshin": {"older": "kept"}}}
+            ledger = initialized_ledger(INITIAL_ROUTES)
+            ledger["candidate_news"]["silverpalace"]["posted"]["1"] = {"messages": ["101"], "signature": "a" * 64}
+            (root / "state/state.json").write_text(json.dumps(state), encoding="utf-8")
+            (root / "state/candidate_news.json").write_text(json.dumps(ledger), encoding="utf-8")
+            git("add", "state")
+            git("commit", "-m", "before migration")
+            git("remote", "add", "origin", str(remote))
+            git("push", "origin", "HEAD:refs/heads/test")
+            old_head = git("rev-parse", "HEAD").decode().strip()
+            refused = ExperimentalSharedMigration(root, branch)
+            self.assertFalse(asyncio.run(refused.migrate(INITIAL_ROUTES, expected_head=old_head)))
+            self.assertTrue(refused.poisoned)
+            self.assertEqual(git("--git-dir", str(remote), "rev-parse", "refs/heads/test").decode().strip(), old_head)
+            refused = ExperimentalSharedMigration(root, branch)
+            self.assertFalse(asyncio.run(refused.migrate(INITIAL_ROUTES, expected_head="0" * 40, writers_paused=True)))
+            self.assertTrue(refused.poisoned)
+            migrate = ExperimentalSharedMigration(root, branch)
+            self.assertTrue(asyncio.run(migrate.migrate(INITIAL_ROUTES, expected_head=old_head, writers_paused=True)))
+            new_head = git("--git-dir", str(remote), "rev-parse", "refs/heads/test").decode().strip()
+            self.assertNotEqual(new_head, old_head)
+            changed = git("--git-dir", str(remote), "diff-tree", "--no-commit-id", "--name-only", "-r", new_head)
+            self.assertEqual(set(changed.splitlines()), {b"state/state.json", b"state/candidate_news.json"})
+            shared = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(shared["codes"], state["codes"])
+            self.assertEqual(shared["candidate_news"], ledger["candidate_news"])
+            self.assertEqual(json.loads(git("--git-dir", str(remote), "show", old_head + ":state/candidate_news.json")), ledger)
+            self.assertEqual(git("rev-parse", "HEAD").decode().strip(), old_head)
+            self.assertEqual(json.loads((root / "state/state.json").read_text()), state)
+            # Backout must split the CURRENT state, not restore old_head and lose later evidence.
+            shared["candidate_news"]["silverpalace"]["posted"]["2"] = {"messages": ["102"], "signature": "b" * 64}
+            shared["codes"]["genshin"]["later"] = "kept"
+            split_state, split_ledger = prepare_separate_state(json.dumps(shared), INITIAL_ROUTES)
+            self.assertEqual(split_state["codes"]["genshin"]["later"], "kept")
+            self.assertEqual(split_ledger["candidate_news"]["silverpalace"]["posted"]["2"]["messages"], ["102"])
+            self.assertNotIn("candidate_news", split_state)
+            self.assertNotIn("candidate_news_storage", split_state)
+            with self.assertRaises(ValueError):
+                prepare_separate_state(json.dumps(shared), {**INITIAL_ROUTES, "nte": "d" * 16})
+
+    def test_shared_monitor_reconciliation_preserves_both_writers_or_holds(self):
+        ledger = initialized_ledger(INITIAL_ROUTES)
+        silver = ledger["candidate_news"]["silverpalace"]
+        silver["posted"]["1"] = {"messages": ["101"], "signature": "a" * 64}
+        silver["pending"] = [row("2")]
+        silver["partial"] = {"id": "2", "signature": "b" * 64, "pages": 2,
+                             "messages": ["102"], "inflight": True}
+        base = prepare_shared_state('{"schema":1,"codes":{"genshin":{}}}', json.dumps(ledger), INITIAL_ROUTES)
+        local, remote = copy.deepcopy(base), copy.deepcopy(base)
+        local["codes"]["genshin"]["NEW"] = {"status": "posted"}
+        after = remote["candidate_news"]["silverpalace"]
+        after["posted"]["2"] = {"messages": ["102", "103"], "signature": "b" * 64}
+        after["pending"], after["partial"] = [], None
+
+        def merge(a=base, b=local, c=remote):
+            return reconcile_shared_state(json.dumps(a), json.dumps(b), json.dumps(c))
+
+        result = merge()
+        self.assertEqual(result["codes"], local["codes"])
+        self.assertEqual(result["candidate_news"], remote["candidate_news"])
+        self.assertEqual(base["candidate_news"], ledger["candidate_news"])
+        self.assertEqual(local["candidate_news"], base["candidate_news"])
+        self.assertEqual(remote["codes"], base["codes"])
+
+        mutated_local = copy.deepcopy(local)
+        mutated_local["candidate_news"]["silverpalace"]["posted"]["1"]["messages"] = ["999"]
+        with self.assertRaises(ValueError):
+            merge(b=mutated_local)
+        remote_feature = copy.deepcopy(remote)
+        remote_feature["codes"]["genshin"]["OTHER"] = {"status": "posted"}
+        with self.assertRaises(ValueError):
+            merge(c=remote_feature)
+        remote_missing = copy.deepcopy(remote)
+        del remote_missing["candidate_news"]["silverpalace"]["posted"]["1"]
+        with self.assertRaises(ValueError):
+            merge(c=remote_missing)
+        remote_lost_partial = copy.deepcopy(remote)
+        del remote_lost_partial["candidate_news"]["silverpalace"]["posted"]["2"]
+        with self.assertRaises(ValueError):
+            merge(c=remote_lost_partial)
+        remote_changed_partial = copy.deepcopy(base)
+        remote_changed_partial["candidate_news"]["silverpalace"]["partial"]["messages"] = ["999"]
+        with self.assertRaises(ValueError):
+            merge(c=remote_changed_partial)
+        remote_route = copy.deepcopy(remote)
+        remote_route["candidate_news"]["silverpalace"]["route"] = "d" * 16
+        with self.assertRaises(ValueError):
+            merge(c=remote_route)
+
+    def test_experimental_shared_checkpoint_isolated_from_monitor_and_stale_writers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base, branch = Path(tmp), "test"
+            remote, seed = base / "remote.git", base / "seed"
+            seed.mkdir()
+
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+
+            git(seed, "init", "--bare", str(remote))
+            git(seed, "init", "-b", branch)
+            git(seed, "config", "user.name", "Test")
+            git(seed, "config", "user.email", "test@example.invalid")
+            (seed / "state").mkdir()
+            old = {"schema": 1, "codes": {"genshin": {"existing": "keep"}}}
+            combined = prepare_shared_state(json.dumps(old), json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            path = seed / "state/state.json"
+            path.write_text(json.dumps(combined), encoding="utf-8")
+            git(seed, "add", "state/state.json")
+            git(seed, "commit", "-m", "shared initial")
+            git(seed, "remote", "add", "origin", str(remote))
+            git(seed, "push", "origin", "HEAD:refs/heads/test")
+            other = base / "other"
+            git(base, "clone", "-b", branch, str(remote), str(other))
+            first, stale = ExperimentalSharedGitLedger(seed, branch), ExperimentalSharedGitLedger(other, branch)
+            self.assertTrue(asyncio.run(first.open()))
+            self.assertTrue(asyncio.run(stale.open()))
+            try:
+                # Simulate unrelated in-memory and on-disk monitor changes after opening.
+                local = copy.deepcopy(combined)
+                local["codes"]["genshin"]["uncommitted"] = "must not be published"
+                path.write_text(json.dumps(local), encoding="utf-8")
+                queued = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
+                                         combined["candidate_news"]["silverpalace"], [row("1")])
+                self.assertTrue(asyncio.run(first.checkpoint("silverpalace", queued)))
+                self.assertFalse(asyncio.run(stale.checkpoint("silverpalace", queued)))
+                self.assertTrue(stale.poisoned)
+                saved = json.loads(git(seed, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+                self.assertEqual(saved["codes"], old["codes"])
+                self.assertEqual(saved["candidate_news"]["silverpalace"], queued)
+                self.assertEqual(saved["candidate_news"]["nte"], combined["candidate_news"]["nte"])
+                self.assertEqual(json.loads(path.read_text()), local)
+            finally:
+                asyncio.run(first.close())
+                asyncio.run(stale.close())
+            self.assertEqual(git(seed, "worktree", "list", "--porcelain").count(b"worktree "), 1)
+
+    def test_experimental_shared_competing_delivery_only_one_sends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+
+            git(root, "init", "--bare", str(remote))
+            git(root, "init", "-b", "test")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            ledger = initialized_ledger(INITIAL_ROUTES)
+            queued = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
+                                     ledger["candidate_news"]["silverpalace"], [row("1")])
+            ledger["candidate_news"]["silverpalace"] = queued
+            shared = prepare_shared_state('{"schema":1}', json.dumps(ledger), INITIAL_ROUTES)
+            (root / "state/state.json").write_text(json.dumps(shared), encoding="utf-8")
+            git(root, "add", "state")
+            git(root, "commit", "-m", "initial")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            other = base / "other"
+            git(base, "clone", "-b", "test", str(remote), str(other))
+            writers = [ExperimentalSharedGitLedger(root, "test"), ExperimentalSharedGitLedger(other, "test")]
+            for writer in writers:
+                self.assertTrue(asyncio.run(writer.open()))
+            barrier = threading.Barrier(2, timeout=20)
+            for writer in writers:
+                actual, paused = writer._git, [False]
+
+                def coordinated(cwd, *args, _actual=actual, _paused=paused):
+                    if args and args[0] == "push" and not _paused[0]:
+                        _paused[0] = True
+                        barrier.wait()
+                    return _actual(cwd, *args)
+
+                writer._git = coordinated
+            sends = []
+
+            async def render(candidate): return [payload(candidate["id"])]
+
+            async def send(card):
+                saved = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+                self.assertTrue(saved["candidate_news"]["silverpalace"]["partial"]["inflight"])
+                sends.append(card)
+                return SimpleNamespace(ok=True, ambiguous=False, message_id="101")
+
+            async def compete():
+                async def one(writer):
+                    async def save(snapshot): return await writer.checkpoint("silverpalace", snapshot)
+                    return await delivery.deliver_oldest(queued, "silverpalace", INITIAL_ROUTES["silverpalace"],
+                                                         as_of=NOW, checkpoint=save, render=render, send=send)
+                return await asyncio.gather(*(one(writer) for writer in writers), return_exceptions=True)
+
+            try:
+                with patch.dict("os.environ", {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00+0000",
+                                               "GIT_COMMITTER_DATE": "2026-01-01T00:00:00+0000"}):
+                    result = asyncio.run(compete())
+                self.assertEqual(len(sends), 1)
+                self.assertEqual(sum(isinstance(value, Exception) for value in result), 1)
+                saved = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+                self.assertEqual(saved["candidate_news"]["silverpalace"]["posted"]["1"]["messages"], ["101"])
+            finally:
+                for writer in writers:
+                    asyncio.run(writer.close())
+
+    def test_experimental_shared_publisher_reconciles_checkpoint_and_monitor_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            (root / "config").mkdir()
+            original = prepare_shared_state('{"schema":1,"codes":{"genshin":{}}}',
+                                            json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            path, seed = root / "state/state.json", root / "config/program_announcements.json"
+            path.write_text(json.dumps(original), encoding="utf-8")
+            seed.write_text('{"old":1}\n', encoding="utf-8")
+            git("add", "state", "config")
+            git("commit", "-m", "initial")
+            git("remote", "add", "origin", str(remote))
+            git("push", "origin", "HEAD:refs/heads/test")
+            original_head = git("rev-parse", "HEAD")
+            unchanged = ExperimentalSharedPublisher(root, "test")
+            self.assertTrue(asyncio.run(unchanged.publish()))
+            self.assertEqual(git("--git-dir", str(remote), "rev-parse", "refs/heads/test"), original_head)
+            checkpoint = ExperimentalSharedGitLedger(root, "test")
+            self.assertTrue(asyncio.run(checkpoint.open()))
+            queued = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
+                                     original["candidate_news"]["silverpalace"], [row("1")])
+            self.assertTrue(asyncio.run(checkpoint.checkpoint("silverpalace", queued)))
+            asyncio.run(checkpoint.close())
+            local = copy.deepcopy(original)
+            local["codes"]["genshin"]["NEW"] = {"status": "posted"}
+            path.write_text(json.dumps(local), encoding="utf-8")
+            seed.write_text('{"old":1,"new":2}\n', encoding="utf-8")
+            publisher = ExperimentalSharedPublisher(root, "test")
+            self.assertTrue(asyncio.run(publisher.publish()))
+            saved = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(saved["candidate_news"]["silverpalace"], queued)
+            self.assertEqual(saved["codes"], local["codes"])
+            self.assertEqual(git("--git-dir", str(remote), "show", "refs/heads/test:config/program_announcements.json"),
+                             seed.read_bytes())
+            self.assertEqual(git("rev-parse", "HEAD"), original_head)
+            self.assertEqual(json.loads(path.read_text()), local)
+            self.assertEqual(git("worktree", "list", "--porcelain").count(b"worktree "), 1)
+
+    def test_experimental_shared_publisher_rejects_concurrent_ordinary_or_seed_writes(self):
+        for conflict in ("ordinary", "seed"):
+            with self.subTest(conflict=conflict), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                root, remote = base / "root", base / "remote.git"
+                root.mkdir()
+
+                def git(cwd, *args):
+                    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+
+                git(root, "init", "--bare", str(remote))
+                git(root, "init", "-b", "test")
+                git(root, "config", "user.name", "Test")
+                git(root, "config", "user.email", "test@example.invalid")
+                (root / "state").mkdir()
+                (root / "config").mkdir()
+                original = prepare_shared_state('{"schema":1,"codes":{}}',
+                                                json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+                path, seed = root / "state/state.json", root / "config/program_announcements.json"
+                path.write_text(json.dumps(original), encoding="utf-8")
+                seed.write_text('{"initial":true}\n', encoding="utf-8")
+                git(root, "add", "state", "config")
+                git(root, "commit", "-m", "initial")
+                git(root, "remote", "add", "origin", str(remote))
+                git(root, "push", "origin", "HEAD:refs/heads/test")
+                other = base / "other"
+                git(base, "clone", "-b", "test", str(remote), str(other))
+                git(other, "config", "user.name", "Test")
+                git(other, "config", "user.email", "test@example.invalid")
+                if conflict == "ordinary":
+                    local, concurrent = copy.deepcopy(original), copy.deepcopy(original)
+                    local["codes"]["local"] = {"status": "posted"}
+                    concurrent["codes"]["remote"] = {"status": "posted"}
+                    path.write_text(json.dumps(local), encoding="utf-8")
+                    (other / "state/state.json").write_text(json.dumps(concurrent), encoding="utf-8")
+                    git(other, "add", "state/state.json")
+                else:
+                    seed.write_text('{"local":true}\n', encoding="utf-8")
+                    (other / "config/program_announcements.json").write_text('{"remote":true}\n', encoding="utf-8")
+                    git(other, "add", "config/program_announcements.json")
+                git(other, "commit", "-m", "concurrent")
+                git(other, "push", "origin", "HEAD:refs/heads/test")
+                remote_before = git(root, "--git-dir", str(remote), "rev-parse", "refs/heads/test")
+                local_before, seed_before = path.read_bytes(), seed.read_bytes()
+                publisher = ExperimentalSharedPublisher(root, "test")
+                self.assertFalse(asyncio.run(publisher.publish()))
+                self.assertTrue(publisher.poisoned)
+                self.assertEqual(git(root, "--git-dir", str(remote), "rev-parse", "refs/heads/test"), remote_before)
+                self.assertEqual(path.read_bytes(), local_before)
+                self.assertEqual(seed.read_bytes(), seed_before)
+
+    def test_experimental_shared_publisher_holds_on_ambiguous_push_without_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            original = prepare_shared_state('{"schema":1,"codes":{}}',
+                                            json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            path = root / "state/state.json"
+            path.write_text(json.dumps(original), encoding="utf-8")
+            git("add", "state")
+            git("commit", "-m", "initial")
+            git("remote", "add", "origin", str(remote))
+            git("push", "origin", "HEAD:refs/heads/test")
+            modified = copy.deepcopy(original)
+            modified["codes"]["genshin"] = {"NEW": {"status": "posted"}}
+            path.write_text(json.dumps(modified), encoding="utf-8")
+            publisher = ExperimentalSharedPublisher(root, "test")
+            actual_git, pushes = publisher._git, []
+
+            def uncertain(root_path, *args):
+                result = actual_git(root_path, *args)
+                if args and args[0] == "push":
+                    pushes.append(True)
+                    self.assertEqual(result.returncode, 0)  # accepted, but response is lost
+                    return subprocess.CompletedProcess(result.args, 1, result.stdout, result.stderr)
+                return result
+
+            publisher._git = uncertain
+            self.assertFalse(asyncio.run(publisher.publish()))
+            self.assertTrue(publisher.poisoned)
+            self.assertFalse(asyncio.run(publisher.publish()))
+            self.assertEqual(len(pushes), 1)
+            saved = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(saved["codes"], modified["codes"])
+            self.assertEqual(json.loads(path.read_text()), modified)
+
+    def test_experimental_shared_checkpoint_refuses_both_authoritative_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            remote = base / "remote.git"
+            root = base / "root"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            ledger = initialized_ledger(INITIAL_ROUTES)
+            combined = prepare_shared_state('{"schema":1}', json.dumps(ledger), INITIAL_ROUTES)
+            (root / "state/state.json").write_text(json.dumps(combined), encoding="utf-8")
+            (root / "state/candidate_news.json").write_text(json.dumps(ledger), encoding="utf-8")
+            git("add", "state")
+            git("commit", "-m", "ambiguous state")
+            git("remote", "add", "origin", str(remote))
+            git("push", "origin", "HEAD:refs/heads/test")
+            shared = ExperimentalSharedGitLedger(root, "test")
+            self.assertFalse(asyncio.run(shared.open()))
+            self.assertTrue(shared.poisoned)
+            self.assertFalse(asyncio.run(shared.initialize_empty(INITIAL_ROUTES)))
+
     def test_combined_file_is_not_a_drop_in_replacement_for_isolated_ledger(self):
         ledger = IsolatedGitLedger(ROOT, "test")
         combined = {"schema": 1, "codes": {"genshin": {}}, "candidate_news": {}}
