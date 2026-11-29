@@ -233,7 +233,7 @@ def reconcile_inflight(state, source, route, *, article_id, page, signature, res
 
 
 async def deliver_oldest(state, source, route, *, as_of, checkpoint, render, send, max_pages=120,
-                         can_start_page=None, max_ids=None):
+                         can_start_page=None, max_ids=None, reserve_ack=None):
     """Deliver at most one article, persisting intent BEFORE each one-shot POST.
 
     A restart with `inflight` is held for human reconciliation. A payload signature
@@ -282,6 +282,13 @@ async def deliver_oldest(state, source, route, *, as_of, checkpoint, render, sen
         # expired. The queued article and non-inflight partial are already durable.
         if can_start_page is not None and not can_start_page():
             return state
+        if reserve_ack is not None:
+            try:
+                reserved = await reserve_ack(copy.deepcopy(state))
+            except Exception as exc:  # noqa: BLE001
+                raise DeliveryHold("acknowledgement capacity check failed; no POST") from exc
+            if reserved is not True:
+                raise DeliveryHold("acknowledgement capacity unavailable; no POST")
         partial["inflight"] = True
         await persist()
         try:

@@ -44,6 +44,7 @@ class Ctx:
     reachable: dict[str, bool] = field(default_factory=dict)   # did ANY source answer for this game?
     report: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    candidate_capacity_advisories: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     active: bool = True
     elapsed: float = 0.0
@@ -468,6 +469,9 @@ def write_summary(ctx: Ctx) -> None:
                      "and their copies are never edited and the state file is not saved. "
                      "Delete the test cards afterwards.")
     lines += [f"- {r}" for r in ctx.report] or ["- No report messages recorded; this alone does not establish source health or absence of eligible items."]
+    for advisory in getattr(ctx, "candidate_capacity_advisories", []):
+        lines.append(f"- ⚠️ {advisory}")
+        print(f"::warning::{_annotation_text(advisory)}")
     for w in ctx.warnings:
         lines.append(f"- ⚠️ {w}")
         print(f"::warning::{_annotation_text(w)}")

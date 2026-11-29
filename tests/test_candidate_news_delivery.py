@@ -828,6 +828,9 @@ class CandidateDeliveryTests(unittest.TestCase):
             async def checkpoint(self, source, snapshot):
                 self.data["candidate_news"][source] = copy.deepcopy(snapshot)
                 return True
+
+            async def reserve_ack(self, source, snapshot):
+                return True
             async def close(self): pass
         ledger = Ledger()
         sent = []
@@ -3264,6 +3267,9 @@ asyncio.run(main())
                 self.data["candidate_news"][source] = copy.deepcopy(snapshot)
                 return True
 
+            async def reserve_ack(self, source, snapshot):
+                return True
+
             async def close(self):
                 pass
 
@@ -3358,6 +3364,9 @@ asyncio.run(main())
                 self.data["candidate_news"][source] = copy.deepcopy(snapshot)
                 return True
 
+            async def reserve_ack(self, source, snapshot):
+                return True
+
         async def discover(_fetcher, _source): return [row("1")]
         async def render(_fetcher, _settings, _source, candidate):
             render_calls.append(candidate["id"])
@@ -3413,6 +3422,9 @@ asyncio.run(main())
             async def close(self): pass
             async def checkpoint(self, source, snapshot):
                 self.data["candidate_news"][source] = copy.deepcopy(snapshot)
+                return True
+
+            async def reserve_ack(self, source, snapshot):
                 return True
 
         async def discover(_fetcher, source):
@@ -4570,6 +4582,20 @@ class SharedRunGuardTests(unittest.TestCase):
             remote_state = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
             assert remote_state["candidate_news_monitor_hold"] == "123:1"
             git(root, "pull", "--ff-only", "origin", "test")
+            # Direct CLI execution must fail before State.load can replace corrupt
+            # shared data with an empty state and launch ordinary features.
+            from gamexpress import __main__ as cli
+            from gamexpress import runner as monitor
+            state_path = root / "state/state.json"
+            state_path.write_text("{broken", encoding="utf-8")
+            with (patch.object(cli, "ROOT", root), patch.object(cli, "load_settings", return_value=settings),
+                  patch.object(monitor, "run_once", new_callable=AsyncMock) as run_once,
+                  patch.object(runner, "authoritative_branch", return_value="test"), patch.dict(os.environ, token),
+                  self.assertRaises(ValueError)):
+                asyncio.run(cli.cmd_run(None))
+            run_once.assert_not_awaited()
+            assert state_path.read_text(encoding="utf-8") == "{broken"
+            git(root, "checkout", "--", "state/state.json")
             # Model a successful ordinary POST followed by a crash before publication.
             # The remote still lacks the ordinary snapshot but does retain the hold.
             local = State.load(root / "state/state.json")
@@ -4603,6 +4629,21 @@ class SharedRunGuardTests(unittest.TestCase):
                     asyncio.run(publish_monitor_state(root, settings, run_succeeded=True))
             with unittest.TestCase().assertRaises(ValueError):
                 prepare_separate_state(json.dumps(held), INITIAL_ROUTES)
+            head = git(root, "rev-parse", "HEAD").decode().strip()
+            for expected, run_token, paused, verified in (("0" * 40, "123:1", True, True),
+                                                          (head, "124:1", True, True),
+                                                          (head, "123:1", False, True),
+                                                          (head, "123:1", True, False)):
+                release = checkpoint_module.ExperimentalSharedHoldRelease(root, "test")
+                assert not asyncio.run(release.release(expected, run_token, writers_paused=paused,
+                                                      evidence_verified=verified))
+            release = checkpoint_module.ExperimentalSharedHoldRelease(root, "test")
+            assert asyncio.run(release.release(head, "123:1", writers_paused=True, evidence_verified=True))
+            after = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+            assert "candidate_news_monitor_hold" not in after
+            assert after["candidate_news"] == held["candidate_news"]
+            assert after["codes"] == held["codes"]
+            prepare_separate_state(json.dumps(after), INITIAL_ROUTES)
 
 
     def test_shared_strict_post_does_not_retry_ambiguous_server_error(self):
@@ -4630,6 +4671,277 @@ class SharedRunGuardTests(unittest.TestCase):
         again = asyncio.run(client.send(HOOK, payload("2")))
         assert not again.ok and again.ambiguous
         assert session.calls == 1
+        # Even an HTTP success without a trustworthy message ID cannot be used
+        # to mark the ordinary delivery as acknowledged.
+        for status, body in ((204, ""), (200, '{"id":"not-a-message-id"}')):
+            class BadResponse(Response):
+                async def text(self, *, _body=body): return _body
+            BadResponse.status = status
+            class BadSession(Session):
+                def request(self, *args, **kwargs):
+                    self.calls += 1
+                    return BadResponse()
+            bad_session = BadSession()
+            bad_client = WebhookClient(bad_session)
+            bad_client.strict_posts = True
+            bad = asyncio.run(bad_client.send(HOOK, payload("1")))
+            assert not bad.ok and bad.ambiguous and bad_client.unconfirmed_post
+            assert bad_session.calls == 1
+
+
+    def test_ack_capacity_rejects_before_intent_and_never_posts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+
+            def git(where, *args):
+                return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+
+            git(base, "init", "--bare", str(remote))
+            git(root, "init", "-b", "test")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            shared = prepare_shared_state('{"schema":1,"codes":{}}',
+                                          json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            (root / "state/state.json").write_text(json.dumps(shared), encoding="utf-8")
+            git(root, "add", "state")
+            git(root, "commit", "-m", "initial")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            writer = ExperimentalSharedGitLedger(root, "test")
+            assert asyncio.run(writer.open())
+            state = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
+                                    writer.data["candidate_news"]["silverpalace"], [row("1")])
+            calls = []
+
+            async def checkpoint(snapshot):
+                return await writer.checkpoint("silverpalace", snapshot)
+
+            async def render(_row): return [payload("1"), payload("1")]
+            async def send(_page):
+                calls.append(True)
+                return SimpleNamespace(ok=True, ambiguous=False, message_id="1" * 32)
+
+            async def reserve(snapshot):
+                head = writer._head(writer.worktree).decode()
+                current = writer._git(writer.worktree, "show", f"{head}:state/state.json").stdout
+                with patch.object(checkpoint_module, "_SHARED_FILE_MAX_BYTES", len(current) + 10):
+                    return await writer.reserve_ack("silverpalace", snapshot)
+
+            with self.assertRaises(delivery.DeliveryHold):
+                asyncio.run(delivery.deliver_oldest(state, "silverpalace", INITIAL_ROUTES["silverpalace"],
+                                                    as_of=NOW, checkpoint=checkpoint, render=render, send=send,
+                                                    reserve_ack=reserve))
+            assert calls == []
+            saved = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+            assert not saved["candidate_news"]["silverpalace"]["partial"]["inflight"]
+            assert asyncio.run(writer.reserve_ack("silverpalace", writer.data["candidate_news"]["silverpalace"]))
+            asyncio.run(writer.close())
+
+
+    def test_reserved_ack_fits_for_archive_transitions_and_extreme_message_ids(self):
+        # Independent message IDs can alter zlib output or ordering unless the
+        # completing record remains outside every compressed archive.
+        for count, trigger in ((0, 20000), (2, 20000), (5, 6), (10000, 20000)):
+            for message_id in ("1", "9" * 32):
+                with self.subTest(count=count, message_id=message_id), tempfile.TemporaryDirectory() as tmp:
+                    base = Path(tmp)
+                    root, remote = base / "root", base / "remote.git"
+                    root.mkdir()
+                    def git(where, *args):
+                        return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+                    git(base, "init", "--bare", str(remote))
+                    git(root, "init", "-b", "test")
+                    git(root, "config", "user.name", "Test")
+                    git(root, "config", "user.email", "test@example.invalid")
+                    (root / "state").mkdir()
+                    initial = prepare_shared_state('{"schema":1,"codes":{}}',
+                                                   json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+                    record = initial["candidate_news"]["silverpalace"]
+                    record["posted"] = {str(i): {"messages": [str(100000 + i)], "signature": "a" * 64}
+                                        for i in range(1, count + 1)}
+                    article = str(count + 1000000)
+                    record["pending"] = [row(article)]
+                    record["partial"] = {"id": article, "signature": "b" * 64, "pages": 1,
+                                         "messages": [], "inflight": False}
+                    (root / "state/state.json").write_text(json.dumps(initial), encoding="utf-8")
+                    git(root, "add", "state")
+                    git(root, "commit", "-m", "initial")
+                    git(root, "remote", "add", "origin", str(remote))
+                    git(root, "push", "origin", "HEAD:refs/heads/test")
+                    with (patch.object(checkpoint_module, "_ARCHIVE_MIN_POSTED", 3),
+                          patch.object(checkpoint_module, "_ARCHIVE_RETAIN_POSTED", 1),
+                          patch.object(checkpoint_module, "_ID_ONLY_TRIGGER", trigger),
+                          patch.object(checkpoint_module, "_ID_ONLY_RETAIN", 1)):
+                        writer = ExperimentalSharedGitLedger(root, "test")
+                        assert asyncio.run(writer.open())
+                        seen = []
+                        serialize = writer._serialize_checkpoint_state
+                        def track(value, *, _serialize=serialize, _seen=seen):
+                            text = _serialize(value)
+                            _seen.append(len(text.encode("utf-8")))
+                            return text
+                        writer._serialize_checkpoint_state = track
+                        assert asyncio.run(writer.reserve_ack("silverpalace", record))
+                        assert len(seen) == 2
+                        reserved_ack_size = seen[-1]
+                        intent = copy.deepcopy(writer.data["candidate_news"]["silverpalace"])
+                        intent["partial"]["inflight"] = True
+                        assert asyncio.run(writer.checkpoint("silverpalace", intent))
+                        actual = copy.deepcopy(writer.data["candidate_news"]["silverpalace"])
+                        partial = actual["partial"]
+                        actual["posted"][article] = {"messages": [message_id], "signature": partial["signature"]}
+                        actual["pending"].pop(0)
+                        actual["partial"] = None
+                        assert asyncio.run(writer.checkpoint("silverpalace", actual))
+                        assert seen[-1] <= reserved_ack_size
+                        assert writer.data["candidate_news"]["silverpalace"]["posted"][article]["messages"] == [message_id]
+                        asyncio.run(writer.close())
+
+
+    def test_release_workflow_requires_review_and_resolved_candidate_intent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+            def git(where, *args):
+                return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+            git(base, "init", "--bare", str(remote))
+            git(root, "init", "-b", "test")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            value = prepare_shared_state('{"schema":1,"codes":{}}',
+                                         json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            value["candidate_news_monitor_hold"] = "33:1"
+            record = value["candidate_news"]["silverpalace"]
+            record["pending"] = [row("1")]
+            record["partial"] = {"id": "1", "signature": "b" * 64, "pages": 1,
+                                 "messages": [], "inflight": True}
+            (root / "state/state.json").write_text(json.dumps(value), encoding="utf-8")
+            git(root, "add", "state")
+            git(root, "commit", "-m", "held")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            head = git(root, "rev-parse", "HEAD").decode().strip()
+            release = checkpoint_module.ExperimentalSharedHoldRelease(root, "test")
+            assert not asyncio.run(release.release(head, "33:1", writers_paused=True, evidence_verified=True))
+            ledger = ExperimentalSharedGitLedger(root, "test")
+            assert asyncio.run(ledger.open())
+            asyncio.run(recovery.reviewed_resolution(ledger, "silverpalace", INITIAL_ROUTES["silverpalace"],
+                                                     article_id="1", page=1, signature="b" * 64,
+                                                     resolution="absent", writers_paused=True, evidence_verified=True))
+            asyncio.run(ledger.close())
+            git(root, "pull", "--ff-only", "origin", "test")
+            head = git(root, "rev-parse", "HEAD").decode().strip()
+            env = {"RECOVERY_MODE": "release-monitor-hold", "RECOVERY_SIGNATURE": head,
+                   "RECOVERY_ARTICLE_ID": "33:1", "RECOVERY_WRITERS_PAUSED": "true",
+                   "RECOVERY_EVIDENCE_VERIFIED": "true", "RECOVERY_INIT_CONFIRM": "RELEASE_SHARED_MONITOR_HOLD"}
+            with (patch.dict(os.environ, env, clear=True), patch.object(recovery, "ROOT", root),
+                  patch.object(recovery, "authoritative_branch", return_value="test"),
+                  patch.object(recovery, "_shared_monitor_ready", return_value=True)):
+                with patch.dict(os.environ, {"RECOVERY_EVIDENCE_VERIFIED": "false"}), self.assertRaises(delivery.DeliveryHold):
+                    asyncio.run(recovery.run_from_environment())
+                asyncio.run(recovery.run_from_environment())
+            result = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+            assert "candidate_news_monitor_hold" not in result
+            assert not result["candidate_news"]["silverpalace"]["partial"]["inflight"]
+            assert result["candidate_news"]["silverpalace"]["pending"][0]["id"] == "1"
+
+
+    def test_hold_release_accepted_push_with_lost_response_requires_remote_inspection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+            def git(where, *args):
+                return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+            git(base, "init", "--bare", str(remote))
+            git(root, "init", "-b", "test")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            state = prepare_shared_state('{"schema":1,"codes":{"genshin":{"X":{"status":"posted"}}}}',
+                                         json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            state["candidate_news_monitor_hold"] = "55:2"
+            (root / "state/state.json").write_text(json.dumps(state), encoding="utf-8")
+            git(root, "add", "state")
+            git(root, "commit", "-m", "held")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            head = git(root, "rev-parse", "HEAD").decode().strip()
+            release = checkpoint_module.ExperimentalSharedHoldRelease(root, "test")
+            real_git, pushes = release._git, []
+            def lost(where, *args):
+                result = real_git(where, *args)
+                if args and args[0] == "push":
+                    pushes.append(True)
+                    assert result.returncode == 0
+                    return subprocess.CompletedProcess(result.args, 1, result.stdout, result.stderr)
+                return result
+            release._git = lost
+            assert not asyncio.run(release.release(head, "55:2", writers_paused=True, evidence_verified=True))
+            assert release.poisoned and len(pushes) == 1
+            remote_state = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+            assert "candidate_news_monitor_hold" not in remote_state
+            assert remote_state["codes"] == state["codes"]
+            assert remote_state["candidate_news"] == state["candidate_news"]
+            assert json.loads((root / "state/state.json").read_text())["candidate_news_monitor_hold"] == "55:2"
+            assert not asyncio.run(release.release(head, "55:2", writers_paused=True, evidence_verified=True))
+            assert len(pushes) == 1
+
+
+    def test_unconfirmed_ordinary_post_keeps_shared_hold_and_stops_candidates(self):
+        from gamexpress import runner as monitor
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, remote = base / "root", base / "remote.git"
+            root.mkdir()
+            def git(where, *args):
+                return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+            git(base, "init", "--bare", str(remote))
+            git(root, "init", "-b", "test")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            state = prepare_shared_state('{"schema":1,"codes":{}}',
+                                         json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+            (root / "state/state.json").write_text(json.dumps(state), encoding="utf-8")
+            git(root, "add", "state")
+            git(root, "commit", "-m", "initial")
+            git(root, "remote", "add", "origin", str(remote))
+            git(root, "push", "origin", "HEAD:refs/heads/test")
+            settings = load_settings({"STATE_PATH": str(root / "state/state.json"), "ENABLED_FEATURES": "news",
+                                      "NEWS_CANDIDATES_BACKFILL": "1"})
+            class Response:
+                status = 500
+                async def __aenter__(self): return self
+                async def __aexit__(self, *args): return None
+                async def text(self): return "indeterminate"
+            class Session:
+                def __init__(self): self.calls = 0
+                def request(self, *args, **kwargs):
+                    self.calls += 1
+                    return Response()
+            session = Session()
+            async def ordinary(ctx):
+                result = await ctx.webhook.send(HOOK, payload("1"))
+                assert not result.ok and result.ambiguous
+            token = {"GITHUB_RUN_ID": "789", "GITHUB_RUN_ATTEMPT": "1"}
+            with (patch.object(runner, "authoritative_branch", return_value="test"), patch.dict(os.environ, token),
+                  patch("gamexpress.config.ROOT", root), patch.object(monitor, "run_news", ordinary),
+                  patch.object(runner, "run_candidate_news", new_callable=AsyncMock) as candidate):
+                asyncio.run(checkpoint_module.begin_monitor_run(root, settings))
+                context = asyncio.run(monitor.run_once(settings, games_all={}, overrides={}, session=session))
+                assert context.errors and context.webhook.unconfirmed_post
+                assert session.calls == 1
+                candidate.assert_not_awaited()
+                with self.assertRaises(ValueError):
+                    asyncio.run(publish_monitor_state(root, settings, run_succeeded=False))
+            saved = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+            assert saved["candidate_news_monitor_hold"] == "789:1"
 
 
 if __name__ == "__main__":

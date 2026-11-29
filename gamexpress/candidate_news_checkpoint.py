@@ -364,6 +364,63 @@ class IsolatedGitLedger:
             self.poisoned = True
         return ok
 
+    def _reserve_ack(self, source, snapshot):
+        """Check both the intent and worst-length acknowledgement before a POST.
+
+        The pending article is kept outside compressed archives through the
+        acknowledgement. A Discord ID is at most 32 ASCII digits, so changing
+        the placeholder to a real ID cannot enlarge the checked serialization
+        or alter a compressed chunk. Concurrent Git changes still fail closed.
+        """
+        try:
+            if self.poisoned or self.worktree is None or self.data is None or source not in SOURCES:
+                return False
+            head = self._head(self.worktree)
+            if not head or self._remote() != head:
+                return False
+            blob = self._git(self.worktree, "show", f"HEAD:{self.LEDGER}")
+            if blob.returncode or self._parse(blob.stdout) != self.data:
+                return False
+            prior = self.data["candidate_news"][source]
+            candidate = copy.deepcopy(snapshot)
+            for cid, entry in prior["posted"].items():
+                if entry.get("compacted") is True and cid in candidate["posted"]:
+                    candidate["posted"][cid] = entry
+            _validate(candidate, source, prior["route"], max_ids=self.max_ids)
+            _candidate_advance(prior, candidate)
+            partial = candidate["partial"]
+            if not partial or partial["inflight"] or len(partial["messages"]) >= partial["pages"]:
+                return False
+            protected = {partial["id"]}
+            if source in self.protected_partials:
+                protected.add(self.protected_partials[source])
+            partial["inflight"] = True
+            intended = copy.deepcopy(self.data)
+            intended["candidate_news"][source] = candidate
+            intent_stored = self._encode_checkpoint_state(intended, source, blob.stdout, protected_ids=protected)
+            intent_text = self._serialize_checkpoint_state(intent_stored)
+            intent = self._parse(intent_text)
+            ack = intent["candidate_news"][source]
+            partial = ack["partial"]
+            # Choose a valid maximum-length ID different from previous pages.
+            placeholder = next(str(n).zfill(32) for n in range(121) if str(n).zfill(32) not in partial["messages"])
+            partial["messages"].append(placeholder)
+            partial["inflight"] = False
+            if len(partial["messages"]) == partial["pages"]:
+                ack["posted"][partial["id"]] = {"messages": list(partial["messages"]),
+                                                  "signature": partial["signature"]}
+                ack["pending"].pop(0)
+                ack["partial"] = None
+            _validate(ack, source, prior["route"], max_ids=self.max_ids)
+            ack_stored = self._encode_checkpoint_state(intent, source, intent_text, protected_ids=protected)
+            self._parse(self._serialize_checkpoint_state(ack_stored))
+            return self._remote() == head
+        except (OSError, ValueError, TypeError, KeyError, StopIteration, UnicodeError, subprocess.SubprocessError):
+            return False
+
+    async def reserve_ack(self, source, snapshot):
+        return await asyncio.to_thread(self._reserve_ack, source, snapshot)
+
     async def close(self):
         await asyncio.to_thread(self._close)
 
@@ -444,7 +501,7 @@ def _expand_archive_chunk(chunk):
     return records, len(payload)
 
 
-def compact_completed(record, source, route, *, retain=100):
+def compact_completed(record, source, route, *, retain=100, protected_ids=frozenset()):
     """Build a v2 candidate record; preserve every ID and message.
 
     Oldest means earliest first Discord message ID, not publisher article date.
@@ -454,7 +511,8 @@ def compact_completed(record, source, route, *, retain=100):
     if type(retain) is not int or retain < 0:
         raise ValueError("invalid active retention")
     value = _validate(record, source, route, max_ids=MAX_SHARED_IDS)
-    ids = sorted(value["posted"], key=lambda cid: (int(value["posted"][cid]["messages"][0]), cid))
+    ids = sorted((cid for cid in value["posted"] if cid not in protected_ids),
+                 key=lambda cid: (int(value["posted"][cid]["messages"][0]), cid))
     archived = {cid: value["posted"].pop(cid) for cid in ids[:max(0, len(ids) - retain)]}
     if len(record["posted"]) + len(record["pending"]) <= 10000:
         value["version"] = 2
@@ -484,11 +542,11 @@ def compact_completed_ids(record, source, route, *, protected_ids=frozenset()):
     Compacted markers are irreversible in the current snapshot and need upgraded readers.
     """
     value = _validate(record, source, route, max_ids=MAX_SHARED_IDS)
-    details = [cid for cid, entry in value["posted"].items() if entry.get("compacted") is not True]
+    details = [cid for cid, entry in value["posted"].items()
+               if entry.get("compacted") is not True and cid not in protected_ids]
     details.sort(key=lambda cid: (int(value["posted"][cid]["messages"][0]), cid))
     for cid in details[:max(0, len(details) - _ID_ONLY_RETAIN)]:
-        if cid not in protected_ids:
-            value["posted"][cid] = {"compacted": True, "messages": value["posted"][cid]["messages"]}
+        value["posted"][cid] = {"compacted": True, "messages": value["posted"][cid]["messages"]}
     ids = sorted(cid for cid, entry in value["posted"].items() if entry.get("compacted") is True)
     chunks = []
     total_encoded = total_expanded = 0
@@ -590,7 +648,8 @@ def _pack_shared_state(value, *, sources=None, protected_ids=None):
         try:
             packed = (compact_completed_ids(record, source, record["route"],
                                             protected_ids=protected_ids.get(source, frozenset())) if id_only else
-                      compact_completed(record, source, record["route"], retain=_ARCHIVE_RETAIN_POSTED))
+                      compact_completed(record, source, record["route"], retain=_ARCHIVE_RETAIN_POSTED,
+                                        protected_ids=protected_ids.get(source, frozenset())))
         except ValueError:
             # Above the legacy bound the segmented archive is mandatory: do not
             # create an oversized plain record that an old runtime cannot read.
@@ -1170,6 +1229,74 @@ class ExperimentalSharedRunGuard(ExperimentalSharedGitLedger):
 
     async def begin(self, token):
         ok = await asyncio.to_thread(self._begin, token)
+        if not ok:
+            self.poisoned = True
+        await asyncio.to_thread(self._close)
+        return ok
+
+
+class ExperimentalSharedHoldRelease(ExperimentalSharedGitLedger):
+    """Release only an exactly reviewed shared hold, without making Discord requests.
+
+    This cannot discover missing ordinary deliveries. The operator must first
+    reconcile ordinary state against Discord and any available run artifact, and
+    commit that reviewed state with all writers paused. No blind release is safe.
+    """
+
+    def _release(self, expected_head, token, writers_paused, evidence_verified):
+        import tempfile
+
+        try:
+            if (self.poisoned or self.worktree is not None or writers_paused is not True
+                    or evidence_verified is not True or not _valid_run_token(token)
+                    or not isinstance(expected_head, str) or not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", expected_head)):
+                return False
+            current = self._git(self.root, "symbolic-ref", "--quiet", "--short", "HEAD")
+            head = self._head(self.root)
+            if (current.returncode or current.stdout.strip() != self.branch.encode()
+                    or not head or head.decode() != expected_head or self._remote() != head
+                    or self._git(self.root, "diff", "--quiet").returncode
+                    or self._git(self.root, "diff", "--cached", "--quiet").returncode):
+                return False
+            path = self.root / self.LEDGER
+            tree = self._git(self.root, "ls-tree", expected_head, "--", self.LEDGER)
+            old = self._git(self.root, "ls-tree", expected_head, "--", self.OLD_LEDGER)
+            blob = self._git(self.root, "show", f"{expected_head}:{self.LEDGER}")
+            if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
+                    or tree.returncode or not tree.stdout.startswith(b"100644 blob ") or old.returncode or old.stdout
+                    or blob.returncode or path.read_bytes() != blob.stdout):
+                return False
+            expanded = self._parse(blob.stdout)
+            if (expanded.get(_SHARED_RUN_HOLD) != token
+                    or any(record["partial"] and record["partial"]["inflight"]
+                           for record in expanded["candidate_news"].values())):
+                return False
+            stored = _strict_json(blob.stdout)
+            del stored[_SHARED_RUN_HOLD]
+            text = self._serialize_checkpoint_state(stored)
+            self._parse(text)
+            self._temp = tempfile.TemporaryDirectory(prefix="shared-monitor-release-")
+            self.worktree = Path(self._temp.name) / "worktree"
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), expected_head).returncode:
+                return False
+            (self.worktree / self.LEDGER).write_text(text, encoding="utf-8")
+            if self._git(self.worktree, "add", "--", self.LEDGER).returncode:
+                return False
+            staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
+            if staged.returncode or staged.stdout != self.LEDGER.encode() + b"\0":
+                return False
+            commit = self._git(self.worktree, "-c", "user.name=github-actions[bot]", "-c",
+                               "user.email=41898282+github-actions[bot]@users.noreply.github.com", "commit", "-m",
+                               f"auto: release reviewed monitor hold {secrets.token_hex(16)} [skip ci]")
+            if commit.returncode or self._git(self.worktree, "push", "origin", f"HEAD:refs/heads/{self.branch}").returncode:
+                return False
+            final = self._head(self.worktree)
+            return bool(final and self._remote() == final)
+        except (OSError, ValueError, TypeError, KeyError, UnicodeError, subprocess.SubprocessError):
+            return False
+
+    async def release(self, expected_head, token, *, writers_paused=False, evidence_verified=False):
+        ok = await asyncio.to_thread(self._release, expected_head, token, writers_paused, evidence_verified)
         if not ok:
             self.poisoned = True
         await asyncio.to_thread(self._close)

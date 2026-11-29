@@ -545,7 +545,11 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   Actions artifact retained for seven days; its access follows repository Actions permissions.
   It is evidence, not an automatic restoration.
   It can fail or be unavailable after a cancellation or crash. Inspect remote state and Discord
-  before any retry or use of that evidence.
+  before any retry or use of that evidence. The attended `release-monitor-hold` mode removes only
+  an exact reviewed hold at an exact branch head, and refuses unresolved candidate page intents.
+  It cannot reconstruct missing ordinary state or establish Discord outcomes: follow the detailed
+  reconciliation procedure in [CONFIGURATION](CONFIGURATION.md), and do not release while any
+  outcome or external writer is uncertain. Keep old and standby runtimes paused during cutover.
 - **Attended first-install initialization:** after release and explicit approval of historical
   backfill, configure the three distinct dedicated webhook secrets and primary authority variables
   listed in [CONFIGURATION](CONFIGURATION.md). Pause all writers/schedulers everywhere. In the

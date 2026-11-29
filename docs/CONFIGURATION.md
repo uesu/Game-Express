@@ -382,9 +382,13 @@ expands the full history to validate each checkpoint. Runtime and memory grow wi
 capacity and rehearse on the target runner before cutover. Checksums and the manifest detect accidental
 corruption, including a missing chunk with a stale manifest; they do not authenticate data against
 someone who can rewrite the archive and its checksums. No article or message IDs are evicted.
-A pre-send checkpoint cannot guarantee the acknowledgement will fit: if saving the acknowledgement
-fails after a POST, the durable in-flight intent holds on restart. Inspect Discord and the authoritative
-ledger, then use attended reconciliation; never blindly resend.
+Before a candidate POST, the writer checks that both the intent and a maximum-length 32-digit
+message-ID acknowledgement fit the independent limits. The article being completed stays outside
+compressed chunks while this check and acknowledgement are made; the check holds without a POST
+if there is insufficient space. This adds serialization and validation work per page. It does not
+protect against a later Git failure, concurrent writer, cancellation, invalid response or other
+indeterminate outcome: the durable in-flight intent then holds on restart. Inspect Discord and the
+authoritative ledger, then use attended reconciliation; never blindly resend.
 
 Rollback splits the **latest** shared snapshot without discarding later deliveries. It produces the
 legacy separate schema 1 if all sources fit 10,000 IDs and no details were removed; otherwise it
@@ -409,9 +413,23 @@ A failed or interrupted run, unconfirmed ordinary POST, or an ambiguous Git resu
 hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings also conservatively
 hold the run, even when they do not prove a delivery failure. Preserve the remote head, local evidence
 artifact if available, logs, and Discord messages for attended review; do not clear the hold or
-resume based only on a successful dispatch. An operator-safe hold-resolution procedure is not yet
-implemented or validated. All external writers, including standby instances and old runtimes, must
-remain paused throughout migration, hold investigation, and rollback.
+resume based only on a successful dispatch. Keep every writer and scheduler paused, including
+standbys and older runtimes. Independently compare all ordinary feature deliveries and message IDs
+against the authoritative state, the held artifact (if available), the run logs and Discord. If
+anything is unknown, stop: a missing artifact or uncertain POST is not proof of absence. The artifact
+may contain stale candidate data and must not be copied wholesale over the latest shared state. If
+ordinary state or announcement seed needs correction, prepare and review a guarded commit against the
+current head that preserves the hold and every latest candidate record; then recheck the remote head
+and delivery evidence. Resolve every in-flight candidate page with the existing attended recovery mode first.
+
+Only after all evidence is reconciled, select `release-monitor-hold` in the attended recovery
+workflow. Supply the **current full branch HEAD SHA** in `signature`, the exact stored
+`candidate_news_monitor_hold` value in `article_id`, both pause and evidence attestations, and
+`RELEASE_SHARED_MONITOR_HOLD` as the confirmation; the source field is ignored. This no-send operation
+removes only the matching hold and rejects stale heads, missing attestations and in-flight candidate
+pages. A failed or ambiguous push requires checking the remote before any retry. Verify the resulting
+remote state before any separately authorized restart. The tool cannot independently verify Discord,
+external writers, or an operator's attestation, and does not reconstruct missing ordinary state.
 
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.

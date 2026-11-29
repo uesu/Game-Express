@@ -312,6 +312,9 @@ async def run_candidate_news(ctx):
                     async def checkpoint(snapshot, *, _source=source):
                         return await ledger.checkpoint(_source, snapshot)
 
+                    async def reserve_ack(snapshot, *, _source=source):
+                        return await ledger.reserve_ack(_source, snapshot)
+
                     async def render(row, *, _source=source, _assets=animation_assets):
                         pages, files = await delivery.render_candidate_animated(ctx.fetcher, settings, _source, row)
                         _assets.clear()
@@ -333,7 +336,7 @@ async def run_candidate_news(ctx):
                     state = await delivery.deliver_oldest(state, source, fingerprint, as_of=ctx.now,
                                                           checkpoint=checkpoint, render=render, send=send,
                                                           max_pages=MAX_PAGES_PER_SOURCE_RUN, can_start_page=has_time,
-                                                          max_ids=capacity)
+                                                          max_ids=capacity, reserve_ack=reserve_ack)
                     pages = len(state["partial"]["messages"]) if state["partial"] else 0
                     stat["completed"] += len(state["posted"]) - before[0]
                     stat["pending"] = len(state["pending"])

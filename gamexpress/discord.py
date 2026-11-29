@@ -355,8 +355,10 @@ class WebhookClient:
             stop_on_ambiguous=stop_on_ambiguous or self.strict_posts,
             files=files,
         )
-        if self.strict_posts and (not result.ok or result.ambiguous or not result.message_id):
+        if self.strict_posts and (not result.ok or result.ambiguous or not isinstance(result.message_id, str)
+                                  or not re.fullmatch(r"[0-9]{1,32}", result.message_id)):
             self.unconfirmed_post = True
+            return SendResult(False, result.status, error="shared POST not confirmed", ambiguous=True)
         return result
 
     async def edit(self, webhook_url: str, message_id: str, payload: dict) -> SendResult:

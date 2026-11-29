@@ -18,6 +18,7 @@ import time
 from . import candidate_news_delivery as delivery
 from .candidate_news_checkpoint import (
     ExperimentalCandidateSourceAddition,
+    ExperimentalSharedHoldRelease,
     ExperimentalSharedMigration,
     ExperimentalSharedRollback,
     IsolatedGitLedger,
@@ -117,12 +118,25 @@ async def run_from_environment():
     settings = load_settings()
     source = os.environ.get("RECOVERY_SOURCE", "")
     mode = os.environ.get("RECOVERY_MODE", "")
-    global_modes = ("initialize", "migrate", "rollback")
+    global_modes = ("initialize", "migrate", "rollback", "release-monitor-hold")
     if mode not in ("inspect", "preview", "resolve", "add-source", *global_modes) or (mode not in global_modes and source not in SOURCES):
         raise DeliveryHold("invalid recovery request")
     branch = authoritative_branch(settings, ROOT)
     if branch is None:
         raise DeliveryHold("authority unavailable")
+    if mode == "release-monitor-hold":
+        if (os.environ.get("RECOVERY_WRITERS_PAUSED") != "true"
+                or os.environ.get("RECOVERY_EVIDENCE_VERIFIED") != "true"
+                or os.environ.get("RECOVERY_INIT_CONFIRM") != "RELEASE_SHARED_MONITOR_HOLD"
+                or not _shared_monitor_ready(ROOT)):
+            raise DeliveryHold("hold release attestations or compatible monitor unavailable")
+        release = ExperimentalSharedHoldRelease(ROOT, branch)
+        if not await release.release(os.environ.get("RECOVERY_SIGNATURE", ""),
+                                     os.environ.get("RECOVERY_ARTICLE_ID", ""),
+                                     writers_paused=True, evidence_verified=True):
+            raise DeliveryHold("hold release not confirmed; inspect remote before retry")
+        print("Reviewed hold released without Discord sends. Keep writers paused until the remote is verified.")
+        return
     if mode in ("migrate", "rollback", "add-source"):
         expected = os.environ.get("RECOVERY_SIGNATURE", "")
         confirmation = {"migrate": "MIGRATE_SHARED_STATE", "rollback": "ROLLBACK_SHARED_STATE",
