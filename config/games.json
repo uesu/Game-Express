@@ -185,14 +185,15 @@
       "enabled": false,
       "card": {"show_banners": false},
       "codes": {
-        "ready": false,
-        "sources": ["ogc:endfield", "reddit:Endfield"],
+        "codes_only": true,
+        "enabled": true,
+        "sources": ["ogc-case:endfield", "gachafeed:endfield"],
         "min_sources": 2,
-        "seed_source": "ogc:endfield",
+        "seed_source": "ogc-case:endfield",
         "always_seed_silently": true,
         "redeem_hint": "Redeem in-game: Settings → Platform & Account → Exchange Code. Unlock Mail to claim your rewards."
       },
-      "note": "Prepared only; do not enable until route, source independence, case/expiry and deployment safety are reviewed."
+      "note": "Codes-only: runs independently of schedule/news with a dedicated code webhook; first seed is silent."
     },
     "nte": {
       "name": "Neverness to Everness",
@@ -200,11 +201,15 @@
       "enabled": false,
       "card": {"show_banners": false},
       "codes": {
-        "ready": false,
-        "sources": [],
+        "codes_only": true,
+        "enabled": true,
+        "sources": ["ogc-case:nte", "gachafeed:nte", "ntebuild:nte"],
+        "min_sources": 2,
+        "seed_source": "gachafeed:nte",
+        "always_seed_silently": true,
         "redeem_hint": "Redeem in-game via the phone menu after the opening episode; claim rewards from in-game mail."
       },
-      "note": "Prepared card only: source case preservation and reliable independent witnesses are not yet implemented."
+      "note": "Codes-only: exact case is retained, separate source families must agree, and first seed is silent."
     },
     "ananta": {
       "name": "ANANTA",

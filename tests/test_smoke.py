@@ -28435,65 +28435,106 @@ def test_news_media_heal_re_sends_a_card_whose_tile_discord_left_cold_ww_38_moni
 
 
 
-def test_prepared_code_games_route_and_cards():
+def test_code_only_games_route_and_cards():
+    from gamexpress.runner import active_code_games
+
     games = load_games()
     for key in ("nte", "endfield"):
         game = games[key]
         assert not game.enabled and not game.auto_enable_on and not game.redeem_url
-        assert game.codes.get("ready") is False
+        assert game.codes["enabled"] and game.codes["codes_only"]
         s = settings(DISCORD_WEBHOOK_CODES=HOOK)
         assert s.webhook("codes", key) is None
-        assert s.expected_webhook_names("codes", key) == f"DISCORD_WEBHOOK_CODES_{key.upper()}"
+        assert not active_code_games([], games, s)
         s = settings(**{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
-        assert s.webhook("codes", key) == HOOK
-        payload = cards.codes_card(game, [{"code": "EXAMPLE123", "sources": ["ogc"]}], s,
+        assert [g.key for g in active_code_games([], games, s)] == [key]
+        assert s.expected_webhook_names("codes", key) == f"DISCORD_WEBHOOK_CODES_{key.upper()}"
+        payload = cards.codes_card(game, [{"code": "NTEKokushi", "sources": ["ogc"]}], s,
                                    gconfig.Ping(), 1789300000)
         assert not cards.validate_payload(payload)
-        text = json.dumps(payload)
-        assert game.name in text and "EXAMPLE123" in text and "in-game" in text
-        assert '"label": "Redeem"' not in text
-    assert not games["nte"].codes["sources"]  # mixed-case sources not yet safe
+        rendered = json.dumps(payload)
+        assert game.name in rendered and "NTEKokushi" in rendered and "in-game" in rendered
+        assert '\"label\": \"Redeem\"' not in rendered
+    s = settings(DISCORD_WEBHOOK_CODES_ENDFIELD=HOOK, GAME="nte")
+    assert not active_code_games([], games, s)
+    pc = cards.codes_card(games["endfield"], [{"code": "ENDFIELD4PC"}], s, gconfig.Ping(), 1)
+    assert "PC only" in json.dumps(pc)
+    # Workflow's catch-all JSON injects new secrets without changing its shared protocol.
+    s = load_settings({"GE_SECRETS_JSON": json.dumps({"DISCORD_WEBHOOK_CODES_NTE": HOOK})})
+    assert s.webhook("codes", "nte") == HOOK
 
 
-def test_endfield_code_seed_and_gate_are_conservative():
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "state.json"
-        game = GAMES["endfield"]
-        blocked = make_ctx(path, codes_table={"ogc:endfield": [CodeHit("BASELINE1", "ogc")]},
-                           DISCORD_WEBHOOK_CODES_ENDFIELD=HOOK)
-        blocked.games = [game]
-        assert asyncio.run(codeposter.prefetch(blocked)) == {}
-        asyncio.run(codeposter.run(blocked))
-        assert not blocked.state.is_bootstrapped("codes", "endfield") and not blocked.webhook.sent
-        # Exercise the guarded path hypothetically; production remains explicitly not ready.
-        game = replace(game, codes={**game.codes, "ready": True})
-        table = {"ogc:endfield": [], "reddit:Endfield": [CodeHit("REDDITONLY", "reddit")]}
-        ctx = make_ctx(path, codes_table=table, BOOTSTRAP_POST="1", CODES_MIN_SOURCES="1")
-        ctx.games = [game]
-        asyncio.run(codeposter.run(ctx))
-        assert not ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
-        assert any("DISCORD_WEBHOOK_CODES_ENDFIELD" in w for w in ctx.warnings)
-        ctx.settings.env["DISCORD_WEBHOOK_CODES_ENDFIELD"] = HOOK
-        asyncio.run(codeposter.run(ctx))
-        assert not ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
-        assert any("empty or unreachable" in w for w in ctx.warnings)
-        table["ogc:endfield"] = [CodeHit("BASELINE1", "ogc")]
-        asyncio.run(codeposter.run(ctx))
-        assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
-        assert ctx.state.code_records("endfield")["BASELINE1"]["status"] == "seeded"
-        table["ogc:endfield"].append(CodeHit("NEWCODE123", "ogc"))
-        asyncio.run(codeposter.run(ctx))
-        assert ctx.state.code_records("endfield")["NEWCODE123"]["status"] == "pending"
-        assert not ctx.webhook.sent
-        table["reddit:Endfield"].append(CodeHit("NEWCODE123", "reddit"))
-        asyncio.run(codeposter.run(ctx))
-        assert len(ctx.webhook.sent) == 1
-        assert ctx.state.code_records("endfield")["NEWCODE123"]["status"] == "posted"
-        asyncio.run(codeposter.run(ctx))
-        assert len(ctx.webhook.sent) == 1
-        grouped = codeposter.group_hits([CodeHit("OLD123", "ogc"), CodeHit("OLD123", "reddit"),
-                                        CodeHit("OLD123", "fandom", expired=True, expires_at=100)], now=200)
-        assert not codeposter.gate(grouped["OLD123"], 2)[0]
+def test_code_only_seed_gate_case_and_expiry():
+    for key, seed in (("endfield", "ogc-case:endfield"), ("nte", "gachafeed:nte")):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            game = GAMES[key]
+            table = {seed: []}
+            ctx = make_ctx(path, codes_table=table, BOOTSTRAP_POST="1", CODES_MIN_SOURCES="1",
+                           **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
+            ctx.games = [game]
+            asyncio.run(codeposter.run(ctx))
+            assert not ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+            assert any("empty or unreachable" in line for line in ctx.report)
+            source = "ogc" if key == "endfield" else "gachafeed"
+            other = "gachafeed:endfield" if key == "endfield" else "ntebuild:nte"
+            other_source = "gachafeed" if key == "endfield" else "ntebuild"
+            table[seed] = [CodeHit("Baseline1", source)]
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+            assert ctx.state.code_records(key)["Baseline1"]["status"] == "seeded"
+            table[seed].append(CodeHit("NewCode123", source, expires_at=ctx.now + 20))
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.state.code_records(key)["NewCode123"]["status"] == "pending"
+            table[seed] = None
+            table[other] = [CodeHit("NewCode123", other_source)]
+            asyncio.run(codeposter.run(ctx))
+            assert not ctx.webhook.sent  # no stale witness on an unreachable source
+            table[seed] = [CodeHit("NewCode123", source, expires_at=ctx.now + 20)]
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 1
+            assert ctx.state.code_records(key)["NewCode123"]["valid_until"] == ctx.now + 20
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 1
+            ctx.now += 21
+            table[seed] = None
+            table[other] = None
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 2 and ctx.webhook.sent[-1]["method"] == "PATCH"
+            assert "expired" in json.dumps(ctx.webhook.sent[-1]["payload"])
+
+
+def test_feature2_new_source_parsers_are_bounded_and_case_sensitive():
+    from datetime import datetime, timezone
+
+    now = int(datetime(2026, 11, 11, tzinfo=timezone.utc).timestamp())
+    rows = [{"game": "nte", "code": "NTEKokushi", "status": "active",
+             "lastSeenAt": "2026-11-10T23:00:00Z", "rewards": "Fons ×30,000"},
+            {"game": "nte", "code": "PastCode1", "status": "expired",
+             "expiresAt": "2026-11-01T15:59:00Z", "expiredReason": "date"},
+            {"game": "nte", "code": "Regional1", "status": "active", "region": "CN",
+             "lastSeenAt": "2026-11-10T23:00:00Z"}]
+    page = '<section data-codes="nte"><script type="application/json">' + json.dumps(rows) + '</script></section>'
+    hits = csrc.parse_gachafeed(page, "nte", now)
+    assert [(h.code, h.expired) for h in hits] == [("NTEKokushi", False), ("PastCode1", True)]
+    assert hits[1].expires_at and hits[1].expires_at < now
+    assert csrc.parse_gachafeed(page, "endfield", now) is None
+    assert csrc.parse_gachafeed('<section data-codes="nte">oops</section>', "nte", now) is None
+    rows[0]["code"] = "bad-code"
+    assert csrc.parse_gachafeed('<section data-codes="nte"><script type="application/json">'
+                                + json.dumps(rows) + '</script></section>', "nte", now) is None
+    listing = {"@graph": [{"@type": "ItemList", "name": "Current NTE Redeem Codes, verified Nov 10, 2026",
+                           "numberOfItems": 1, "itemListElement": [{"item": {"name": "NTEKokushi",
+                           "description": "Rewards: Fons ×30,000. Tested."}}]}]}
+    html = '<script type="application/ld+json">' + json.dumps(listing) + '</script>'
+    assert csrc.parse_ntebuild(html, now)[0].code == "NTEKokushi"
+    assert csrc.parse_ntebuild(html, now + 9 * 86400) is None
+    assert csrc.parse_ogc([{"code": "NTEKokushi"}], preserve_case=True)[0].code == "NTEKokushi"
+    assert csrc.parse_ogc([{"code": "NTE-Kokushi"}], preserve_case=True) == []
+    # A game-specific list and its own upstream/aggregator must not become two votes.
+    info = codeposter.group_hits([CodeHit("NTEKokushi", "ogc"), CodeHit("NTEKokushi", "ennead")], now)
+    assert not codeposter.gate(info["NTEKokushi"], 2)[0]
+
 
 
 if __name__ == "__main__":

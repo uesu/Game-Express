@@ -328,8 +328,75 @@ def codes_structure():
         print(f"::notice title=Code research {name}::{msg}", flush=True)
 
 
+async def codes_runtime():
+    """Exercise production adapters against fixed public URLs; no secrets or state."""
+    import asyncio
+    from pathlib import Path
+
+    import aiohttp
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from gamexpress.http import Fetcher
+    from gamexpress.sources.codes import CodeSources
+
+    async with aiohttp.ClientSession() as session:
+        sources = CodeSources(Fetcher(session, timeout=15))
+        specs = ("ogc-case:nte", "ogc-case:endfield", "gachafeed:nte", "gachafeed:endfield", "ntebuild:nte")
+        results = await asyncio.gather(*(sources.fetch(spec) for spec in specs))
+        for spec, hits in zip(specs, results):
+            if hits is None:
+                print(f"::notice title=Runtime {spec}::unreachable, malformed, or stale")
+            else:
+                active = [h.code for h in hits if not h.expired]
+                expired = [h.code for h in hits if h.expired]
+                print(f"::notice title=Runtime {spec}::active={active} expired={expired}")
+
+
+async def codes_private():
+    """One attended invocation: exactly two labelled synthetic posts, no saved state.
+
+    Never retry this dispatch after a timeout or ambiguous response without first
+    checking Discord. The webhook is supplied only by the private Actions secret.
+    """
+    import os
+    import time
+    from pathlib import Path
+
+    import aiohttp
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from gamexpress.cards import codes_card, mark_test, validate_payload
+    from gamexpress.config import Ping, load_games, load_settings
+    from gamexpress.discord import WebhookClient
+
+    hook = os.environ.get("FEATURE3_TEST_WEBHOOK", "").strip()
+    if not hook:
+        raise SystemExit("Private webhook secret is not configured on this repository")
+    settings = load_settings({"NO_PING": "1"})
+    games = load_games()
+    async with aiohttp.ClientSession() as session:
+        client = WebhookClient(session)
+        for key in ("nte", "endfield"):
+            code = "SyntheticNte123" if key == "nte" else "ENDFIELD4PC"
+            payload = mark_test(codes_card(games[key], [{"code": code, "rewards": "Synthetic reward",
+                                                        "sources": ["gachafeed"]}], settings, Ping(), int(time.time())),
+                                note="🧪 TEST CARD — synthetic code; do not redeem")
+            if validate_payload(payload):
+                raise SystemExit(f"{key}: invalid test card")
+            result = await client.send(hook, payload, stop_on_ambiguous=True)
+            if not result.ok or result.ambiguous or not result.message_id:
+                raise SystemExit(f"{key}: unconfirmed send; inspect Discord before doing anything else")
+            print(f"::notice title=Private codes test::{key} message {result.message_id} confirmed")
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--codes-structure"]:
+    if sys.argv[1:] == ["--codes-runtime"]:
+        import asyncio
+        asyncio.run(codes_runtime())
+    elif sys.argv[1:] == ["--codes-private"]:
+        import asyncio
+        asyncio.run(codes_private())
+    elif sys.argv[1:] == ["--codes-structure"]:
         codes_structure()
     elif sys.argv[1:] == ["--self-test"]:
         unittest.main(argv=[sys.argv[0]])

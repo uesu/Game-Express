@@ -517,6 +517,8 @@ def codes_card(game: Game, chunk: list[dict], settings: Settings, ping: Ping, de
         for c in chunk:
             rw = pretty_rewards(c.get("rewards"))
             body = f"✦ ~~{c['code']}~~ · expired" if c.get("expired") else f"✦ {c['code']}"
+            if game.key == "endfield" and c["code"] == "ENDFIELD4PC":
+                body += " · PC only"
             if rw:
                 body += f"\n-# {truncate(rw, 180)}"
             btn = None
@@ -592,6 +594,8 @@ SOURCE_LABELS = {
     "seria": "hoyo-codes.seria.moe (verified)",
     "humbao": "hoyoverse-codes (verified)",
     "ogc": "Open Gacha Codes",
+    "gachafeed": "Gachafeed",
+    "ntebuild": "NTE Build",
     "ennead": "api.ennead.cc",
     "fandom": "Fandom wiki",
     "codehub": "PromoGacha",

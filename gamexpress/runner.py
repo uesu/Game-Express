@@ -39,6 +39,7 @@ class Ctx:
     code_sources: CodeSources
     overrides: dict
     now: int
+    code_games: list[Game] | None = None  # code-only games do not join other feature pipelines
     versions: dict = field(default_factory=dict)
     items: dict[str, list[Item]] = field(default_factory=dict)
     reachable: dict[str, bool] = field(default_factory=dict)   # did ANY source answer for this game?
@@ -331,6 +332,23 @@ def reddit_targets(games: list[Game]) -> dict[str, set[str]]:
     return {"sub": subs, "user": users}
 
 
+def active_code_games(games: list[Game], games_all: dict[str, Game], settings: Settings) -> list[Game]:
+    """Add codes-only games without enabling schedule, maintenance or ordinary news.
+
+    A missing dedicated destination parks the game before fetching or seeding; the
+    normal codes feature is on by default, but route creation is an explicit opt-in.
+    """
+    out = list(games)
+    for game in games_all.values():
+        if not game.codes.get("codes_only") or not game.codes.get("enabled"):
+            continue
+        if settings.games_filter and game.key not in settings.games_filter:
+            continue
+        if settings.webhook("codes", game.key):
+            out.append(game)
+    return out
+
+
 async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
                    overrides: dict | None = None, session: aiohttp.ClientSession | None = None) -> Ctx:
     games_all = games_all if games_all is not None else load_games()
@@ -347,14 +365,15 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
     try:
         started = time.monotonic()
         fetcher = Fetcher(session, timeout=settings.http_timeout)
-        games = active_games(games_all, settings)
+        games = [g for g in active_games(games_all, settings) if not g.codes.get("codes_only")]
+        code_games = active_code_games(games, games_all, settings)
         # The relay's quiet mode may only trust a target it has demonstrably listed inside this
         # engine's own scope (`INTAKE_QUIET_TARGETS`; unused when off).
-        reddit = RedditClient(fetcher, settings, targets=reddit_targets(games))
+        reddit = RedditClient(fetcher, settings, targets=reddit_targets(code_games))
         ctx = Ctx(settings=settings, games=games, state=state, fetcher=fetcher,
                   webhook=WebhookClient(session, dry_run=settings.dry_run), x=XClient(fetcher, settings),
                   code_sources=CodeSources(fetcher, reddit=reddit), overrides=overrides,
-                  now=int(time.time()), reddit=reddit, candidate_deadline=started + 600)
+                  now=int(time.time()), reddit=reddit, candidate_deadline=started + 600, code_games=code_games)
         ctx.webhook.strict_posts = shared_live
         ephemeral = settings.dry_run or settings.test_mode
         features: set[str] = set()
@@ -375,8 +394,8 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
                                             f"re-reads the last {settings.lookback_hours}h, so nothing is missed")
                 if "schedule" in features:
                     await _safe_step(ctx, "schedule", schedule.run(ctx))
-                if "codes" in features:
-                    await _safe_step(ctx, "codes", codeposter.run(ctx))
+            if "codes" in features and ctx.code_games:
+                await _safe_step(ctx, "codes", codeposter.run(ctx))
             if "maintenance" in features:
                 await _safe_step(ctx, "maintenance", maintenance.run(ctx))
             elif ctx.active and not settings.maintenance_enabled:

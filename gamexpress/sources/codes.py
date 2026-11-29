@@ -26,9 +26,11 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+import json
 import logging
 import re
 import time
+from datetime import datetime, timezone
 
 from ..http import Fetcher
 from ..models import CodeHit
@@ -52,7 +54,7 @@ CODE_SHAPE = re.compile(r"^[A-Z0-9]{5,20}$")
 JUNK_CODES = {"TEST", "TESTCODE", "EXAMPLE", "SAMPLE", "CODE", "REDEEM", "EXPIRED", "COPY", "NEW"}
 
 # Which sources share an origin — codes need agreement between DIFFERENT families.
-SOURCE_FAMILY = {"ogc": "ennead", "ennead": "ennead"}
+SOURCE_FAMILY = {"ogc": "ennead", "ogc-case": "ennead", "ennead": "ennead"}
 VALIDATORS = {"seria", "humbao", "hoyolab"}      # a real redemption attempt / the official module
 
 
@@ -67,6 +69,16 @@ def sanitize(code: str) -> str:
     if code in JUNK_CODES:
         return ""
     return code if CODE_SHAPE.match(code) and re.search(r"[A-Z]", code) else ""
+
+
+def exact_code(value) -> str:
+    """Preserve a case-sensitive token verbatim; never repair punctuation or join words."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if not re.fullmatch(r"[A-Za-z0-9]{5,20}", value) or not re.search(r"[A-Za-z]", value):
+        return ""
+    return "" if value.upper() in JUNK_CODES else value
 
 
 def drop_concatenations(hits: list[CodeHit]) -> list[CodeHit]:
@@ -150,14 +162,15 @@ def parse_ennead(data: dict) -> list[CodeHit]:
     return hits
 
 
-def parse_ogc(data) -> list[CodeHit]:
+def parse_ogc(data, *, preserve_case: bool = False) -> list[CodeHit]:
     """Open Gacha Codes: [{"code": "...", "rewards": ["Astrite x50", ...]}]  (active only)."""
     hits: list[CodeHit] = []
     seen: set[str] = set()
     for c in data if isinstance(data, list) else []:
         if not isinstance(c, dict):
             continue
-        code = sanitize(c.get("code") or "")
+        raw = c.get("code") or ""
+        code = exact_code(raw) if preserve_case else sanitize(raw)
         if not code or code in seen:
             continue
         seen.add(code)
@@ -497,6 +510,118 @@ def extract_codes_from_text(text: str) -> list[str]:
     return out[:10]
 
 
+GACHAFEED = "https://gachafeed.moe/{}/codes/"
+NTEBUILD = "https://www.ntebuild.com/codes"
+
+
+def _iso_timestamp(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return int(parsed.timestamp()) if parsed.tzinfo is not None else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def parse_gachafeed(page: str, game: str, now: float | None = None) -> list[CodeHit] | None:
+    """Read the game-specific embedded JSON, not surrounding advertising or article text.
+
+    The site is community evidence, never an official/validator vote. Unknown/malformed
+    markup is unreachable rather than an empty successful baseline.
+    """
+    if game not in {"nte", "endfield"} or not isinstance(page, str):
+        return None
+    section = re.search(r'<section\b[^>]*\bdata-codes=["\']' + game + r'["\'][^>]*>(.*?)</section>',
+                        page, re.I | re.S)
+    if not section:
+        return None
+    scripts = re.findall(r'<script\b[^>]*type=["\']application/json["\'][^>]*>(.*?)</script>',
+                         section.group(1), re.I | re.S)
+    if len(scripts) != 1:
+        return None
+    try:
+        data = json.loads(scripts[0])
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, list) or len(data) > 500:
+        return None
+    now = time.time() if now is None else now
+    hits = []
+    seen = set()
+    for row in data:
+        if not isinstance(row, dict) or row.get("game") != game:
+            return None
+        code = exact_code(row.get("code"))
+        status = row.get("status")
+        if not code or status not in {"active", "expired"} or code in seen:
+            return None
+        seen.add(code)
+        region = str(row.get("region") or "").strip().lower()
+        if region and region not in {"global", "all", "worldwide"}:
+            continue
+        until = _iso_timestamp(row.get("expiresAt"))
+        if row.get("expiresAt") and until is None:
+            return None
+        last = _iso_timestamp(row.get("lastSeenAt"))
+        if status == "active" and not (until and until > now) and (not last or last > now + 3600 or now - last > 7 * 86400):
+            continue
+        expired = status == "expired" or bool(until and until <= now)
+        # A source-marked expiry may record a discovery timestamp rather than an announced end.
+        hard_until = until if status == "active" or row.get("expiredReason") == "date" else None
+        reward = row.get("rewards")
+        if not isinstance(reward, str) or len(reward) > 1000:
+            reward = None
+        hits.append(CodeHit(code, "gachafeed", reward, url=GACHAFEED.format(game),
+                            expired=expired, expires_at=hard_until))
+    return hits
+
+
+def parse_ntebuild(page: str, now: float | None = None) -> list[CodeHit] | None:
+    """Conservative structured tracker: an old or inconsistent verification date is not current evidence."""
+    now = time.time() if now is None else now
+    candidates = []
+    for script in re.findall(r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+                             page or "", re.I | re.S):
+        try:
+            data = json.loads(script)
+        except (TypeError, ValueError):
+            continue
+        graph = data.get("@graph", []) if isinstance(data, dict) else []
+        for item in graph if isinstance(graph, list) else []:
+            if isinstance(item, dict) and item.get("@type") == "ItemList" and "NTE Redeem Codes" in str(item.get("name")):
+                candidates.append(item)
+    if len(candidates) != 1:
+        return None
+    listing = candidates[0]
+    match = re.search(r"verified ([A-Za-z]{3} \d{1,2}, \d{4})", str(listing.get("name")), re.I)
+    if not match:
+        return None
+    try:
+        verified_at = datetime.strptime(match.group(1), "%b %d, %Y").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+    # Date-only verification is never a real-time redeem validator.
+    if verified_at > now + 86400 or now - verified_at > 7 * 86400:
+        return None
+    rows = listing.get("itemListElement")
+    if not isinstance(rows, list) or len(rows) != listing.get("numberOfItems") or len(rows) > 100:
+        return None
+    hits, seen = [], set()
+    for row in rows:
+        item = row.get("item") if isinstance(row, dict) else None
+        if not isinstance(item, dict):
+            return None
+        code = exact_code(item.get("name"))
+        if not code or code in seen:
+            return None
+        seen.add(code)
+        description = str(item.get("description") or "")
+        reward = re.search(r"^Rewards:\s*(.*?)\.(?:\s|$)", description)
+        hits.append(CodeHit(code, "ntebuild", reward.group(1) if reward else None, url=NTEBUILD))
+    return hits
+
+
 # ------------------------------------------------------------------ fetchers
 class CodeSources:
     """Per-run cache + in-flight de-duplication: every spec is fetched at most once per
@@ -545,9 +670,16 @@ class CodeSources:
         if kind == "seria":
             d = await f.get_json(SERIA, source="codes:seria", params={"game": arg})
             return parse_seria(d) if d is not None else None
-        if kind == "ogc":
+        if kind in {"ogc", "ogc-case"}:
             d = await f.get_json(OGC.format(arg), source="codes:ogc")
-            return parse_ogc(d) if d is not None else None
+            return parse_ogc(d, preserve_case=kind == "ogc-case") if d is not None else None
+        if kind == "gachafeed" and arg in {"nte", "endfield"}:
+            text = await f.get_text(GACHAFEED.format(arg), source="codes:gachafeed", retries=1,
+                                    allow_redirects=False)
+            return parse_gachafeed(text, arg) if text is not None else None
+        if kind == "ntebuild" and arg == "nte":
+            text = await f.get_text(NTEBUILD, source="codes:ntebuild", retries=1, allow_redirects=False)
+            return parse_ntebuild(text) if text is not None else None
         if kind == "ennead":
             d = await f.get_json(ENNEAD.format(arg), source="codes:ennead")
             return parse_ennead(d) if d is not None else None
