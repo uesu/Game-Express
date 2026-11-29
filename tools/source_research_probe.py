@@ -306,6 +306,11 @@ def codes_structure():
                 else:
                     page = raw.decode("utf-8", errors="replace")
                     pieces.append(f"status {response.status} bytes {len(raw)}")
+                    if name == "ntebuild":
+                        for script in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+                                                 page, re.I | re.S):
+                            if '"ItemList"' in script:
+                                pieces.append("NTELD " + script[:6500])
                     if name.startswith("gachafeed"):
                         for script in re.findall(r'<script[^>]+type=["\']application/json["\'][^>]*>(.*?)</script>',
                                                  page, re.I | re.S)[:2]:
