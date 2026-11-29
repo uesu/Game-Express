@@ -378,9 +378,43 @@ async def codes_runtime():
             except TimeoutError:
                 return f"Reddit {sub}: timed out"
 
+        async def known_endfield_detail():
+            # Fixed historical publisher tweet; stub timeline discovery only, not detail retrieval.
+            from gamexpress.codeposter import official_hits_from_items
+
+            historic = XClient(sources.fetcher, settings)
+
+            async def one_known_tweet(account):
+                return [{"id": "2107637029823508766", "text": "▼// Redemption Code\nENDFIELDSTEAM", "ts": 1}]
+
+            historic.timeline = one_known_tweet
+            try:
+                items = await asyncio.wait_for(historic.official_code_items(
+                    games["endfield"], lambda text: bool(extract_exact_social_codes(text)), 0), 30)
+                hits = official_hits_from_items(items, preserve_case=True)
+                return f"historical Endfield detail: matched_items={len(items)} parsed_hits={len(hits)}"
+            except TimeoutError:
+                return "historical Endfield detail: timed out"
+
+        async def hna_material():
+            from gamexpress.sources.codes import HOYOLAB_MATERIAL
+
+            try:
+                data = await asyncio.wait_for(sources.fetcher.get_json(
+                    HOYOLAB_MATERIAL, source="codes:hna-probe", params={"game_id": "9"},
+                    headers={"Origin": "https://www.hoyolab.com", "x-rpc-language": "en-us"}), 30)
+                if not isinstance(data, dict):
+                    return "HNA official module: unavailable"
+                inner = data.get("data")
+                modules = inner.get("modules") if isinstance(inner, dict) else None
+                return f"HNA official module: retcode={data.get('retcode')!r} modules_list={isinstance(modules, list)}"
+            except TimeoutError:
+                return "HNA official module: timed out"
+
         import time
         social = await asyncio.gather(*(check_x(key) for key in ("nte", "endfield")),
-                                      *(check_reddit(sub) for sub in ("NevernessToEverness", "Endfield", "ArknightsEndfield")))
+                                      *(check_reddit(sub) for sub in ("NevernessToEverness", "Endfield")),
+                                      known_endfield_detail(), hna_material())
         print("::notice title=Runtime social sources::" + " | ".join(social))
 
 

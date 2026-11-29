@@ -636,15 +636,19 @@ with one body image and unchanged production state; the test is locked against r
   MediaWiki revision API were accessible to the page-fetching service. Its revision timestamp was
   `2026-10-06T00:35:51Z`; it lists codes active that Gachafeed says expired. The new case-preserving
   table parser rejects revisions older than seven days and malformed or time-zone-ambiguous dates;
-  valid explicit time/offset; revision age is not proof that any fresh revision is accurate. Page editors and upstream sites
+  dated entries require an explicit time and offset. Revision age is not proof that any fresh revision
+  is accurate. Page editors and upstream sites
   retain their own credit; independence is not assumed.
 - The code-only draft uses the existing relay/Redlib reader for `NevernessToEverness`, `Endfield`
   and the existing X engine for official accounts
   [NTE_GL](https://nte.perfectworld.com/en/article/news/gamebroad/20260611/262669.html) and
   [AKEndfield](https://endfield.gryphline.com/en-us/news/5229). X requires author-matched external
-  detail (from third-party providers, not cryptographic authentication) and explicit labelled text,
-  and ignores unknown deadlines; image-only/ambiguous cases can
-  be missed. Community posts are not official and can cite the same tracker: a November Reddit
+  detail (from third-party providers, not cryptographic authentication) and explicit labelled text.
+  A real [GRYPHLINE announcement](https://endfield.gryphline.com/en-us/news/3838) and matching
+  [X post](https://x.com/AKEndfield/status/2107637029823508766) use a heading followed by a code
+  and two server windows. The new parser accepts those windows only when their starts and ends
+  convert to identical UTC instants; unknown or divergent windows are ignored, not expired votes.
+  Image-only/ambiguous cases can be missed. Community posts are not official and can cite the same tracker: a November Reddit
   [example](https://www.reddit.com/r/ArknightsEndfield/comments/1xspnxa/arknights_endfield_redemption_codes/)
   explicitly credits Game8. No added tracker is activated for existing healthy HoYoverse/WuWa
   code feeds; provenance, expired status and behavior there require independent validation first.
@@ -787,7 +791,9 @@ version, preload and maintenance/server signals independently (including false-p
 for codes, validate source families, availability, expiry, corroboration and in-game redemption.
 HoYoverse's [November 5 announcement](https://www.hoyolab.com/article/47328313) gives Honkai:
 Nexus Anima a **Spring 2027** launch window and says the exact date will be announced later; its
-November 25 closed beta is not a public launch. No guessed date or automatic enablement is added.
+[Final Closed Beta notice](https://www.hoyolab.com/article/47557745) gives November 25, 2026
+10:00 through January 6, 2027 18:00 (UTC+8), with limited access and a data wipe; it is not a
+public launch. No guessed date or automatic enablement is added.
 The supplied production configuration inventory has no dedicated news/code/maintenance webhook
 secrets for these three games and no new game entries in the feature selection variables. The
 schedule mirror is optional; the primary schedule webhook is shared. Do not change secrets or

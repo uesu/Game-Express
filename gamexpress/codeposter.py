@@ -58,6 +58,8 @@ def official_hits_from_items(items, *, preserve_case: bool = False, now: float |
             src = "hoyolab"
         extractor = extract_exact_social_codes if preserve_case else extract_codes_from_text
         expired, until = social_expiry(it.full, now if now is not None else time.time()) if preserve_case else (False, None)
+        if preserve_case and expired and until is None:
+            continue  # unresolved deadline is unavailable, not an expired vote
         restricted = preserve_case and bool(re.search(
             r"\b(?:region[- ](?:locked|only)|server[- ](?:locked|only)|(?:PC|mobile|Android|iOS|PS5)\s+only|"
             r"only\s+(?:available|valid|redeemable)\s+(?:in|on|for))\b", it.full, re.I))

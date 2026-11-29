@@ -28616,7 +28616,7 @@ def test_exact_social_parser_and_explicit_deadlines():
     hit = codeposter.official_hits_from_items([past], preserve_case=True, now=t)[0]
     assert hit.code == "NTEKokushi" and hit.expired and hit.expires_at < t
     ambiguous = replace(past, text="New code: NTEKokushi\nExpires November 12, 2026")
-    assert codeposter.official_hits_from_items([ambiguous], preserve_case=True, now=t)[0].expired
+    assert codeposter.official_hits_from_items([ambiguous], preserve_case=True, now=t) == []
     good = replace(past, text="New code: NTEKokushi\nExpires November 12, 2026 23:59 UTC")
     good_hit = codeposter.official_hits_from_items([good], preserve_case=True, now=t)[0]
     assert not good_hit.expired and good_hit.expires_at > t
@@ -28624,9 +28624,95 @@ def test_exact_social_parser_and_explicit_deadlines():
                      "November 12, 2026 23:59 UTC+14:30", "November 12, 2026 23:59 UTC+oops",
                      "November 12, 2026 UTC", "November 12, 2026 UTC and November 13, 2026 UTC"):
         rejected = replace(past, text="New code: NTEKokushi\nExpires " + deadline)
-        assert codeposter.official_hits_from_items([rejected], preserve_case=True, now=t)[0].expired
+        assert codeposter.official_hits_from_items([rejected], preserve_case=True, now=t) == []
     assert csrc.social_expiry("Expires November 12, 2026 23:59 UTC+8", t)[1] == int(
         datetime(2026, 11, 12, 15, 59, 59, tzinfo=timezone.utc).timestamp())
+
+
+
+def test_endfield_real_official_heading_and_regional_windows():
+    # Publisher example: https://endfield.gryphline.com/en-us/news/3838
+    text = ("▼// Redemption Code\nENDFIELDSTEAM\n\n▼// Reward Details\nT-Creds ×8,000\n\n"
+            "▼// Redemption Time\nAsia Server: Oct. 6, 2026 at 19:30 – Nov. 25, 2026 at 23:59 (UTC+8)\n"
+            "Americas / Europe Server: Oct. 6, 2026 at 06:30 – Nov. 25, 2026 at 10:59 (UTC-5)")
+    assert csrc.extract_exact_social_codes(text) == ["ENDFIELDSTEAM"]
+    prior = datetime(2026, 11, 24, tzinfo=timezone.utc).timestamp()
+    deadline = int(datetime(2026, 11, 25, 15, 59, 59, tzinfo=timezone.utc).timestamp())
+    assert csrc.social_expiry(text, prior) == (False, deadline)
+    assert csrc.social_expiry(text, deadline + 1) == (True, deadline)
+    assert csrc.social_expiry(text + "\nOther Server: different period", prior) == (True, None)
+    item = Item("x", "endfield", "2107637029823508766", "https://x.com/AKEndfield/status/2107637029823508766",
+                "", text, int(prior))
+    hit = codeposter.official_hits_from_items([item], preserve_case=True, now=prior)[0]
+    assert hit.code == "ENDFIELDSTEAM" and not hit.expired and hit.expires_at == deadline
+    unequal = text.replace("10:59 (UTC-5)", "11:59 (UTC-5)")
+    assert codeposter.official_hits_from_items([replace(item, text=unequal)], preserve_case=True, now=prior) == []
+    assert csrc.social_expiry(text, datetime(2026, 10, 5, tzinfo=timezone.utc).timestamp()) == (True, None)
+    assert codeposter.official_hits_from_items([replace(item, text=text.replace("Americas / Europe Server", "Other Server"))],
+                                             preserve_case=True, now=prior) == []
+    assert codeposter.official_hits_from_items([replace(item, text="Code: NTEKokushi\nAvailable until someday")],
+                                             preserve_case=True, now=prior) == []
+
+
+def test_code_only_endfield_x_detail_to_card_then_expiry_during_outage():
+    from gamexpress.runner import gather_code_only_social
+    from gamexpress.sources.twitter import XClient
+
+    published = int(datetime(2026, 11, 24, tzinfo=timezone.utc).timestamp())
+    expiry = int(datetime(2026, 11, 25, 15, 59, 59, tzinfo=timezone.utc).timestamp())
+    text = ("▼// Redemption Code\nSynthetic123\n▼// Reward Details\nExample\n"
+            "▼// Redemption Time\nAsia Server: Oct. 6, 2026 at 19:30 – Nov. 25, 2026 at 23:59 (UTC+8)\n"
+            "Americas / Europe Server: Oct. 6, 2026 at 06:30 – Nov. 25, 2026 at 10:59 (UTC-5)")
+
+    class Details:
+        async def get_json(self, url, **kw):
+            assert url.endswith("/123456789")
+            return {"tweet": {"id": "123456789", "author": {"screen_name": "AKEndfield"},
+                              "text": text, "created_timestamp": published}}
+
+    client = XClient(Details(), settings())
+
+    async def timeline(account):
+        assert account == "AKEndfield"
+        return [{"id": "123456789", "text": text, "ts": published}]
+
+    client.timeline = timeline
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True})
+    with tempfile.TemporaryDirectory() as directory:
+        ctx = make_ctx(Path(directory) / "state.json", now=published + 100,
+                       codes_table={"ogc-case:endfield": [CodeHit("Baseline123", "ogc")]},
+                       DISCORD_WEBHOOK_CODES_ENDFIELD=HOOK)
+        ctx.games, ctx.code_games, ctx.x = [], [game], client
+        asyncio.run(codeposter.run(ctx))  # dedicated route and nonempty baseline: silent
+        assert not ctx.webhook.sent and ctx.state.is_bootstrapped("codes", "endfield")
+        asyncio.run(gather_code_only_social(ctx))
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        assert "Synthetic123" in json.dumps(ctx.webhook.sent[0]["payload"])
+        record = ctx.state.code_records("endfield")["Synthetic123"]
+        assert record["status"] == "posted" and record["valid_until"] == expiry
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        ctx.items = {}
+        ctx.now = expiry + 1
+        ctx.code_sources.table = {spec: None for spec in game.codes["sources"] if spec != "x"}
+        asyncio.run(codeposter.run(ctx))
+        assert record["expired_at"] == expiry + 1
+        assert "expired" in json.dumps(ctx.webhook.sent[-1]["payload"])
+
+
+def test_code_only_unknown_deadline_does_not_expire_posted_record():
+    with tempfile.TemporaryDirectory() as directory:
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        ctx = make_ctx(Path(directory) / "state.json", DISCORD_WEBHOOK_CODES_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        ctx.state.mark_bootstrapped("codes", "nte")
+        rec = {"status": "posted", "first_seen": ctx.now, "last_seen": ctx.now, "sources": ["x"]}
+        ctx.state.code_records("nte")["NTEKokushi"] = rec
+        ctx.items = {"nte": [Item("x", "nte", "123", "https://x.com/NTE_GL/status/123", "",
+                                 "New code: NTEKokushi\nExpires sometime soon", ctx.now)]}
+        asyncio.run(codeposter.run(ctx))
+        assert "expired_at" not in rec and not ctx.webhook.sent
 
 
 def test_code_only_official_social_silent_seed_then_send_once():

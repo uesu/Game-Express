@@ -512,6 +512,7 @@ def extract_codes_from_text(text: str) -> list[str]:
 
 _SOCIAL_LABEL = re.compile(r"(?i)^(?:new\s+)?(?:(?:redeem|redemption|promo|gift|exchange)\s+)?codes?\s*[:：-]\s*(.*)$")
 _SOCIAL_TOKEN = re.compile(r"^[`*]*([A-Za-z0-9]{5,20})[`*]*$")
+_SOCIAL_HEADING = re.compile(r"(?i)^(?:▼\s*//\s*)?(?:redeem|redemption|promo|gift|exchange)\s+codes?\s*:?$")
 
 
 def extract_exact_social_codes(text: str) -> list[str]:
@@ -530,6 +531,9 @@ def extract_exact_social_codes(text: str) -> list[str]:
         if not line:
             continue
         label = _SOCIAL_LABEL.fullmatch(line)
+        if _SOCIAL_HEADING.fullmatch(line):
+            in_list = True
+            continue
         if label:
             value = label.group(1).strip()
             in_list = not value
@@ -580,12 +584,57 @@ def _strict_zoned_expiry(text: str, now: float) -> tuple[bool, int | None]:
         datetime(y, month, day, hh, minute)
     except (ValueError, KeyError):
         return True, None
-    return parse_expiry(text.upper(), now)
+    offset = 0
+    if zone.group(2):
+        offset = (int(zone.group(2)) * 60 + int(zone.group(3) or 0)) * (1 if zone.group(1) == "+" else -1)
+    until = int(calendar.timegm((y, month, day, hh, minute, 59, 0, 0, 0)) - offset * 60)
+    return until <= now, until
+
+
+def _endfield_redemption_period(text: str, now: float) -> tuple[bool, int | None]:
+    """Recognize GRYPHLINE's two equivalent server windows, never infer a region."""
+    sections = re.findall(r"(?im)^\s*(?:▼\s*//\s*)?Redemption Time\s*$", text)
+    if len(sections) != 1:
+        return True, None
+    header = re.search(r"(?im)^\s*(?:▼\s*//\s*)?Redemption Time\s*$", text)
+    lines = [line.strip() for line in text[header.end():].splitlines() if line.strip()]
+    if len(lines) < 2:
+        return True, None
+    pattern = (r"(?i)^(Asia Server|Americas\s*/\s*Europe Server):\s*"
+               r"(.+?)\s*[–—-]\s*(.+?)\s*\((UTC[+-]\d{1,2}(?::\d{2})?)\)\s*$")
+    # Any additional server window could have different eligibility or timing.
+    for line in lines[2:]:
+        if re.match(r"^(?:▼\s*//|#{1,3}\s)", line):
+            break
+        if re.search(r"(?i)\bserver\s*:", line):
+            return True, None
+    rows = [re.fullmatch(pattern, line) for line in lines[:2]]
+    if not all(rows) or {r.group(1).lower().replace(" ", "") for r in rows} != {
+            "asiaserver", "americas/europeserver"}:
+        return True, None
+    starts, ends = [], []
+    for row in rows:
+        _, start = _strict_zoned_expiry(row.group(2) + " " + row.group(4), now)
+        _, end = _strict_zoned_expiry(row.group(3) + " " + row.group(4), now)
+        if start is None or end is None or end <= start:
+            return True, None
+        starts.append(start - 59)  # start of the stated minute; deadlines include its last second
+        ends.append(end)
+    if len(set(starts)) != 1 or len(set(ends)) != 1 or now < starts[0]:
+        return True, None
+    return ends[0] <= now, ends[0]
 
 
 def social_expiry(text: str, now: float) -> tuple[bool, int | None]:
     """Require a parseable, explicitly zoned deadline if the post mentions one."""
-    matches = list(re.finditer(r"(?i)\b(?:expires?|expiration|valid until|redeem before|ends?)\b([^\n]{0,120})", text or ""))
+    text = text or ""
+    if re.search(r"(?i)\bredemption\s+time\b", text):
+        # Other kinds of end date mixed with server windows remain ambiguous.
+        if re.search(r"(?i)\b(?:expires?|expiration|valid until|valid through|redeem before|ends?)\b", text):
+            return True, None
+        return _endfield_redemption_period(text, now)
+    matches = list(re.finditer(
+        r"(?i)\b(?:expires?|expiration|valid until|valid through|available until|redeem before|ends?)\b([^\n]{0,120})", text))
     if not matches:
         return False, None
     if len(matches) != 1:
