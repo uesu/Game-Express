@@ -1632,7 +1632,7 @@ class RedditClient:
         if entries is None:
             return None
         hits: list[CodeHit] = []
-        seen: set[str] = set()
+        seen: set = set()
         for e in entries:
             if preserve_case:
                 ts = e.get("ts")
@@ -1642,8 +1642,9 @@ class RedditClient:
                     continue
             title, text = e.get("title") or "", e.get("text") or ""
             blob = f"{title}\n{text}"
-            if preserve_case and social_expiry(blob, now)[0]:
-                continue  # a passed or unparseable deadline is not an active witness
+            expired, until = social_expiry(blob, now) if preserve_case else (False, None)
+            if expired and until is None:
+                continue  # unresolved deadline is unavailable, not an expired vote
             found_codes = list(extract_reddit_code_candidates(title, text) if preserve_case else extract_codes_from_text(blob))
             for link in (() if preserve_case else e.get("links") or []):
                 m = _HOYO_REDEEM_LINK_RE.match(str(link or "").strip())
@@ -1652,7 +1653,11 @@ class RedditClient:
                     if clean_code:
                         found_codes.append(clean_code)
             for code in found_codes:
-                if code not in seen:
-                    seen.add(code)
-                    hits.append(CodeHit(code, "reddit", None, url=(e.get("url") or "") if preserve_case else ""))
+                # Keep distinct deadlines: an earlier expired report must not be hidden
+                # by a newer active one for the same code (or vice versa).
+                key = (code, expired, until) if preserve_case else code
+                if key not in seen:
+                    seen.add(key)
+                    hits.append(CodeHit(code, "reddit", None, url=(e.get("url") or "") if preserve_case else "",
+                                        expired=expired, expires_at=until))
         return hits

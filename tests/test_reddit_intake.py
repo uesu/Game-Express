@@ -521,6 +521,33 @@ def test_new_subreddit_relay_code_patterns_and_ambiguous_posts():
     assert len(fetcher.calls) == 1 and "discord.com" in fetcher.calls[0][0]
 
 
+def test_reddit_relay_deadlines_are_retained_and_conflicts_are_not_hidden():
+    from unittest.mock import patch
+
+    from gamexpress.codeposter import gate, group_hits
+    from gamexpress.runner import reddit_targets
+
+    def record(pid, deadline):
+        return _rec(id=pid, sub="Endfield", title="New code",
+                    permalink=f"/r/Endfield/comments/{pid}/example/",
+                    body=f"Code: MixedCase123\nValid until {deadline}", created=int(NOW - 100), full=True)
+
+    records = [record("1end201", "2026-11-02 02:16 UTC"),
+               record("1end202", "2026-11-01 01:16 UTC"),
+               record("1end203", "tomorrow")]
+    fetcher = _Fetcher(_msgs(records, [30, 40, 50]))
+    client = RedditClient(fetcher, _settings(), targets=reddit_targets([load_games()["endfield"]]))
+    client.intake.now = NOW
+    with patch("gamexpress.sources.reddit.time.time", return_value=NOW):
+        hits = _run(client.community_codes("Endfield", preserve_case=True))
+    assert len(hits) == 2
+    assert sorted(hit.expired for hit in hits) == [False, True]
+    assert all(hit.expires_at is not None and not hit.verified for hit in hits)
+    info = group_hits(hits, NOW)["MixedCase123"]
+    assert info["valid_until"] > NOW and info["expired_until"] < NOW
+    assert not gate(info, 2)[0]
+
+
 def test_code_reddit_title_patterns_do_not_turn_prose_into_codes():
     from gamexpress.sources.codes import extract_reddit_code_candidates
 

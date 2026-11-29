@@ -244,7 +244,8 @@ For these newly scoped subreddits, no-record relay results fall back to the flee
 `INTAKE_QUIET_TARGETS=1`; existing games' quiet behavior is unchanged. Scoped community-code
 patterns include labelled code lines and a versioned "Preview Redeem Codes" title with standalone
 body tokens. Question/help posts, truncated relay bodies and passed/unparseable deadlines are not
-active evidence; comments and image text are not searched. Image-only or ambiguously formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
+active evidence; a parseable passed deadline is retained as expired evidence. Comments and image
+text are not searched. Image-only or ambiguously formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
 must be fresh and parseable to be used. The new social/wiki date parser requires a single valid,
 explicitly zoned 24-hour deadline; the known Endfield two-server format is accepted only when both
 windows resolve to the same start and end instants. Unsupported formats are conservatively unavailable

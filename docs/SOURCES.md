@@ -656,8 +656,9 @@ with one body image and unchanged production state; the test is locked against r
   now recognizes those shapes without changing old-game extraction. Its offline fixtures are
   reconstructed from indexed post shapes and the relay contract, not captured live records or
   proof those historical codes still work. Question/help titles, truncated relay bodies, expired
-  text and unparseable or passed deadlines are ignored; Reddit remains a community witness in the
-  same conservative family as the trackers. Real posts with mixed expiry, comments-only codes,
+  text and unparseable deadlines are ignored; an explicit parseable deadline is retained, and a
+  passed deadline is expired evidence rather than an active witness. Reddit remains a community
+  witness in the same conservative family as the trackers. Real posts with mixed expiry, comments-only codes,
   platform/region caveats, image text, or other formats may be missed. No added tracker is
   activated for existing healthy HoYoverse/WuWa code feeds; provenance, expired status and behavior
   there require independent validation first.
