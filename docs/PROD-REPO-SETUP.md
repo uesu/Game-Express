@@ -536,10 +536,11 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   `MIGRATE_SHARED_STATE` or `ROLLBACK_SHARED_STATE` in the confirmation field. Both are no-send
   operations. Do not use either mode until the complete cutover plan has been reviewed.
   Rollback must split the *latest* shared state, not revert to a pre-migration commit: a revert
-  could discard newer Discord message IDs and cause duplicates. If any source exceeds 10,000 IDs,
-  rollback uses separate schema 2; older readers cannot run this format. Do not downgrade the runtime
-  or resume any old writer. The draft archive retains exact evidence, with a 50,000-ID/source bound
-  and independent byte bounds; it does not promise unlimited capacity. Shared-mode persistence failure
+  could discard newer Discord message IDs and cause duplicates. If any source exceeds 10,000 IDs or
+  has reduced-detail records, rollback uses separate schema 2; older readers cannot run this format.
+  Do not downgrade the runtime or resume any old writer. The draft retains exact article and message
+  IDs, but removes older completed payload signatures after the 20,000-record threshold. Its
+  50,000-ID/source and independent byte bounds do not promise unlimited capacity. Shared-mode persistence failure
   attempts to upload the locally saved state, announcement seed and checkout base as a GitHub
   Actions artifact retained for seven days; its access follows repository Actions permissions.
   It is evidence, not an automatic restoration.

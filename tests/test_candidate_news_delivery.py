@@ -209,6 +209,36 @@ class CandidateDeliveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prepare_candidate_source_addition(json.dumps(original), routes, "future", storage="wrong")
 
+    def test_future_source_preparation_preserves_compacted_id_index(self):
+        original = initialized_ledger(INITIAL_ROUTES)
+        source = "silverpalace"
+        original["candidate_news"][source]["posted"] = {
+            str(i): {"messages": [str(100 + i)], "signature": f"{i:064x}"} for i in range(1, 7)}
+        shared = prepare_shared_state('{"schema":1,"news":{"keep":true}}', json.dumps(original), INITIAL_ROUTES)
+        with (patch.object(checkpoint_module, "_ID_ONLY_TRIGGER", 4),
+              patch.object(checkpoint_module, "_ID_ONLY_RETAIN", 2)):
+            shared = _pack_shared_state(shared)
+            separate = _pack_shared_state({"schema": 2, "candidate_news": original["candidate_news"]})
+        self.assertEqual(shared["candidate_news"][source]["version"], 4)
+        new_sources = delivery.SOURCES | {"future"}
+        spec = delivery.CandidateSource("Future", "Future", delivery.silverpalace, "date")
+        routes = {**INITIAL_ROUTES, "future": "d" * 16}
+        with (patch.object(delivery, "SOURCES", new_sources), patch.object(checkpoint_module, "SOURCES", new_sources),
+              patch.object(checkpoint_module, "CANDIDATE_SOURCE_ADDITION_ALLOWLIST", frozenset({"future"})),
+              patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec})):
+            for mode, prior in (("shared", shared), ("separate", separate)):
+                with self.subTest(mode=mode):
+                    output = prepare_candidate_source_addition(json.dumps(prior), routes, "future", storage=mode)
+                    self.assertEqual(output["candidate_news"][source], prior["candidate_news"][source])
+                    parser = checkpoint_module._parse_shared_state if mode == "shared" else checkpoint_module._parse_separate_state
+                    parsed = parser(json.dumps(output))
+                    old = parsed["candidate_news"][source]
+                    self.assertEqual(set(old["posted"]), set(original["candidate_news"][source]["posted"]))
+                    self.assertEqual(old["posted"]["1"]["messages"], ["101"])
+                    self.assertEqual(delivery.ingest(source, INITIAL_ROUTES[source], old, [row("1")],
+                                                     max_ids=delivery.MAX_SHARED_IDS)["pending"], [])
+                    self.assertEqual(parsed["candidate_news"]["future"], empty_record("future", routes["future"]))
+
     def test_attended_future_source_git_addition_preserves_existing_state(self):
         old_sources = delivery.SOURCES
         sources = old_sources | {"future"}
@@ -519,6 +549,228 @@ class CandidateDeliveryTests(unittest.TestCase):
                 expand_completed(packed, source, route)
         with patch.object(checkpoint_module, "_SHARED_FILE_MAX_BYTES", 1), self.assertRaises(ValueError):
             checkpoint_module._parse_shared_state('{"schema":1}')
+
+    def test_id_only_archive_keeps_exact_ids_and_fails_closed(self):
+        source, route = "silverpalace", INITIAL_ROUTES["silverpalace"]
+        record = empty_record(source, route)
+        record["posted"] = {str(i): {"messages": [str(100 + i)], "signature": f"{i:064x}"}
+                            for i in range(1, 7)}
+        record["pending"] = [row("8", "2022-01-01")]
+        before = copy.deepcopy(record)
+        with (patch.object(checkpoint_module, "_ID_ONLY_TRIGGER", 4),
+              patch.object(checkpoint_module, "_ID_ONLY_RETAIN", 2)):
+            ledger = {"schema": 2, "candidate_news": initialized_ledger(INITIAL_ROUTES)["candidate_news"]}
+            ledger["candidate_news"][source] = record
+            packed = _pack_shared_state(ledger)["candidate_news"][source]
+            self.assertEqual(packed["version"], 4)
+            self.assertEqual(packed["archive"]["count"], 4)
+            expanded = expand_completed(packed, source, route)
+            self.assertEqual(set(expanded["posted"]), set(record["posted"]))
+            self.assertEqual(expanded["posted"]["1"], {"compacted": True, "messages": ["101"]})
+            self.assertEqual(expanded["posted"]["5"], record["posted"]["5"])
+            self.assertEqual(expanded["posted"]["6"], record["posted"]["6"])
+            self.assertEqual(expanded["pending"], record["pending"])
+            self.assertEqual(record, before)
+            replay = delivery.ingest(source, route, expanded, [row("1"), row("9", "2021-01-01")],
+                                     max_ids=delivery.MAX_SHARED_IDS)
+            self.assertEqual([item["id"] for item in replay["pending"]], ["9", "8"])
+            with self.assertRaises(delivery.DeliveryHold):
+                delivery._validate(expanded, source, route)  # old separate reader cannot accept tombstones
+            tampered = copy.deepcopy(packed)
+            tampered["archive"]["chunks"].pop()
+            with self.assertRaises(ValueError):
+                expand_completed(tampered, source, route)
+            tampered = copy.deepcopy(packed)
+            tampered["archive"]["sha256"] = "0" * 64
+            with self.assertRaises(ValueError):
+                expand_completed(tampered, source, route)
+            tampered = copy.deepcopy(packed)
+            tampered["posted"]["1"] = record["posted"]["1"]
+            with self.assertRaises(ValueError):
+                expand_completed(tampered, source, route)
+            tampered = copy.deepcopy(packed)
+            bad_chunk, _ = checkpoint_module._archive_chunk({"1": {"compacted": True, "messages": []}})
+            tampered["archive"]["chunks"] = [bad_chunk]
+            tampered["archive"]["count"] = 1
+            tampered["archive"]["sha256"] = checkpoint_module._archive_manifest(1, [bad_chunk])
+            with self.assertRaises(delivery.DeliveryHold):
+                expand_completed(tampered, source, route)
+            invalid = copy.deepcopy(expanded)
+            invalid["posted"]["1"] = {"compacted": 1, "messages": ["101"]}
+            with self.assertRaises(delivery.DeliveryHold):
+                delivery._validate(invalid, source, route, max_ids=delivery.MAX_SHARED_IDS)
+            plain = copy.deepcopy(ledger)
+            plain["candidate_news"][source] = expanded
+            with self.assertRaises(ValueError):
+                checkpoint_module._parse_separate_state(json.dumps(plain))
+            removed = copy.deepcopy(expanded)
+            del removed["posted"]["1"]
+            with self.assertRaises(ValueError):
+                checkpoint_module._candidate_advance(expanded, removed, allow_compaction=True)
+
+    def test_id_only_real_threshold_retains_every_article_and_message_id(self):
+        source, route = "silverpalace", INITIAL_ROUTES["silverpalace"]
+        ledger = {"schema": 2, "candidate_news": initialized_ledger(INITIAL_ROUTES)["candidate_news"]}
+        record = ledger["candidate_news"][source]
+        record["posted"] = {str(i): {"messages": [str(1400000000000000000 + i)], "signature": f"{i:064x}"}
+                            for i in range(1, 20000)}
+        self.assertEqual(_pack_shared_state(ledger)["candidate_news"][source]["version"], 3)
+        record["posted"]["20000"] = {"messages": ["1400000000000020000"], "signature": "a" * 64}
+        packed = _pack_shared_state(ledger)["candidate_news"][source]
+        self.assertEqual(packed["version"], 4)
+        restored = expand_completed(packed, source, route)
+        self.assertEqual(set(restored["posted"]), set(record["posted"]))
+        self.assertEqual(sum(entry.get("compacted") is True for entry in restored["posted"].values()), 19000)
+        self.assertTrue(all(restored["posted"][cid]["messages"] == entry["messages"]
+                            for cid, entry in record["posted"].items()))
+        replay = delivery.ingest(source, route, restored, [row("1"), row("25000", "2020-01-01")],
+                                 max_ids=delivery.MAX_SHARED_IDS)
+        self.assertEqual([item["id"] for item in replay["pending"]], ["25000"])
+
+    def test_id_only_checkpoint_restart_publish_and_rollback_without_reposts(self):
+        source, route = "silverpalace", INITIAL_ROUTES["silverpalace"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, remote = Path(tmp) / "work", Path(tmp) / "remote.git"
+            root.mkdir()
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            git("remote", "add", "origin", str(remote))
+            (root / "state").mkdir()
+            ledger = initialized_ledger(INITIAL_ROUTES)
+            ledger["candidate_news"][source]["posted"] = {
+                str(i): {"messages": [str(100 + i)], "signature": f"{i:064x}"} for i in range(1, 7)}
+            # Seed a valid lossless shared file below the real trigger.
+            shared = _pack_shared_state(prepare_shared_state('{"schema":1,"news":{"kept":true}}',
+                                                              json.dumps(ledger), INITIAL_ROUTES))
+            (root / "state/state.json").write_text(json.dumps(shared))
+            git("add", "state")
+            git("commit", "-m", "seed")
+            git("push", "origin", "test")
+            monitor = State.load(root / "state/state.json")
+            monitor.data["news"]["added"] = True
+            self.assertTrue(monitor.save())
+            with (patch.object(checkpoint_module, "_ID_ONLY_TRIGGER", 4),
+                  patch.object(checkpoint_module, "_ID_ONLY_RETAIN", 2)):
+                writer = ExperimentalSharedGitLedger(root, "test")
+                self.assertTrue(asyncio.run(writer.open()))
+                initial = writer.data["candidate_news"][source]
+                queue = delivery.ingest(source, route, initial, [row("1"), row("8", "2022-01-01")],
+                                        max_ids=writer.max_ids)
+                sends = []
+                async def checkpoint(snapshot): return await writer.checkpoint(source, snapshot)
+                async def render(article): return [payload(article["id"]), payload(article["id"])]
+                async def send(page):
+                    sends.append(page)
+                    # Smaller synthetic IDs exercise protection of the just-completed record.
+                    return SimpleNamespace(ok=True, message_id=str(len(sends)), ambiguous=False)
+                result = asyncio.run(delivery.deliver_oldest(queue, source, route, as_of=NOW,
+                    checkpoint=checkpoint, render=render, send=send, max_ids=writer.max_ids))
+                self.assertEqual(len(sends), 2)
+                self.assertEqual(result["posted"]["8"]["messages"], ["1", "2"])
+                self.assertEqual(writer.data["candidate_news"][source]["posted"]["8"]["messages"], ["1", "2"])
+                self.assertEqual(writer.data["candidate_news"][source]["posted"]["1"],
+                                 {"compacted": True, "messages": ["101"]})
+                asyncio.run(writer.close())
+                publisher = ExperimentalSharedPublisher(root, "test")
+                self.assertTrue(asyncio.run(publisher.publish()))
+                git("checkout", "--", "state/state.json")
+                git("pull", "--ff-only", "origin", "test")
+                writer = ExperimentalSharedGitLedger(root, "test")
+                self.assertTrue(asyncio.run(writer.open()))
+                current = writer.data["candidate_news"][source]
+                self.assertEqual(current["posted"]["8"]["messages"], ["1", "2"])
+                self.assertEqual(delivery.ingest(source, route, current, [row("1"), row("8")],
+                                                 max_ids=writer.max_ids)["pending"], [])
+                self.assertEqual(writer.data["news"], {"kept": True, "added": True})
+                asyncio.run(writer.close())
+                head = git("rev-parse", "HEAD").decode().strip()
+                self.assertTrue(asyncio.run(ExperimentalSharedRollback(root, "test").rollback(
+                    INITIAL_ROUTES, expected_head=head, writers_paused=True)))
+                git("pull", "--ff-only", "origin", "test")
+                split = json.loads((root / "state/candidate_news.json").read_text())
+                self.assertEqual(split["schema"], 2)  # tombstones require upgraded reader even below 10k
+                separate = IsolatedGitLedger(root, "test")
+                self.assertTrue(asyncio.run(separate.open()))
+                self.assertEqual(set(separate.data["candidate_news"][source]["posted"]), set(current["posted"]))
+                self.assertEqual(delivery.ingest(source, route, separate.data["candidate_news"][source],
+                                                 [row("1"), row("8")], max_ids=separate.max_ids)["pending"], [])
+                pending_separate = delivery.ingest(source, route, separate.data["candidate_news"][source],
+                                                   [row("11", "2021-01-01")], max_ids=separate.max_ids)
+                async def separate_checkpoint(snapshot): return await separate.checkpoint(source, snapshot)
+                async def separate_render(article): return [payload(article["id"])]
+                async def separate_send(page):
+                    sends.append(page)
+                    return SimpleNamespace(ok=True, message_id="9998", ambiguous=False)
+                asyncio.run(delivery.deliver_oldest(pending_separate, source, route, as_of=NOW,
+                    checkpoint=separate_checkpoint, render=separate_render, send=separate_send, max_ids=separate.max_ids))
+                current = separate.data["candidate_news"][source]
+                self.assertEqual(current["posted"]["11"]["messages"], ["9998"])
+                asyncio.run(separate.close())
+                git("pull", "--ff-only", "origin", "test")
+                head = git("rev-parse", "HEAD").decode().strip()
+                self.assertTrue(asyncio.run(ExperimentalSharedMigration(root, "test").migrate(
+                    INITIAL_ROUTES, expected_head=head, writers_paused=True)))
+                git("pull", "--ff-only", "origin", "test")
+                reopened = ExperimentalSharedGitLedger(root, "test")
+                self.assertTrue(asyncio.run(reopened.open()))
+                self.assertEqual(set(reopened.data["candidate_news"][source]["posted"]), set(current["posted"]))
+                self.assertEqual(len(sends), 3)
+                writer = reopened
+                pending = delivery.ingest(source, route, writer.data["candidate_news"][source],
+                                          [row("9", "2020-01-01")], max_ids=writer.max_ids)
+                acknowledged = []
+                async def limited_checkpoint(snapshot):
+                    if acknowledged:
+                        serialize = writer._serialize_checkpoint_state
+                        def constrained(data):
+                            with patch.object(checkpoint_module, "_SHARED_FILE_MAX_BYTES", 1):
+                                return serialize(data)
+                        with patch.object(writer, "_serialize_checkpoint_state", side_effect=constrained):
+                            return await writer.checkpoint(source, snapshot)
+                    return await writer.checkpoint(source, snapshot)
+                async def single_render(article): return [payload(article["id"])]
+                async def acknowledged_send(page):
+                    acknowledged.append(page)
+                    return SimpleNamespace(ok=True, message_id="4", ambiguous=False)
+                with self.assertRaises(delivery.DeliveryHold):
+                    asyncio.run(delivery.deliver_oldest(pending, source, route, as_of=NOW,
+                        checkpoint=limited_checkpoint, render=single_render, send=acknowledged_send, max_ids=writer.max_ids))
+                self.assertEqual(len(acknowledged), 1)
+                asyncio.run(writer.close())
+                git("pull", "--ff-only", "origin", "test")
+                writer = ExperimentalSharedGitLedger(root, "test")
+                self.assertTrue(asyncio.run(writer.open()))
+                held = writer.data["candidate_news"][source]
+                self.assertTrue(held["partial"]["inflight"])
+                with self.assertRaises(delivery.DeliveryHold):
+                    asyncio.run(delivery.deliver_oldest(held, source, route, as_of=NOW,
+                        checkpoint=checkpoint, render=single_render, send=acknowledged_send, max_ids=writer.max_ids))
+                with self.assertRaises(delivery.DeliveryHold):
+                    asyncio.run(reconcile_checkpointed(writer, source, route, article_id="9", page=1,
+                        signature=held["partial"]["signature"], resolution="delivered", message_id="101"))
+                self.assertTrue(writer.data["candidate_news"][source]["partial"]["inflight"])
+                corrected = asyncio.run(reconcile_checkpointed(writer, source, route, article_id="9", page=1,
+                    signature=held["partial"]["signature"], resolution="delivered", message_id="4"))
+                complete = asyncio.run(delivery.deliver_oldest(corrected, source, route, as_of=NOW,
+                    checkpoint=checkpoint, render=single_render, send=acknowledged_send, max_ids=writer.max_ids))
+                self.assertEqual(complete["posted"]["9"]["messages"], ["4"])
+                self.assertEqual(len(acknowledged), 1)
+                self.assertEqual(delivery.ingest(source, route, complete, [row("1"), row("9")],
+                                                 max_ids=writer.max_ids)["pending"], [])
+                next_item = delivery.ingest(source, route, complete, [row("10", "2020-01-01")], max_ids=writer.max_ids)
+                async def next_send(page): return SimpleNamespace(ok=True, message_id="5", ambiguous=False)
+                asyncio.run(delivery.deliver_oldest(next_item, source, route, as_of=NOW,
+                    checkpoint=checkpoint, render=single_render, send=next_send, max_ids=writer.max_ids))
+                # The checkout base still has article 9 partially sent. Even a later
+                # checkpoint must preserve it for the ordinary-state publisher.
+                self.assertEqual(writer.data["candidate_news"][source]["posted"]["9"]["messages"], ["4"])
+                self.assertIn("signature", writer.data["candidate_news"][source]["posted"]["9"])
+                asyncio.run(writer.close())
+                self.assertTrue(asyncio.run(ExperimentalSharedPublisher(root, "test").publish()))
 
     def test_real_runner_accepts_extended_ledger_and_only_sends_backdated_new_id(self):
         settings = load_settings({"ENABLED_FEATURES": "news", "NEWS_GAMES": "silverpalace",

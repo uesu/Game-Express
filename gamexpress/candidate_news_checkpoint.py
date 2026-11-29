@@ -129,6 +129,7 @@ class IsolatedGitLedger:
         self.worktree = None
         self._temp = None
         self.data = None
+        self.protected_partials = {}
         self.poisoned = False
 
     def _git(self, root, *args):
@@ -170,6 +171,11 @@ class IsolatedGitLedger:
             if blob.returncode:
                 return False
             self.data = self._parse(blob.stdout)
+            # The ordinary-state publisher compares against the checkout base.
+            # Keep its partial article's details until this writer is closed.
+            self.protected_partials = {source: record["partial"]["id"]
+                                       for source, record in self.data["candidate_news"].items()
+                                       if record["partial"]}
             self._temp = tempfile.TemporaryDirectory(prefix="candidate-ledger-")
             self.worktree = Path(self._temp.name) / "worktree"
             added = self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD")
@@ -245,15 +251,15 @@ class IsolatedGitLedger:
         return ok
 
     def _encode_state(self, data):
-        """Preserve legacy v1; newer separate schema uses lossless archives."""
+        """Preserve legacy v1; upgraded separate schema uses bounded archives."""
         return _pack_shared_state(data) if data.get("schema") == 2 else data
 
-    def _encode_checkpoint_state(self, data, source, committed):
+    def _encode_checkpoint_state(self, data, source, committed, *, protected_ids=frozenset()):
         """Keep legacy v1 unchanged; preserve untouched extended encodings."""
         if data.get("schema") != 2:
             return self._encode_state(data)
         raw = _strict_json(committed)
-        packed = _pack_shared_state(data, sources={source})
+        packed = _pack_shared_state(data, sources={source}, protected_ids={source: protected_ids})
         for other in SOURCES - {source}:
             packed["candidate_news"][other] = copy.deepcopy(raw["candidate_news"][other])
         return packed
@@ -279,12 +285,24 @@ class IsolatedGitLedger:
             prior = self.data["candidate_news"].get(source)
             if prior is None:
                 return False
+            snapshot = copy.deepcopy(snapshot)
+            # The delivery loop may still hold the full pre-compaction snapshot.
+            # Preserve authoritative compacted markers, but never resurrect a missing ID.
+            for cid, entry in prior["posted"].items():
+                if entry.get("compacted") is True and cid in snapshot["posted"]:
+                    snapshot["posted"][cid] = entry
             _candidate_advance(prior, snapshot)
             new = copy.deepcopy(self.data)
-            new["candidate_news"][source] = copy.deepcopy(snapshot)
+            new["candidate_news"][source] = snapshot
             path = self.worktree / self.LEDGER
-            stored = self._encode_checkpoint_state(new, source, blob.stdout)
-            path.write_text(self._serialize_checkpoint_state(stored), encoding="utf-8")
+            protected = {prior["partial"]["id"]} if prior["partial"] else set()
+            if source in self.protected_partials:
+                protected.add(self.protected_partials[source])
+            stored = self._encode_checkpoint_state(new, source, blob.stdout, protected_ids=protected)
+            text = self._serialize_checkpoint_state(stored)
+            # Validate the exact canonical snapshot before committing it.
+            canonical = self._parse(text)
+            path.write_text(text, encoding="utf-8")
             if self._git(self.worktree, "add", "--", self.LEDGER).returncode:
                 return False
             staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
@@ -304,7 +322,7 @@ class IsolatedGitLedger:
             head = self._head(self.worktree)
             if not head or self._remote() != head:
                 return False
-            self.data = new
+            self.data = canonical
             return True
         except (OSError, ValueError, TypeError, subprocess.SubprocessError):
             return False
@@ -351,8 +369,8 @@ def _strict_json(content):
     return json.loads(content, object_pairs_hook=unique, parse_constant=invalid_constant)
 
 
-# Archives are used only inside shared state. Older runtimes cannot read v2;
-# rollback expands to v1 before splitting the state. These are hard safety bounds.
+# Archives are used in shared state and upgraded separate rollback. Older
+# runtimes cannot read them; these limits are hard safety bounds.
 _ARCHIVE_MAX_BYTES = 8 * 1024 * 1024
 _ARCHIVE_MIN_POSTED = 200
 _ARCHIVE_RETAIN_POSTED = 100
@@ -360,6 +378,10 @@ _ARCHIVE_CHUNK_RECORDS = 1000
 _ARCHIVE_TOTAL_BYTES = 48 * 1024 * 1024
 _ARCHIVE_EXPANDED_TOTAL_BYTES = 64 * 1024 * 1024
 _SHARED_FILE_MAX_BYTES = 64 * 1024 * 1024
+# Only completed records are eligible; unresolved/queued evidence is untouched.
+# Keep recent details for operations while retaining every older exact article ID.
+_ID_ONLY_TRIGGER = 20000
+_ID_ONLY_RETAIN = 1000
 
 
 def _archive_manifest(count, chunks):
@@ -434,11 +456,39 @@ def compact_completed(record, source, route, *, retain=100):
     return value
 
 
+def compact_completed_ids(record, source, route, *, protected_ids=frozenset()):
+    """Discard older completed signatures, retaining article and message IDs.
+
+    The previous state remains in Git history but is not relied on for deduplication.
+    Compacted markers are irreversible in the current snapshot and need upgraded readers.
+    """
+    value = _validate(record, source, route, max_ids=MAX_SHARED_IDS)
+    details = [cid for cid, entry in value["posted"].items() if entry.get("compacted") is not True]
+    details.sort(key=lambda cid: (int(value["posted"][cid]["messages"][0]), cid))
+    for cid in details[:max(0, len(details) - _ID_ONLY_RETAIN)]:
+        if cid not in protected_ids:
+            value["posted"][cid] = {"compacted": True, "messages": value["posted"][cid]["messages"]}
+    ids = sorted(cid for cid, entry in value["posted"].items() if entry.get("compacted") is True)
+    chunks = []
+    total_encoded = total_expanded = 0
+    for i in range(0, len(ids), _ARCHIVE_CHUNK_RECORDS):
+        chunk, expanded_size = _archive_chunk({cid: value["posted"].pop(cid) for cid in ids[i:i + _ARCHIVE_CHUNK_RECORDS]})
+        total_encoded += len(chunk["data"])
+        total_expanded += expanded_size
+        if total_encoded > _ARCHIVE_TOTAL_BYTES or total_expanded > _ARCHIVE_EXPANDED_TOTAL_BYTES:
+            raise ValueError("total archive size limit exceeded")
+        chunks.append(chunk)
+    value["version"] = 4
+    value["archive"] = {"format": "zlib-json-id-chunks-v1", "count": len(ids), "chunks": chunks,
+                        "sha256": _archive_manifest(len(ids), chunks)}
+    return value
+
+
 def expand_completed(record, source, route):
-    """Strictly decode v2 or segmented v3 into a fully validated v1 record."""
+    """Strictly decode v2/v3 evidence archives or v4 exact-ID archives."""
     if (not isinstance(record, dict)
             or set(record) != {"version", "source", "route", "pending", "posted", "partial", "archive"}
-            or type(record["version"]) is not int or record["version"] not in (2, 3)
+            or type(record["version"]) is not int or record["version"] not in (2, 3, 4)
             or not isinstance(record["posted"], dict)):
         raise ValueError("invalid archived candidate state")
     archive = record["archive"]
@@ -450,7 +500,8 @@ def expand_completed(record, source, route):
         archived, _ = _expand_archive_chunk({key: archive[key] for key in ("count", "sha256", "data")})
     else:
         if (not isinstance(archive, dict) or set(archive) != {"format", "count", "chunks", "sha256"}
-                or archive["format"] != "zlib-json-chunks-v1" or type(archive["count"]) is not int
+                or archive["format"] != ("zlib-json-id-chunks-v1" if record["version"] == 4 else "zlib-json-chunks-v1")
+                or type(archive["count"]) is not int
                 or not 0 <= archive["count"] <= MAX_SHARED_IDS or not isinstance(archive["chunks"], list)
                 or not isinstance(archive["sha256"], str)
                 or len(archive["chunks"]) > (MAX_SHARED_IDS + _ARCHIVE_CHUNK_RECORDS - 1) // _ARCHIVE_CHUNK_RECORDS):
@@ -476,6 +527,14 @@ def expand_completed(record, source, route):
             raise ValueError("invalid archive manifest")
     if set(archived) & set(record["posted"]):
         raise ValueError("duplicate archived IDs")
+    if record["version"] == 4:
+        if (any(not isinstance(entry, dict) or set(entry) != {"compacted", "messages"}
+                or entry["compacted"] is not True for entry in archived.values())
+                or any(isinstance(entry, dict) and "compacted" in entry for entry in record["posted"].values())):
+            raise ValueError("invalid exact-ID archive")
+    elif any(isinstance(entry, dict) and "compacted" in entry
+             for entry in (*archived.values(), *record["posted"].values())):
+        raise ValueError("invalid full-evidence archive")
     expanded = copy.deepcopy(record)
     del expanded["archive"]
     expanded["version"] = 1
@@ -483,34 +542,50 @@ def expand_completed(record, source, route):
     return _validate(expanded, source, route, max_ids=MAX_SHARED_IDS)
 
 
-def _pack_shared_state(value, *, sources=None):
-    """Compact selected shared records only when the result actually shrinks.
+def _pack_shared_state(value, *, sources=None, protected_ids=None):
+    """Pack completed history; only large histories lose older message details.
 
-    The working representation remains v1 and preserves all evidence. If an
-    archive cannot fit the bounded codec, fall back to bounded v1 rather than
-    jeopardize a final acknowledgement after a successful Discord POST.
+    Every exact article ID remains indexed. Queued and in-flight evidence is never
+    compacted. An incompatible size/codec error holds rather than dropping IDs;
+    small legacy-sized records may instead remain uncompressed.
     """
     stored = copy.deepcopy(value)
+    if protected_ids is None:
+        protected_ids = {}
+    if (not isinstance(protected_ids, dict) or not set(protected_ids) <= SOURCES
+            or any(not isinstance(ids, (set, frozenset)) for ids in protected_ids.values())):
+        raise ValueError("invalid protected candidate IDs")
     if sources is not None and (not isinstance(sources, (set, frozenset)) or not sources <= SOURCES):
         raise ValueError("invalid archive source selection")
     for source, record in stored["candidate_news"].items():
         _validate(record, source, record.get("route") if isinstance(record, dict) else None, max_ids=MAX_SHARED_IDS)
-        if ((sources is not None and source not in sources)
-                or (len(record["posted"]) < _ARCHIVE_MIN_POSTED
-                    and len(record["posted"]) + len(record["pending"]) <= 10000)):
+        if sources is not None and source not in sources:
+            continue
+        id_only = (len(record["posted"]) >= _ID_ONLY_TRIGGER
+                   or any(entry.get("compacted") is True for entry in record["posted"].values()))
+        if (not id_only and len(record["posted"]) < _ARCHIVE_MIN_POSTED
+                and len(record["posted"]) + len(record["pending"]) <= 10000):
             continue
         try:
-            packed = compact_completed(record, source, record["route"], retain=_ARCHIVE_RETAIN_POSTED)
+            packed = (compact_completed_ids(record, source, record["route"],
+                                            protected_ids=protected_ids.get(source, frozenset())) if id_only else
+                      compact_completed(record, source, record["route"], retain=_ARCHIVE_RETAIN_POSTED))
         except ValueError:
             # Above the legacy bound the segmented archive is mandatory: do not
             # create an oversized plain record that an old runtime cannot read.
-            if len(record["posted"]) + len(record["pending"]) > 10000:
+            if id_only or len(record["posted"]) + len(record["pending"]) > 10000:
                 raise
             continue
         plain_size = len(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True))
         packed_size = len(json.dumps(packed, indent=2, ensure_ascii=False, sort_keys=True))
-        if packed_size < plain_size or len(record["posted"]) + len(record["pending"]) > 10000:
-            if expand_completed(packed, source, record["route"]) != record:
+        if packed_size < plain_size or id_only or len(record["posted"]) + len(record["pending"]) > 10000:
+            expanded = expand_completed(packed, source, record["route"])
+            if id_only:
+                if (set(expanded["posted"]) != set(record["posted"])
+                        or expanded["pending"] != record["pending"] or expanded["partial"] != record["partial"]):
+                    raise ValueError("exact-ID archive round-trip mismatch")
+                _candidate_advance(record, expanded, allow_compaction=True)
+            elif expanded != record:
                 raise ValueError("archive round-trip mismatch")
             stored["candidate_news"][source] = packed
     return stored
@@ -538,10 +613,12 @@ def _parse_separate_state(content, *, expected_sources=None):
     routes = []
     for source, record in records.items():
         route = record.get("route") if isinstance(record, dict) else None
-        if value["schema"] == 2 and isinstance(record, dict) and type(record.get("version")) is int and record["version"] in (2, 3):
+        if value["schema"] == 2 and isinstance(record, dict) and type(record.get("version")) is int and record["version"] in (2, 3, 4):
             records[source] = expand_completed(record, source, route)
         else:
             _validate(record, source, route, max_ids=MAX_SHARED_IDS if value["schema"] == 2 else None)
+            if any("compacted" in entry for entry in record["posted"].values()):
+                raise ValueError("compacted entries require an exact-ID archive")
         routes.append(route)
     if value["schema"] == 2 and len(set(routes)) != len(expected):
         raise ValueError("candidate routes are not distinct")
@@ -591,9 +668,14 @@ def prepare_separate_state(shared_content, routes):
     del state["candidate_news_storage"]
     # An old separate runtime cannot represent more than 10,000 IDs. Keep the
     # legacy encoding whenever possible; otherwise require the upgraded reader.
-    extended = any(len(record["posted"]) + len(record["pending"]) > 10000 for record in records.values())
-    ledger = {"schema": 2 if extended else 1, "candidate_news": records}
-    return state, _pack_shared_state(ledger) if extended else ledger
+    extended = any(len(record["posted"]) + len(record["pending"]) > 10000
+                   or any(entry.get("compacted") is True for entry in record["posted"].values())
+                   for record in records.values())
+    # Preserve the latest validated encoding exactly; rollback must not trigger
+    # additional detail deletion merely because it changed storage mode.
+    stored_records = _strict_json(shared_content)["candidate_news"] if extended else records
+    ledger = {"schema": 2 if extended else 1, "candidate_news": copy.deepcopy(stored_records)}
+    return state, ledger
 
 
 def _parse_shared_state(content, *, expected_sources=None):
@@ -610,10 +692,12 @@ def _parse_shared_state(content, *, expected_sources=None):
     routes = []
     for source, record in records.items():
         route = record.get("route") if isinstance(record, dict) else None
-        if isinstance(record, dict) and type(record.get("version")) is int and record["version"] in (2, 3):
+        if isinstance(record, dict) and type(record.get("version")) is int and record["version"] in (2, 3, 4):
             records[source] = expand_completed(record, source, route)
         else:
             _validate(record, source, route, max_ids=MAX_SHARED_IDS)
+            if any("compacted" in entry for entry in record["posted"].values()):
+                raise ValueError("compacted entries require an exact-ID archive")
         routes.append(route)
     if len(set(routes)) != len(expected):
         raise ValueError("candidate routes are not distinct")
@@ -659,15 +743,19 @@ def prepare_candidate_source_addition(content, routes, new_source, *, storage):
     return result
 
 
-def _candidate_advance(before, after):
-    """Reject loss or replacement of committed candidate delivery evidence.
+def _candidate_advance(before, after, *, allow_compaction=False):
+    """Reject changes to committed delivery identities and incomplete evidence.
 
-    Both records must already be validated. Reviewed reconciliation may clear an
-    in-flight flag without adding a message when an operator proves it absent.
-    This check preserves evidence; it cannot independently prove a Discord outcome.
+    Both records must already be validated. Explicit compaction may remove only a
+    completed record's signature, retaining its exact message IDs. Reviewed
+    reconciliation may clear an in-flight flag when an operator proves it absent;
+    this check cannot independently prove a Discord outcome.
     """
     if (before["route"] != after["route"] or before["source"] != after["source"]
-            or any(after["posted"].get(cid) != record for cid, record in before["posted"].items())):
+            or any(after["posted"].get(cid) != record and not (
+                allow_compaction and after["posted"].get(cid) == {
+                    "compacted": True, "messages": record["messages"]})
+                for cid, record in before["posted"].items())):
         raise ValueError("candidate evidence changed or disappeared")
     remaining = {row["id"]: row for row in after["pending"]}
     if any(remaining.get(row["id"]) != row and row["id"] not in after["posted"] for row in before["pending"]):
@@ -681,7 +769,8 @@ def _candidate_advance(before, after):
                 raise ValueError("candidate partial evidence changed")
         else:
             completed = after["posted"].get(partial["id"])
-            if (not completed or completed["signature"] != partial["signature"]
+            if (not isinstance(completed, dict) or completed.get("signature") != partial["signature"]
+                    or not isinstance(completed.get("messages"), list)
                     or completed["messages"][:len(partial["messages"])] != partial["messages"]
                     or len(completed["messages"]) != partial["pages"]):
                 raise ValueError("candidate partial evidence disappeared")
@@ -705,7 +794,7 @@ def reconcile_shared_state(base_content, local_content, remote_content):
             != json.dumps(base_ordinary, sort_keys=True, ensure_ascii=False)):
         raise ValueError("remote ordinary state changed")
     for source in SOURCES:
-        _candidate_advance(base["candidate_news"][source], remote["candidate_news"][source])
+        _candidate_advance(base["candidate_news"][source], remote["candidate_news"][source], allow_compaction=True)
     result = copy.deepcopy(local)
     result["candidate_news"] = copy.deepcopy(remote["candidate_news"])
     return result
@@ -728,12 +817,12 @@ class ExperimentalSharedGitLedger(IsolatedGitLedger):
     def _encode_state(self, data):
         return _pack_shared_state(data)
 
-    def _encode_checkpoint_state(self, data, source, committed):
+    def _encode_checkpoint_state(self, data, source, committed, *, protected_ids=frozenset()):
         # _save has validated and compared the entire expanded committed state
         # with self.data. Preserve the original on-disk encodings for unchanged
         # sources; recompressing their archives at every page is unnecessary.
         raw = _strict_json(committed)
-        packed = _pack_shared_state(data, sources={source})
+        packed = _pack_shared_state(data, sources={source}, protected_ids={source: protected_ids})
         for other in SOURCES - {source}:
             packed["candidate_news"][other] = copy.deepcopy(raw["candidate_news"][other])
         return packed
@@ -800,7 +889,14 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
                 candidate_blob = self._git(self.root, "show", f"HEAD:{self.OLD_LEDGER}")
                 if candidate_blob.returncode:
                     return False
-                new_state = _pack_shared_state(prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes))
+                prepared = prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes)
+                original = _strict_json(candidate_blob.stdout)
+                if original["schema"] == 2:
+                    # Avoid deleting further details during a storage-only transition.
+                    prepared["candidate_news"] = copy.deepcopy(original["candidate_news"])
+                    new_state = prepared
+                else:
+                    new_state = _pack_shared_state(prepared)
                 new_ledger = None
             self._temp = tempfile.TemporaryDirectory(prefix="shared-migration-")
             self.worktree = Path(self._temp.name) / "worktree"

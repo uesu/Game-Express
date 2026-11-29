@@ -143,9 +143,16 @@ def _validate(state, source, route, *, max_ids=None):
             or set(pending_ids) & set(posted)):
         raise DeliveryHold("duplicate or excessive IDs")
     for cid, rec in posted.items():
-        if (not isinstance(cid, str) or not _ID.fullmatch(cid) or not isinstance(rec, dict)
-                or set(rec) != {"messages", "signature"} or not isinstance(rec["signature"], str) or not _SIGNATURE.fullmatch(rec["signature"])
-                or not isinstance(rec["messages"], list) or not rec["messages"]
+        if not isinstance(cid, str) or not _ID.fullmatch(cid) or not isinstance(rec, dict):
+            raise DeliveryHold("invalid posted record")
+        # Older completions may discard their signature, but retain exact article
+        # and Discord message IDs (including reconciliation's duplicate check).
+        compacted = (max_ids == MAX_SHARED_IDS and set(rec) == {"compacted", "messages"}
+                     and rec["compacted"] is True)
+        if (not compacted and (set(rec) != {"messages", "signature"}
+                              or not isinstance(rec["signature"], str) or not _SIGNATURE.fullmatch(rec["signature"]))):
+            raise DeliveryHold("invalid posted record")
+        if (not isinstance(rec["messages"], list) or not rec["messages"]
                 or any(not isinstance(mid, str) or not _ID.fullmatch(mid) for mid in rec["messages"])
                 or len(set(rec["messages"])) != len(rec["messages"])):
             raise DeliveryHold("invalid posted record")
