@@ -1650,5 +1650,5 @@ class RedditClient:
             for code in found_codes:
                 if code not in seen:
                     seen.add(code)
-                    hits.append(CodeHit(code, "reddit", None, url=e.get("url") or ""))
+                    hits.append(CodeHit(code, "reddit", None, url=(e.get("url") or "") if preserve_case else ""))
         return hits

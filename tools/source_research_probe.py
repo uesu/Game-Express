@@ -336,8 +336,11 @@ async def codes_runtime():
     import aiohttp
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from gamexpress.config import load_games, load_settings
     from gamexpress.http import Fetcher
-    from gamexpress.sources.codes import CodeSources
+    from gamexpress.sources.codes import CodeSources, extract_exact_social_codes
+    from gamexpress.sources.reddit import RedditClient
+    from gamexpress.sources.twitter import XClient
 
     async with aiohttp.ClientSession() as session:
         sources = CodeSources(Fetcher(session, timeout=15))
@@ -350,6 +353,35 @@ async def codes_runtime():
                 active = [h.code for h in hits if not h.expired]
                 expired = [h.code for h in hits if h.expired]
                 print(f"::notice title=Runtime {spec}::active={active} expired={expired}")
+
+        # Public, credential-free bounded checks: no relay settings or production secrets.
+        settings = load_settings({"INTAKE_READER": "off"})
+        settings.nitter_instances = settings.nitter_instances[:4]
+        settings.reddit_instances = settings.reddit_instances[:3]
+        x = XClient(sources.fetcher, settings)
+        reddit = RedditClient(sources.fetcher, settings)
+        games = load_games()
+
+        async def check_x(key):
+            try:
+                items = await asyncio.wait_for(x.official_code_items(
+                    games[key], lambda text: bool(extract_exact_social_codes(text)), int(time.time()) - 72 * 3600), 50)
+                print(f"::notice title=Runtime X {key}::timeline_reachable="
+                      f"{int(games[key].x_accounts[0].lower() in x.reachable)} accepted_codes={len(items)}")
+            except TimeoutError:
+                print(f"::notice title=Runtime X {key}::timed out in bounded public probe")
+
+        async def check_reddit(sub):
+            try:
+                hits = await asyncio.wait_for(reddit.community_codes(sub, preserve_case=True), 50)
+                print(f"::notice title=Runtime Reddit {sub}::"
+                      + ("unreachable" if hits is None else f"listing_reachable=1 code_hits={len(hits)}"))
+            except TimeoutError:
+                print(f"::notice title=Runtime Reddit {sub}::timed out in bounded public probe")
+
+        import time
+        await asyncio.gather(*(check_x(key) for key in ("nte", "endfield")),
+                             *(check_reddit(sub) for sub in ("NevernessToEverness", "Endfield", "ArknightsEndfield")))
 
 
 if __name__ == "__main__":
