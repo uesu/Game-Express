@@ -212,6 +212,8 @@ async def run_candidate_news(ctx):
         if standby_checkout is not None:
             await standby_checkout.close()
         ctx.warnings.append("Candidate news: authoritative ledger unavailable or stale; no posts")
+        for source in selected:
+            ctx.report.append(f"📰 {source} news: status=held, discovery and ledger counts unknown")
         return
     # Per-run counts, not lifetime delivery counts. Unknown stays unknown if a
     # route, ledger or snapshot cannot be checked. Candidate eligibility rules
@@ -229,6 +231,7 @@ async def run_candidate_news(ctx):
         # This drains multiple newly discovered articles without refetching a large
         # listing for every page; incomplete/failed sources are never blindly retried.
         snapshots = {}
+        capacity_warned = set()
         active = selected
         rounds = 0
         max_rounds = getattr(ctx, "candidate_max_rounds", None)
@@ -260,6 +263,13 @@ async def run_candidate_news(ctx):
                         ctx.warnings.append(f"{source} news: initialized route missing; source held")
                         continue
                     delivery._validate(prior, source, fingerprint)
+                    used = len(prior["posted"]) + len(prior["pending"])
+                    if used * 10 >= delivery.MAX_IDS * 9 and source not in capacity_warned:
+                        ctx.warnings.append(
+                            f"{source} news: ledger capacity {used}/{delivery.MAX_IDS}; "
+                            "approaching the hold limit, no automatic eviction"
+                        )
+                        capacity_warned.add(source)
                     if source not in snapshots:
                         snapshots[source] = await delivery.discover(ctx.fetcher, source)
                     state = delivery.ingest(source, fingerprint, prior, snapshots[source])

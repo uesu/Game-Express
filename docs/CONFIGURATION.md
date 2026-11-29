@@ -354,7 +354,12 @@ Verify that the three live channels are distinct and do not already contain deli
 untracked candidate instance. Do not initialize or activate if prior delivery history is uncertain.
 Normal candidate monitoring drains each checked snapshot in fair source rounds, until a shared
 best-effort ten-minute run budget or a hold. Pages already acknowledged are durable; a source with
-an uncertain result is not retried blindly. A candidate article may have up to 120 pages in total
+an uncertain result is not retried blindly. The candidate ledger retains IDs and message evidence;
+it does not automatically evict them. When a validated source record is at least 90% of the
+10,000-ID per-source limit (posted plus pending), the monitor warns in the run summary. Exceeding
+the limit holds the source; never delete IDs to make room without a separately validated plan.
+An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
+A candidate article may have up to 120 pages in total
 (subject to the shared character and media bounds); the existing-news `NEWS_EXPAND_MAX_PAGES`
 setting does not lower this candidate-only bound. Articles exceeding a safety bound are held, not excerpted.
 

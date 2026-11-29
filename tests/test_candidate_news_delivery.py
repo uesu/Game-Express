@@ -81,6 +81,40 @@ class Storage:
 
 
 class CandidateDeliveryTests(unittest.TestCase):
+    def test_combined_file_is_not_a_drop_in_replacement_for_isolated_ledger(self):
+        ledger = IsolatedGitLedger(ROOT, "test")
+        combined = {"schema": 1, "codes": {"genshin": {}}, "candidate_news": {}}
+        with self.assertRaises(ValueError):
+            ledger._parse(json.dumps(combined))
+
+    def test_old_combined_checkpoint_also_publishes_unrelated_memory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "work"
+            remote = Path(tmp) / "remote.git"
+            root.mkdir()
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            path = root / "state/state.json"
+            path.write_text('{"schema":1,"codes":{}}\n', encoding="utf-8")
+            git("add", "state/state.json")
+            git("commit", "-m", "initial")
+            git("remote", "add", "origin", str(remote))
+            git("push", "origin", "HEAD:refs/heads/test")
+            state = State.load(path)
+            state.data["codes"]["genshin"] = {"synthetic": {"status": "unrelated"}}
+            snapshot = delivery.ingest("silverpalace", ROUTE, None, [row("1")])
+            self.assertTrue(asyncio.run(GitCheckpoint(root, state, "silverpalace", "test")(snapshot)))
+            remote_state = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(remote_state["codes"]["genshin"]["synthetic"]["status"], "unrelated")
+            self.assertEqual(remote_state["candidate_news"]["silverpalace"], snapshot)
+
     def test_git_checkpoint_persists_to_same_remote_branch_and_rejects_unpushed_work(self):
         branch = "arena/98b5f4e1-game-express"
         with tempfile.TemporaryDirectory() as tmp:
@@ -1153,6 +1187,53 @@ asyncio.run(main())
         self.assertFalse(ctx.warnings)
         self.assertEqual(ctx.report, ["📰 Silver Palace news: discovered=2, new=2, attempted=2, completed=2, "
                                       "pending-observed=0, recorded=2, status=caught-up"])
+
+    def test_summary_reports_unavailable_ledger_without_discovery_or_sends(self):
+        settings = load_settings({"NEWS_GAMES": "silverpalace,nte", "NEWS_CANDIDATES_BACKFILL": "1"})
+        ctx = SimpleNamespace(settings=settings, active=True, report=[], warnings=[])
+
+        class Ledger:
+            def __init__(self, *args): pass
+            async def open(self): return False
+
+        async def unexpected(*args, **kwargs):
+            raise AssertionError("unavailable ledger must not discover or deliver")
+
+        with (patch.object(runner, "authoritative_branch", return_value="test"),
+              patch.object(runner, "IsolatedGitLedger", Ledger),
+              patch.object(delivery, "discover", unexpected), patch.object(delivery, "send_candidate_once", unexpected)):
+            asyncio.run(runner.run_candidate_news(ctx))
+        self.assertEqual(len(ctx.report), 2)
+        self.assertTrue(all("status=held, discovery and ledger counts unknown" in text for text in ctx.report))
+        self.assertTrue(any("unavailable or stale" in text for text in ctx.warnings))
+
+    def test_summary_warns_near_capacity_without_mutating_caught_up_ledger(self):
+        settings = load_settings({"NEWS_GAMES": "silverpalace", "NEWS_CANDIDATES_BACKFILL": "1",
+                                  "DISCORD_WEBHOOK_NEWS_SILVERPALACE": HOOK})
+        route = delivery.destination(settings, "silverpalace")[1]
+        record = empty_record("silverpalace", route)
+        record["posted"] = {str(i): {"messages": [str(100 + i)], "signature": "a" * 64} for i in (1, 2)}
+        before = copy.deepcopy(record)
+        ctx = SimpleNamespace(settings=settings, active=True, now=NOW, fetcher=None,
+                              webhook=SimpleNamespace(session=None), report=[], warnings=[])
+
+        class Ledger:
+            def __init__(self, *args):
+                self.data = {"candidate_news": {"silverpalace": record}}
+                self.poisoned = False
+            async def open(self): return True
+            async def close(self): pass
+            async def checkpoint(self, *args): raise AssertionError("summary must not checkpoint")
+
+        async def discover(*args): return [row("1"), row("2")]
+        with (patch.object(runner, "authoritative_branch", return_value="test"),
+              patch.object(runner, "IsolatedGitLedger", Ledger),
+              patch.object(delivery, "MAX_IDS", 2), patch.object(delivery, "discover", discover)):
+            asyncio.run(runner.run_candidate_news(ctx))
+        self.assertEqual(record, before)
+        self.assertEqual(ctx.warnings, ["silverpalace news: ledger capacity 2/2; approaching the hold limit, no automatic eviction"])
+        self.assertIn("status=caught-up", ctx.report[0])
+        self.assertNotIn(HOOK, " ".join(ctx.report + ctx.warnings))
 
     def test_normal_runner_finishes_more_than_three_pages_and_honours_deadline(self):
         settings = load_settings({"NEWS_GAMES": "silverpalace", "NEWS_CANDIDATES_BACKFILL": "1",
