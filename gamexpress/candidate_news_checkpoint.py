@@ -13,6 +13,7 @@ import binascii
 import copy
 import hashlib
 import json
+import math
 import secrets
 import subprocess
 import zlib
@@ -224,7 +225,7 @@ class IsolatedGitLedger:
             path = self.worktree / self.LEDGER
             if state_dir.is_symlink() or not state_dir.is_dir() or path.exists() or path.is_symlink():
                 return False
-            path.write_text(json.dumps(new, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            path.write_text(json.dumps(new, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
             if self._git(self.worktree, "add", "--", self.LEDGER).returncode:
                 return False
             staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
@@ -265,7 +266,7 @@ class IsolatedGitLedger:
         return packed
 
     def _serialize_checkpoint_state(self, data):
-        text = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        text = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
         if data.get("schema") == 2 and len(text.encode("utf-8")) > _SHARED_FILE_MAX_BYTES:
             raise ValueError("candidate ledger size limit exceeded")
         return text
@@ -366,7 +367,13 @@ def _strict_json(content):
     def invalid_constant(_value):
         raise ValueError("non-finite JSON number")
 
-    return json.loads(content, object_pairs_hook=unique, parse_constant=invalid_constant)
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("non-finite JSON number")
+        return number
+
+    return json.loads(content, object_pairs_hook=unique, parse_constant=invalid_constant, parse_float=finite_float)
 
 
 # Archives are used in shared state and upgraded separate rollback. Older
@@ -871,7 +878,7 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
                     or self._git(self.root, "diff", "--cached", "--quiet").returncode):
                 return False
             for path in (self.LEDGER, self.OLD_LEDGER):
-                entry = self._git(self.root, "ls-tree", "HEAD", "--", path)
+                entry = self._git(self.root, "ls-tree", expected_head, "--", path)
                 working = self.root / path
                 if entry.returncode or working.is_symlink() or working.parent.is_symlink():
                     return False
@@ -880,13 +887,13 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
                         return False
                 elif not entry.stdout.startswith(b"100644 blob ") or not working.is_file():
                     return False
-            state_blob = self._git(self.root, "show", f"HEAD:{self.LEDGER}")
+            state_blob = self._git(self.root, "show", f"{expected_head}:{self.LEDGER}")
             if state_blob.returncode:
                 return False
             if rollback:
                 new_state, new_ledger = prepare_separate_state(state_blob.stdout, routes)
             else:
-                candidate_blob = self._git(self.root, "show", f"HEAD:{self.OLD_LEDGER}")
+                candidate_blob = self._git(self.root, "show", f"{expected_head}:{self.OLD_LEDGER}")
                 if candidate_blob.returncode:
                     return False
                 prepared = prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes)
@@ -900,13 +907,13 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
                 new_ledger = None
             self._temp = tempfile.TemporaryDirectory(prefix="shared-migration-")
             self.worktree = Path(self._temp.name) / "worktree"
-            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), expected_head).returncode:
                 return False
             state_text = self._serialize_checkpoint_state(new_state) if not rollback else (
-                json.dumps(new_state, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+                json.dumps(new_state, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n")
             (self.worktree / self.LEDGER).write_text(state_text, encoding="utf-8")
             if rollback:
-                ledger_text = json.dumps(new_ledger, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+                ledger_text = json.dumps(new_ledger, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
                 if new_ledger.get("schema") == 2 and len(ledger_text.encode("utf-8")) > _SHARED_FILE_MAX_BYTES:
                     return False
                 (self.worktree / self.OLD_LEDGER).write_text(ledger_text, encoding="utf-8")
@@ -969,7 +976,7 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
     def _never_recorded(self, source):
         """Check reachable full history; external or force-pushed evidence is unknowable."""
         shallow = self._git(self.root, "rev-parse", "--is-shallow-repository")
-        history = self._git(self.root, "log", "--all", "--format=%H", "--", self.MAIN, self.SEPARATE)
+        history = self._git(self.root, "log", "--all", "--full-history", "--format=%H", "--", self.MAIN, self.SEPARATE)
         commits = history.stdout.splitlines()
         if (shallow.returncode or shallow.stdout.strip() != b"false" or history.returncode
                 or not commits or len(commits) > self.MAX_HISTORY_COMMITS):
@@ -1018,7 +1025,7 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
                     or self._git(self.root, "diff", "--cached", "--quiet").returncode):
                 return False
             for path in (self.MAIN, self.SEPARATE):
-                entry = self._git(self.root, "ls-tree", "HEAD", "--", path)
+                entry = self._git(self.root, "ls-tree", expected_head, "--", path)
                 working = self.root / path
                 if entry.returncode or working.is_symlink() or working.parent.is_symlink():
                     return False
@@ -1027,7 +1034,7 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
                         return False
                 elif not entry.stdout.startswith(b"100644 blob ") or not working.is_file():
                     return False
-            main_blob = self._git(self.root, "show", f"HEAD:{self.MAIN}")
+            main_blob = self._git(self.root, "show", f"{expected_head}:{self.MAIN}")
             if main_blob.returncode:
                 return False
             if storage == "separate":
@@ -1035,7 +1042,7 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
                 if not _valid_main_state(main) or "candidate_news_storage" in main or "candidate_news" in main:
                     return False
                 path = self.SEPARATE
-                blob = self._git(self.root, "show", f"HEAD:{path}")
+                blob = self._git(self.root, "show", f"{expected_head}:{path}")
                 if blob.returncode:
                     return False
                 content = blob.stdout
@@ -1046,9 +1053,9 @@ class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
                 return False
             self._temp = tempfile.TemporaryDirectory(prefix="candidate-add-source-")
             self.worktree = Path(self._temp.name) / "worktree"
-            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), expected_head).returncode:
                 return False
-            text = json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+            text = json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
             if (storage == "shared" or result.get("schema") == 2) and len(text.encode("utf-8")) > _SHARED_FILE_MAX_BYTES:
                 return False
             (self.worktree / path).write_text(text, encoding="utf-8")

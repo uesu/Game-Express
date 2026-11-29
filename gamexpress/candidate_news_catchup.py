@@ -114,8 +114,10 @@ async def run_from_environment():
             settings.games_filter = {source}
             ctx = SimpleNamespace(settings=settings, active=True, now=int(time.time()), fetcher=fetcher,
                                   webhook=SimpleNamespace(session=session), report=[], warnings=[],
-                                  candidate_deadline=deadline, candidate_max_rounds=1)
+                                  candidate_capacity_advisories=[], candidate_deadline=deadline, candidate_max_rounds=1)
             await runner.run_candidate_news(ctx)
+            for advisory in ctx.candidate_capacity_advisories:
+                print(advisory, flush=True)
             if ctx.warnings or not ctx.report:
                 raise CatchupHold(f"{source}: held; inspect ledger before resuming")
             print(f"{source}: {ctx.report[-1]}", flush=True)

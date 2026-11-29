@@ -272,10 +272,12 @@ async def run_candidate_news(ctx):
                     delivery._validate(prior, source, fingerprint, max_ids=capacity)
                     used = len(prior["posted"]) + len(prior["pending"])
                     if used * 10 >= capacity * 9 and source not in capacity_warned:
-                        ctx.warnings.append(
-                            f"{source} news: ledger capacity {used}/{capacity}; "
-                            "approaching the hold limit, no automatic eviction"
-                        )
+                        advisory = (f"{source} news: ledger capacity {used}/{capacity}; "
+                                    "approaching the hold limit, no automatic eviction")
+                        # Attended catch-up treats warnings as holds; this capacity
+                        # advisory is informational until a real bound is reached.
+                        destination = getattr(ctx, "candidate_capacity_advisories", ctx.warnings)
+                        destination.append(advisory)
                         capacity_warned.add(source)
                     if source not in snapshots:
                         snapshots[source] = await delivery.discover(ctx.fetcher, source)

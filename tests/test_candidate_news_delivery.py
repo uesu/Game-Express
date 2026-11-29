@@ -326,6 +326,35 @@ class CandidateDeliveryTests(unittest.TestCase):
                     self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True, expected_head=lost_head)))
                     self.assertEqual(git("ls-remote", "origin", "refs/heads/test").split()[0].decode(), lost_head)
 
+    def test_source_history_scan_follows_non_first_parent_of_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            (root / "state/state.json").write_text('{"schema":1}')
+            ledger = initialized_ledger(INITIAL_ROUTES)
+            path = root / "state/candidate_news.json"
+            path.write_text(json.dumps(ledger))
+            git("add", "state")
+            git("commit", "-m", "base")
+            base = git("rev-parse", "HEAD").decode().strip()
+            base_tree = git("rev-parse", "HEAD^{tree}").decode().strip()
+            ledger["candidate_news"]["future"] = {"untracked": True}
+            path.write_text(json.dumps(ledger))
+            git("add", "state/candidate_news.json")
+            side_tree = git("write-tree").decode().strip()
+            side = git("commit-tree", side_tree, "-p", base, "-m", "prior source").decode().strip()
+            merge = git("commit-tree", base_tree, "-p", base, "-p", side, "-m", "merge without source").decode().strip()
+            git("reset", "--hard", merge)
+            default = git("log", "--all", "--format=%H", "--", "state/state.json", "state/candidate_news.json").decode()
+            self.assertNotIn(side, default)  # default path-history simplification hides the evidence
+            self.assertFalse(ExperimentalCandidateSourceAddition(root, "test")._never_recorded("future"))
+            self.assertTrue(ExperimentalCandidateSourceAddition(root, "test")._never_recorded("genuinely-new"))
+
     def test_future_source_ambiguous_accepted_push_poisoned_and_requires_remote_inspection(self):
         sources = delivery.SOURCES | {"future"}
         spec = delivery.CandidateSource("Future", "Future", delivery.silverpalace, "date")
@@ -1240,8 +1269,70 @@ class CandidateDeliveryTests(unittest.TestCase):
                 convert(routes=routes)
         with self.assertRaises(ValueError):
             prepare_shared_state('{"schema":1,"schema":1}', json.dumps(ledger), INITIAL_ROUTES)
+        for raw in ('{"schema":1,"other":NaN}', '{"schema":1,"other":1e500}',
+                    '{"schema":1,"other":-1e500}'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                prepare_shared_state(raw, json.dumps(ledger), INITIAL_ROUTES)
+        self.assertEqual(checkpoint_module._strict_json('{"number":1.5}')["number"], 1.5)
         with self.assertRaises(ValueError):
-            prepare_shared_state('{"schema":1,"other":NaN}', json.dumps(ledger), INITIAL_ROUTES)
+            ExperimentalSharedGitLedger(ROOT, "test")._serialize_checkpoint_state({"schema": 1, "bad": float("inf")})
+
+    def test_transition_head_race_never_overwrites_newer_remote(self):
+        for operation in ("migrate", "rollback", "add-source"):
+            with self.subTest(operation=operation), tempfile.TemporaryDirectory() as tmp:
+                root, remote = Path(tmp) / "work", Path(tmp) / "remote.git"
+                root.mkdir()
+                def git(*args, cwd=root):
+                    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+                git("init", "--bare", str(remote))
+                git("init", "-b", "test")
+                git("config", "user.name", "Test")
+                git("config", "user.email", "test@example.invalid")
+                git("remote", "add", "origin", str(remote))
+                (root / "state").mkdir()
+                ledger = initialized_ledger(INITIAL_ROUTES)
+                state = {"schema": 1, "news": {"before": True}}
+                if operation == "rollback":
+                    state = prepare_shared_state(json.dumps(state), json.dumps(ledger), INITIAL_ROUTES)
+                else:
+                    (root / "state/candidate_news.json").write_text(json.dumps(ledger))
+                (root / "state/state.json").write_text(json.dumps(state))
+                git("add", "state")
+                git("commit", "-m", "approved")
+                git("push", "origin", "test")
+                head = git("rev-parse", "HEAD").decode().strip()
+                writer = (ExperimentalCandidateSourceAddition(root, "test") if operation == "add-source" else
+                          ExperimentalSharedRollback(root, "test") if operation == "rollback" else
+                          ExperimentalSharedMigration(root, "test"))
+                real_git = writer._git
+                advanced = []
+                def racing_git(cwd, *args, _advanced=advanced, _state=state, _root=root, _real_git=real_git, _git=git):
+                    if args[:2] == ("worktree", "add") and not _advanced:
+                        changed = copy.deepcopy(_state)
+                        changed["news"]["newer"] = True
+                        (_root / "state/state.json").write_text(json.dumps(changed))
+                        _git("add", "state/state.json")
+                        _git("commit", "-m", "concurrent state")
+                        _git("push", "origin", "test")
+                        _advanced.append(_git("rev-parse", "HEAD").decode().strip())
+                    return _real_git(cwd, *args)
+                with patch.object(writer, "_git", side_effect=racing_git):
+                    if operation == "add-source":
+                        sources = delivery.SOURCES | {"future"}
+                        spec = delivery.CandidateSource("Future", "Future", delivery.silverpalace, "date")
+                        with (patch.object(delivery, "SOURCES", sources), patch.object(checkpoint_module, "SOURCES", sources),
+                              patch.object(checkpoint_module, "CANDIDATE_SOURCE_ADDITION_ALLOWLIST", frozenset({"future"})),
+                              patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec})):
+                            ok = asyncio.run(writer.add_source({**INITIAL_ROUTES, "future": "d" * 16}, "future",
+                                storage="separate", expected_head=head, writers_paused=True, evidence_verified=True))
+                    elif operation == "rollback":
+                        ok = asyncio.run(writer.rollback(INITIAL_ROUTES, expected_head=head, writers_paused=True))
+                    else:
+                        ok = asyncio.run(writer.migrate(INITIAL_ROUTES, expected_head=head, writers_paused=True))
+                self.assertFalse(ok)
+                self.assertEqual(len(advanced), 1)
+                self.assertEqual(git("--git-dir", str(remote), "rev-parse", "refs/heads/test").decode().strip(), advanced[0])
+                self.assertTrue(json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))["news"]["newer"])
 
     def test_shared_migration_atomic_and_rollback_preparation_keeps_later_records(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2859,7 +2950,10 @@ class CandidateDeliveryTests(unittest.TestCase):
     def test_shared_attended_catchup_integrates_runner_and_local_git_without_discord(self):
         self._exercise_attended_catchup("shared")
 
-    def _exercise_attended_catchup(self, storage):
+    def test_attended_catchup_capacity_advisory_does_not_hold_other_sources(self):
+        self._exercise_attended_catchup("separate", near_capacity=True)
+
+    def _exercise_attended_catchup(self, storage, *, near_capacity=False):
         branch = "arena/98b5f4e1-game-express"
         hooks = {"nte": HOOK,
                  "endfield": "https://discord.com/api/webhooks/222222222222222222/bbbbbbbbbbbbbbbbbbbb",
@@ -2914,15 +3008,20 @@ class CandidateDeliveryTests(unittest.TestCase):
                 return SimpleNamespace(ok=True, ambiguous=False, message_id=str(1000 + len(sends)))
 
             def no_post(*args, **kwargs): raise AssertionError("real network POST forbidden")
+            output = io.StringIO()
             with (patch.dict("os.environ", env, clear=True), patch.object(catchup, "ROOT", seed),
                   patch.object(runner, "ROOT", seed), patch.object(runner, "authoritative_branch", return_value=branch),
                   patch.object(catchup, "MIN_SOURCE_INTERVAL", 0), patch.object(delivery, "discover", discover),
+                  patch.object(delivery, "MAX_IDS", 2 if near_capacity else delivery.MAX_IDS),
                   patch.object(delivery, "render_candidate_animated", render), patch.object(delivery, "send_candidate_once", send),
-                  patch("aiohttp.ClientSession.post", no_post), contextlib.redirect_stdout(io.StringIO())):
+                  patch("aiohttp.ClientSession.post", no_post), contextlib.redirect_stdout(output)):
                 asyncio.run(catchup.run_from_environment())
                 self.assertEqual(sends, list(catchup.SOURCES) * 2)
                 final = json.loads(git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:{state_file}"))
                 self.assertTrue(all(len(final["candidate_news"][source]["posted"]) == 2 for source in hooks))
+                if near_capacity:
+                    self.assertIn("approaching the hold limit", output.getvalue())
+                    return
                 rows["endfield"].append({"id": "3", "title": "Official 3", "ts": NOW - 7})
                 ambiguous[0] = True
                 with self.assertRaises(catchup.CatchupHold):
