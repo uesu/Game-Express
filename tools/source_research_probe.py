@@ -366,22 +366,22 @@ async def codes_runtime():
             try:
                 items = await asyncio.wait_for(x.official_code_items(
                     games[key], lambda text: bool(extract_exact_social_codes(text)), int(time.time()) - 72 * 3600), 50)
-                print(f"::notice title=Runtime X {key}::timeline_reachable="
-                      f"{int(games[key].x_accounts[0].lower() in x.reachable)} accepted_codes={len(items)}")
+                return (f"X {key}: timeline_reachable={int(games[key].x_accounts[0].lower() in x.reachable)} "
+                        f"accepted_codes={len(items)}")
             except TimeoutError:
-                print(f"::notice title=Runtime X {key}::timed out in bounded public probe")
+                return f"X {key}: timed out"
 
         async def check_reddit(sub):
             try:
                 hits = await asyncio.wait_for(reddit.community_codes(sub, preserve_case=True), 50)
-                print(f"::notice title=Runtime Reddit {sub}::"
-                      + ("unreachable" if hits is None else f"listing_reachable=1 code_hits={len(hits)}"))
+                return f"Reddit {sub}: " + ("unreachable" if hits is None else f"code_hits={len(hits)}")
             except TimeoutError:
-                print(f"::notice title=Runtime Reddit {sub}::timed out in bounded public probe")
+                return f"Reddit {sub}: timed out"
 
         import time
-        await asyncio.gather(*(check_x(key) for key in ("nte", "endfield")),
-                             *(check_reddit(sub) for sub in ("NevernessToEverness", "Endfield", "ArknightsEndfield")))
+        social = await asyncio.gather(*(check_x(key) for key in ("nte", "endfield")),
+                                      *(check_reddit(sub) for sub in ("NevernessToEverness", "Endfield", "ArknightsEndfield")))
+        print("::notice title=Runtime social sources::" + " | ".join(social))
 
 
 if __name__ == "__main__":
