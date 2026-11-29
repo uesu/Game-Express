@@ -28457,6 +28457,8 @@ def test_code_only_games_route_and_cards():
         rendered = json.dumps(payload)
         assert game.name in rendered and "NTEKokushi" in rendered and "in-game" in rendered
         assert '\"label\": \"Redeem\"' not in rendered
+    assert games["endfield"].subreddits == ["Endfield"]
+    assert "reddit-case:ArknightsEndfield" not in games["endfield"].codes["sources"]
     s = settings(DISCORD_WEBHOOK_CODES_ENDFIELD=HOOK, GAME="nte")
     assert not active_code_games([], games, s)
     pc = cards.codes_card(games["endfield"], [{"code": "ENDFIELD4PC"}], s, gconfig.Ping(), 1)
@@ -28596,6 +28598,7 @@ def test_nte_fandom_case_rows_status_and_freshness():
     assert csrc.parse_nte_fandom(response("2026-10-06T00:35:51Z"), now) is None
     assert csrc.parse_nte_fandom(response("2026-11-10T00:00:00Z", wiki.replace(" 23:59 UTC", "")), now) is None
     assert csrc.parse_nte_fandom(response("2026-11-10T00:00:00Z", wiki.replace("|No", "|Maybe", 1)), now) is None
+    assert csrc.parse_nte_fandom(response("2026-11-10T00:00:00Z", wiki.replace("2026-11-01", "2026-02-31")), now) is None
     assert csrc.parse_nte_fandom({"query": {"pages": {}}}, now) is None
 
 
@@ -28617,6 +28620,13 @@ def test_exact_social_parser_and_explicit_deadlines():
     good = replace(past, text="New code: NTEKokushi\nExpires November 12, 2026 23:59 UTC")
     good_hit = codeposter.official_hits_from_items([good], preserve_case=True, now=t)[0]
     assert not good_hit.expired and good_hit.expires_at > t
+    for deadline in ("November 12, 2026 11:59 PM UTC", "February 31, 2026 23:59 UTC",
+                     "November 12, 2026 23:59 UTC+14:30", "November 12, 2026 23:59 UTC+oops",
+                     "November 12, 2026 UTC", "November 12, 2026 UTC and November 13, 2026 UTC"):
+        rejected = replace(past, text="New code: NTEKokushi\nExpires " + deadline)
+        assert codeposter.official_hits_from_items([rejected], preserve_case=True, now=t)[0].expired
+    assert csrc.social_expiry("Expires November 12, 2026 23:59 UTC+8", t)[1] == int(
+        datetime(2026, 11, 12, 15, 59, 59, tzinfo=timezone.utc).timestamp())
 
 
 def test_code_only_official_social_silent_seed_then_send_once():
@@ -28651,6 +28661,9 @@ def test_code_only_x_verifies_detail_and_does_not_join_other_pipelines():
             tid = url.rsplit("/", 1)[-1]
             if tid == "3":
                 return {"tweet": {"author": "bad", "created_timestamp": "bad"}}
+            if tid == "4":
+                return {"tweet": {"author": {"screen_name": "NTE_GL"}, "text": "New code: NTEKokushi",
+                                  "created_timestamp": 1789300000}}
             return {"tweet": {"id": tid, "author": {"screen_name": "NTE_GL" if tid == "1" else "someone_else"},
                               "text": "New code: NTEKokushi", "created_timestamp": 1789300000}}
 
@@ -28659,7 +28672,7 @@ def test_code_only_x_verifies_detail_and_does_not_join_other_pipelines():
 
     async def timeline(account):
         assert account == "NTE_GL"
-        return [{"id": str(i), "text": "New code: NTEKokushi", "ts": 1789300000} for i in (1, 2, 3)]
+        return [{"id": str(i), "text": "New code: NTEKokushi", "ts": 1789300000} for i in (1, 2, 3, 4)]
 
     client.timeline = timeline
     with tempfile.TemporaryDirectory() as tmp:

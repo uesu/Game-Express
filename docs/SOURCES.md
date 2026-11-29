@@ -636,13 +636,14 @@ with one body image and unchanged production state; the test is locked against r
   MediaWiki revision API were accessible to the page-fetching service. Its revision timestamp was
   `2026-10-06T00:35:51Z`; it lists codes active that Gachafeed says expired. The new case-preserving
   table parser rejects revisions older than seven days and malformed or time-zone-ambiguous dates;
-  revision age is not proof that any fresh revision is accurate. Page editors and upstream sites
+  valid explicit time/offset; revision age is not proof that any fresh revision is accurate. Page editors and upstream sites
   retain their own credit; independence is not assumed.
 - The code-only draft uses the existing relay/Redlib reader for `NevernessToEverness`, `Endfield`
-  and `ArknightsEndfield`, and the existing X engine for official accounts
+  and the existing X engine for official accounts
   [NTE_GL](https://nte.perfectworld.com/en/article/news/gamebroad/20260611/262669.html) and
   [AKEndfield](https://endfield.gryphline.com/en-us/news/5229). X requires author-matched external
-  detail and explicit labelled text, and ignores unknown deadlines; image-only/ambiguous cases can
+  detail (from third-party providers, not cryptographic authentication) and explicit labelled text,
+  and ignores unknown deadlines; image-only/ambiguous cases can
   be missed. Community posts are not official and can cite the same tracker: a November Reddit
   [example](https://www.reddit.com/r/ArknightsEndfield/comments/1xspnxa/arknights_endfield_redemption_codes/)
   explicitly credits Game8. No added tracker is activated for existing healthy HoYoverse/WuWa
@@ -767,12 +768,15 @@ with one body image and unchanged production state; the test is locked against r
   News-Express Twitter V3 code includes `NTE_GL`, `AKEndfield` and `SilverPalace_EN`; its Reddit
   V3 defaults include the three *leak* targets separately. Repository code does not prove live
   secrets or Devvit settings, and an intake record is not proof of delivery to an output channel.
-  The guarded Feature 2 code-only draft now scopes the three named Reddit targets and the two X
+  The guarded Feature 2 code-only draft now scopes `NevernessToEverness`, `Endfield` and the two X
   accounts; schedule/maintenance/ordinary news remain isolated. No Reddit author is promoted to
   official merely by posting in a community. The current News-Express repository's default Devvit
   list includes `NevernessToEverness` and `Endfield`, but not `ArknightsEndfield`; live settings
-  cannot be independently enumerated here. A recent actual relay record is consumed first, but for
-  these three new targets an absent record triggers the fallback fleet even if quiet inference is
+  cannot be independently enumerated here. [News-Express #163](https://github.com/uesu/News-Express/pull/163)
+  removed `ArknightsEndfield` from the default relay list; installed Devvit settings are persistent
+  and must be changed separately. The operator confirms removing that unofficial subreddit for now,
+  so this draft no longer requests it. A recent actual relay record is consumed first, but for
+  these two new targets an absent record triggers the fallback fleet even if quiet inference is
   enabled; another subreddit's coverage is not assumed to prove theirs. Mocked relay-to-code tests
   are not evidence of live delivery or continual per-target health.
 

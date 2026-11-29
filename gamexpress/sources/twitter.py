@@ -448,7 +448,7 @@ class XClient:
 
 
     async def official_code_items(self, game: Game, want: Callable[[str], bool], since_ts: int) -> list[Item]:
-        """Only accept code posts whose independent detail explicitly identifies the author.
+        """Only accept code posts whose third-party detail explicitly matches ID and author.
 
         Unlike ordinary schedule lookup, do not infer an author from a Nitter status URL.
         """
@@ -458,26 +458,28 @@ class XClient:
         picked = [(account, e) for account, tl in zip(game.x_accounts, timelines) for e in tl
                   if e.get("ts") and e["ts"] >= since_ts and want(e.get("text") or "")][:10]
 
-        async def authenticated_detail(entry):
+        async def matched_detail(entry):
             for name, url in FX_SOURCES:
                 data = await self.fetcher.get_json(url.format(id=entry["id"]), source=name,
                                                    headers={"User-Agent": X_UA}, retries=0)
                 tweet = data.get("tweet") if isinstance(data, dict) else None
-                if isinstance(tweet, dict) and isinstance(tweet.get("author"), dict) and tweet["author"].get("screen_name"):
+                if (isinstance(tweet, dict) and str(tweet.get("id") or "") == str(entry["id"])
+                        and isinstance(tweet.get("author"), dict) and tweet["author"].get("screen_name")):
                     try:
                         return _from_fx(tweet, entry["id"])
                     except (TypeError, ValueError):
                         continue
             data = await self.fetcher.get_json(VXTWITTER_URL.format(id=entry["id"]), source="vxtwitter",
                                                headers={"User-Agent": X_UA}, retries=0)
-            if isinstance(data, dict) and data.get("user_screen_name"):
+            if (isinstance(data, dict) and str(data.get("tweetID") or "") == str(entry["id"])
+                    and data.get("user_screen_name")):
                 try:
                     return _from_vx(data, entry["id"])
                 except (TypeError, ValueError):
                     pass
             return None
 
-        details = await asyncio.gather(*(authenticated_detail(e) for _, e in picked))
+        details = await asyncio.gather(*(matched_detail(e) for _, e in picked))
         items = []
         for (account, entry), detail in zip(picked, details):
             if (not detail or str(detail.get("author") or "").lower() != account.lower()

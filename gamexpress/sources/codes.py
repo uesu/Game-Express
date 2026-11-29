@@ -553,17 +553,44 @@ def extract_exact_social_codes(text: str) -> list[str]:
     return out[:10]
 
 
+def _strict_zoned_expiry(text: str, now: float) -> tuple[bool, int | None]:
+    """Parse a single unambiguous 24-hour date and UTC/GMT offset, or reject it."""
+    dates = list(_ISO_DATE.finditer(text)) + list(_NAMED_DATE.finditer(text))
+    zones = list(re.finditer(r"\b(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?\b", text, re.I))
+    if (len(dates) != 1 or len(zones) != 1 or re.search(
+            r"\b(?:AM|PM|PST|PDT|PT|EST|EDT|ET|Pacific|Eastern)\b", text, re.I)):
+        return True, None
+    zone = zones[0]
+    if re.match(r"\s*[+\-:]", text[zone.end():]):
+        return True, None  # malformed or truncated offset, not plain UTC
+    if zone.group(2) and (int(zone.group(2)) > 14 or int(zone.group(3) or 0) > 59
+                          or (int(zone.group(2)) == 14 and int(zone.group(3) or 0))):
+        return True, None
+    date = dates[0]
+    try:
+        if date.re is _ISO_DATE:
+            y, month, day = map(int, date.group(1, 2, 3))
+        else:
+            y, month, day = int(date[3]), _MONTHS[date[1][:3].lower()], int(date[2])
+        if not date[4]:
+            return True, None  # do not invent a date-only end-of-day convention
+        hh, minute = int(date[4]), int(date[5])
+        if not 2020 <= y <= 2100:
+            return True, None
+        datetime(y, month, day, hh, minute)
+    except (ValueError, KeyError):
+        return True, None
+    return parse_expiry(text.upper(), now)
+
+
 def social_expiry(text: str, now: float) -> tuple[bool, int | None]:
     """Require a parseable, explicitly zoned deadline if the post mentions one."""
-    match = re.search(r"(?i)\b(?:expires?|expiration|valid until|redeem before|ends?)\b([^\n]{0,120})", text or "")
-    if not match:
+    matches = list(re.finditer(r"(?i)\b(?:expires?|expiration|valid until|redeem before|ends?)\b([^\n]{0,120})", text or ""))
+    if not matches:
         return False, None
-    tail = match.group(1)
-    zone = re.search(r"\b(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?\b", tail, re.I)
-    if not zone or (zone.group(2) and (int(zone.group(2)) > 14 or int(zone.group(3) or 0) > 59)):
-        return True, None  # ambiguous deadline: do not publish as active
-    expired, until = parse_expiry(tail.upper(), now)
-    return (expired, until) if until is not None else (True, None)
+    if len(matches) != 1:
+        return True, None
+    return _strict_zoned_expiry(matches[0].group(1), now)
 
 
 def parse_nte_fandom(data, now: float | None = None) -> list[CodeHit] | None:
@@ -609,7 +636,12 @@ def parse_nte_fandom(data, now: float | None = None) -> list[CodeHit] | None:
                 return None
             if (_ISO_DATE.search(expiry) or _NAMED_DATE.search(expiry)) and not re.search(r"\b(?:UTC|GMT)\b", expiry, re.I):
                 return None  # the NTE wiki does not establish a default time zone
-            expired, until = parse_expiry(expiry.upper(), now)
+            if _ISO_DATE.search(expiry) or _NAMED_DATE.search(expiry):
+                expired, until = _strict_zoned_expiry(expiry, now)
+                if until is None:
+                    return None
+            else:
+                expired, until = parse_expiry(expiry.upper(), now)
             hits.append(CodeHit(code, "fandom", _wiki_rewards([cells[1]]),
                                 expired=index == 1 or flag == "yes" or expired, expires_at=until,
                                 url="https://neverness-to-everness.fandom.com/wiki/Redemption_Codes"))
