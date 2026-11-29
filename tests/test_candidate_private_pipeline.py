@@ -81,6 +81,72 @@ class SharedGitProbeTests(unittest.TestCase):
                 asyncio.run(exercise(root, "probe", "123"))
 
 
+class SharedWebhookProbeTests(unittest.TestCase):
+    def test_private_probe_workflow_is_branch_scoped_and_only_uses_private_webhook(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/source_research_probe.yml").read_text())
+        job = workflow["jobs"]["shared-webhook-probe"]
+        self.assertIn("shared-webhook-probe", job["if"])
+        self.assertIn("uesu/Game-Express", job["if"])
+        self.assertIn("refs/heads/arena/98b5f4e1-game-express", job["if"])
+        self.assertIn("github.run_attempt == 1", job["if"])
+        self.assertEqual(job["permissions"], {"contents": "write"})
+        self.assertEqual(job["steps"][-1]["env"]["FEATURE3_TEST_WEBHOOK"], "${{ secrets.FEATURE3_TEST_WEBHOOK }}")
+        self.assertNotIn("secrets.DISCORD_WEBHOOK", json.dumps(job))
+        self.assertFalse(job["concurrency"]["cancel-in-progress"])
+
+    def test_private_claim_is_durable_and_cannot_repeat(self):
+        from tools import shared_webhook_probe as probe
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            remote, root = tmp / "remote.git", tmp / "work"
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True).stdout
+            git(tmp, "init", "--bare", str(remote))
+            git(tmp, "clone", str(remote), str(root))
+            git(root, "checkout", "-b", "test")
+            (root / "tools").mkdir()
+            (root / probe.LOCK).write_text('{"status":"fresh"}')
+            git(root, "add", probe.LOCK)
+            git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "seed")
+            git(root, "push", "origin", "test")
+            with patch.object(probe, "BRANCH", "test"):
+                probe.claim(root, "123")
+                saved = json.loads(git(root, "show", "HEAD:" + probe.LOCK))
+                self.assertEqual(saved, {"status": "claimed", "run": "123"})
+                self.assertEqual(git(root, "ls-remote", "origin", "refs/heads/test").split()[0],
+                                 git(root, "rev-parse", "HEAD").strip())
+                with self.assertRaises(ValueError):
+                    probe.claim(root, "124")
+
+    def test_shared_private_rehearsal_uses_one_send_and_preserves_replay(self):
+        from gamexpress.discord import SendResult
+        from tools.shared_webhook_probe import exercise
+
+        sent = []
+        async def send(page):
+            sent.append(page)
+            return SendResult(True, 200, message_id="123456789")
+        asyncio.run(exercise("c" * 16, send))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Private shared-state rehearsal", json.dumps(sent[0], ensure_ascii=False))
+
+    def test_shared_private_rehearsal_never_retries_uncertain_send(self):
+        from gamexpress.candidate_news_delivery import DeliveryHold
+        from gamexpress.discord import SendResult
+        from tools.shared_webhook_probe import exercise
+
+        sent = []
+        async def send(page):
+            sent.append(page)
+            return SendResult(False, 500, ambiguous=True, error="uncertain")
+        with self.assertRaises(DeliveryHold):
+            asyncio.run(exercise("c" * 16, send))
+        self.assertEqual(len(sent), 1)
+
+
 class PrivateHarnessTests(unittest.TestCase):
     def test_real_local_git_checkpoint_and_restart_with_mock_discord(self):
         nte = {"id": "252475", "title": "Test", "date": "2024-08-30",

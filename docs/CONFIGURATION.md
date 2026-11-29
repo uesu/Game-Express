@@ -370,7 +370,11 @@ if it would not shrink the record or the bounded codec cannot hold it; the 10,00
 still applies and history still grows. The decoder rejects ambiguous or corrupt archives. Rollback
 expands the current archive to v1 in the separate ledger, preserving later deliveries; never
 simply revert to old code while shared v2 archives exist. Separate-file operation remains v1.
-This archive integration requires further release validation and has not been deployed.
+This archive integration requires further release validation and has not been deployed. A
+[development Actions rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228156178)
+exercised the shared Git migration, archived checkpoints, stale-writer hold, ordinary-state
+publication, latest-state rollback and replay against synthetic fixture files using authenticated
+GitHub writes. Its send was simulated; it did not contact Discord or the production state files.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.
@@ -388,10 +392,13 @@ preview/delivery date gates and summary labels; it does not enroll or activate t
 Give it a distinct dedicated route. The offline-only `prepare_candidate_source_addition` helper
 can prepare exactly one new route-bound record in either storage format, after validating all
 existing routes and preserving packed archives and in-flight evidence. It does not prove the
-new destination has no untracked delivery history, pause writers, or persist anything. An attended,
-reviewed atomic Git transition and deployment procedure still need to be provided for that future
-source; never rerun first-install initialization. Current shared-state validation requires exactly
-the registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
+new destination has no untracked delivery history, pause writers, or persist anything. The draft
+`ExperimentalCandidateSourceAddition` provides an attended, no-send, exact-head Git transition
+for one source in either storage mode, but it is not exposed as an operator workflow or validated
+for production. It requires writer-pause and independent-evidence attestations; an uncertain push
+must be inspected, never blindly retried. A reviewed operator workflow and deployment procedure
+are still needed for the future source; never rerun first-install initialization. Current shared-state
+validation requires exactly the registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
 backdated IDs, duplicate prevention, page-level interruption/recovery, concurrent checkpoints and
 rollback, then validate an isolated private route and the deployment procedure before activation.
 Feature 1, 2 or 4 integration is separate from candidate news registration.

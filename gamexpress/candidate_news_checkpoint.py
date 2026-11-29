@@ -717,6 +717,90 @@ class ExperimentalSharedRollback(ExperimentalSharedMigration):
         return ok
 
 
+class ExperimentalCandidateSourceAddition(IsolatedGitLedger):
+    """Attended, no-send addition of one registered source to the latest ledger.
+
+    The caller must independently verify the new destination has no untracked
+    deliveries and pause every writer. Failed pushes can have succeeded remotely;
+    inspect the authority before retrying. This does not deploy source code.
+    """
+
+    MAIN = "state/state.json"
+    SEPARATE = "state/candidate_news.json"
+
+    def _add_source(self, routes, new_source, *, storage, expected_head, writers_paused, evidence_verified):
+        import tempfile
+
+        try:
+            if (self.poisoned or self.worktree is not None or writers_paused is not True
+                    or evidence_verified is not True or storage not in ("separate", "shared")
+                    or not isinstance(expected_head, str) or not isinstance(self.branch, str) or not self.branch):
+                return False
+            current = self._git(self.root, "symbolic-ref", "--quiet", "--short", "HEAD")
+            head = self._head(self.root)
+            if (current.returncode or current.stdout.strip() != self.branch.encode()
+                    or self._git(self.root, "check-ref-format", "--branch", self.branch).returncode
+                    or not head or head.decode() != expected_head or self._remote() != head
+                    or self._git(self.root, "diff", "--quiet").returncode
+                    or self._git(self.root, "diff", "--cached", "--quiet").returncode):
+                return False
+            for path in (self.MAIN, self.SEPARATE):
+                entry = self._git(self.root, "ls-tree", "HEAD", "--", path)
+                working = self.root / path
+                if entry.returncode or working.is_symlink() or working.parent.is_symlink():
+                    return False
+                if path == self.SEPARATE and storage == "shared":
+                    if entry.stdout or working.exists():
+                        return False
+                elif not entry.stdout.startswith(b"100644 blob ") or not working.is_file():
+                    return False
+            main_blob = self._git(self.root, "show", f"HEAD:{self.MAIN}")
+            if main_blob.returncode:
+                return False
+            if storage == "separate":
+                main = _strict_json(main_blob.stdout)
+                if not _valid_main_state(main) or "candidate_news_storage" in main or "candidate_news" in main:
+                    return False
+                path = self.SEPARATE
+                blob = self._git(self.root, "show", f"HEAD:{path}")
+                if blob.returncode:
+                    return False
+                content = blob.stdout
+            else:
+                path, content = self.MAIN, main_blob.stdout
+            result = prepare_candidate_source_addition(content, routes, new_source, storage=storage)
+            self._temp = tempfile.TemporaryDirectory(prefix="candidate-add-source-")
+            self.worktree = Path(self._temp.name) / "worktree"
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
+                return False
+            (self.worktree / path).write_text(
+                json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            if self._git(self.worktree, "add", "--", path).returncode:
+                return False
+            staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
+            if staged.returncode or staged.stdout != path.encode() + b"\0":
+                return False
+            commit = self._git(self.worktree, "-c", "user.name=github-actions[bot]",
+                               "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                               "commit", "-m", f"auto: add candidate source {secrets.token_hex(16)} [skip ci]")
+            if commit.returncode or self._git(self.worktree, "push", "origin", f"HEAD:refs/heads/{self.branch}").returncode:
+                return False
+            final = self._head(self.worktree)
+            return final is not None and self._remote() == final
+        except (OSError, ValueError, TypeError, UnicodeError, subprocess.SubprocessError):
+            return False
+
+    async def add_source(self, routes, new_source, *, storage, expected_head, writers_paused=False,
+                         evidence_verified=False):
+        ok = await asyncio.to_thread(self._add_source, routes, new_source, storage=storage,
+                                     expected_head=expected_head, writers_paused=writers_paused,
+                                     evidence_verified=evidence_verified)
+        if not ok:
+            self.poisoned = True
+        await asyncio.to_thread(self._close)
+        return ok
+
+
 class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
     """Publish ordinary monitor state after checkpoints in shared-file mode.
 

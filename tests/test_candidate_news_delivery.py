@@ -28,6 +28,7 @@ from gamexpress import candidate_news_delivery as delivery  # noqa: E402
 from gamexpress import candidate_news_recovery as recovery  # noqa: E402
 from gamexpress import candidate_news_runner as runner  # noqa: E402
 from gamexpress.candidate_news_checkpoint import (  # noqa: E402
+    ExperimentalCandidateSourceAddition,
     ExperimentalSharedGitLedger,
     ExperimentalSharedMigration,
     ExperimentalSharedPublisher,
@@ -202,6 +203,117 @@ class CandidateDeliveryTests(unittest.TestCase):
                 prepare_candidate_source_addition(json.dumps(damaged), routes, "future", storage="shared")
             with self.assertRaises(ValueError):
                 prepare_candidate_source_addition(json.dumps(original), routes, "future", storage="wrong")
+
+    def test_attended_future_source_git_addition_preserves_existing_state(self):
+        old_sources = delivery.SOURCES
+        sources = old_sources | {"future"}
+        spec = delivery.CandidateSource("Future", "Future", delivery.silverpalace, "date")
+        routes = {**INITIAL_ROUTES, "future": "d" * 16}
+        for mode in ("separate", "shared"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "work"
+                remote = Path(tmp) / "remote.git"
+                root.mkdir()
+                def git(*args, cwd=root):
+                    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
+                git("init", "--bare", str(remote))
+                git("init", "-b", "test")
+                git("remote", "add", "origin", str(remote))
+                (root / "state").mkdir()
+                prior = initialized_ledger(INITIAL_ROUTES)
+                prior["candidate_news"]["silverpalace"]["posted"] = {
+                    str(i): {"messages": [str(10000 + i)], "signature": f"{i:064x}"}
+                    for i in range(1, 251)}
+                main = {"schema": 1, "news": {"important": {"messages": ["123"]}}}
+                if mode == "shared":
+                    main = _pack_shared_state(prepare_shared_state(json.dumps(main), json.dumps(prior), INITIAL_ROUTES))
+                else:
+                    (root / "state/candidate_news.json").write_text(json.dumps(prior))
+                (root / "state/state.json").write_text(json.dumps(main))
+                git("add", "state")
+                git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "seed")
+                git("push", "origin", "test")
+                head = git("rev-parse", "HEAD").decode().strip()
+                with (patch.object(delivery, "SOURCES", sources), patch.object(checkpoint_module, "SOURCES", sources),
+                      patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec})):
+                    async def add(*, checkout=root, storage=mode, original_head=head, **kwargs):
+                        return await ExperimentalCandidateSourceAddition(checkout, "test").add_source(
+                            routes, "future", storage=storage, expected_head=kwargs.pop("expected_head", original_head), **kwargs)
+                    self.assertFalse(asyncio.run(add(writers_paused=False, evidence_verified=True)))
+                    self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=False)))
+                    self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True, expected_head="0" * 40)))
+                    state_path = root / "state/state.json"
+                    original_main = state_path.read_bytes()
+                    state_path.write_text('{"schema":1,"dirty":true}')
+                    self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True)))
+                    state_path.write_bytes(original_main)
+                    if mode == "shared":
+                        stray = root / "state/candidate_news.json"
+                        stray.write_text("{}")
+                        self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True)))
+                        stray.unlink()
+                    self.assertEqual(git("ls-remote", "origin", "refs/heads/test").split()[0].decode(), head)
+                    self.assertTrue(asyncio.run(add(writers_paused=True, evidence_verified=True)))
+                    git("fetch", "origin", "test")
+                    new_head = git("rev-parse", "FETCH_HEAD").decode().strip()
+                    path = "state/state.json" if mode == "shared" else "state/candidate_news.json"
+                    self.assertEqual(git("diff", "--name-only", head, new_head).decode().splitlines(), [path])
+                    result = json.loads(git("show", f"{new_head}:{path}"))
+                    old = main if mode == "shared" else prior
+                    for source in old_sources:
+                        self.assertEqual(result["candidate_news"][source], old["candidate_news"][source])
+                    self.assertEqual(result["candidate_news"]["future"], empty_record("future", routes["future"]))
+                    if mode == "separate":
+                        self.assertEqual(json.loads(git("show", f"{new_head}:state/state.json")), main)
+                    else:
+                        self.assertEqual(result["news"], main["news"])
+                    # An old checkout or a second attempt against the updated state is held.
+                    self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True)))
+                    git("merge", "--ff-only", "FETCH_HEAD")
+                    self.assertFalse(asyncio.run(add(writers_paused=True, evidence_verified=True, expected_head=new_head)))
+
+    def test_future_source_ambiguous_accepted_push_poisoned_and_requires_remote_inspection(self):
+        sources = delivery.SOURCES | {"future"}
+        spec = delivery.CandidateSource("Future", "Future", delivery.silverpalace, "date")
+        routes = {**INITIAL_ROUTES, "future": "d" * 16}
+        with tempfile.TemporaryDirectory() as tmp:
+            root, remote = Path(tmp) / "work", Path(tmp) / "remote.git"
+            root.mkdir()
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("remote", "add", "origin", str(remote))
+            (root / "state").mkdir()
+            (root / "state/state.json").write_text('{"schema":1}')
+            prior = initialized_ledger(INITIAL_ROUTES)
+            (root / "state/candidate_news.json").write_text(json.dumps(prior))
+            git("add", "state")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "seed")
+            git("push", "origin", "test")
+            head = git("rev-parse", "HEAD").decode().strip()
+            writer = ExperimentalCandidateSourceAddition(root, "test")
+            real_git = writer._git
+            def uncertain(cwd, *args):
+                completed = real_git(cwd, *args)
+                if args[0] == "push" and completed.returncode == 0:
+                    return subprocess.CompletedProcess(completed.args, 1, b"", b"")
+                return completed
+            with (patch.object(delivery, "SOURCES", sources), patch.object(checkpoint_module, "SOURCES", sources),
+                  patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec}), patch.object(writer, "_git", uncertain)):
+                ok = asyncio.run(writer.add_source(routes, "future", storage="separate", expected_head=head,
+                                                   writers_paused=True, evidence_verified=True))
+                self.assertFalse(ok)
+                self.assertTrue(writer.poisoned)
+                self.assertFalse(asyncio.run(writer.add_source(routes, "future", storage="separate", expected_head=head,
+                                                              writers_paused=True, evidence_verified=True)))
+                git("fetch", "origin", "test")
+                remote_head = git("rev-parse", "FETCH_HEAD").decode().strip()
+                self.assertNotEqual(remote_head, head)
+                current = json.loads(git("show", f"{remote_head}:state/candidate_news.json"))
+                self.assertEqual(current["candidate_news"]["future"], empty_record("future", routes["future"]))
+                for source in delivery.SOURCES - {"future"}:
+                    self.assertEqual(current["candidate_news"][source], prior["candidate_news"][source])
 
     def test_offline_archive_preserves_exact_evidence_and_rejects_corruption(self):
         state = empty_record("silverpalace", ROUTE)
