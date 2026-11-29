@@ -4951,7 +4951,10 @@ class SharedRunGuardTests(unittest.TestCase):
                   patch("gamexpress.config.ROOT", root), patch.object(monitor, "run_news", ordinary),
                   patch.object(runner, "run_candidate_news", new_callable=AsyncMock) as candidate):
                 asyncio.run(checkpoint_module.begin_monitor_run(root, settings))
-                context = asyncio.run(monitor.run_once(settings, games_all={}, overrides={}, session=session))
+                # The tested hold emits Actions annotations; keep simulated errors
+                # out of the real CI job's annotation stream.
+                with contextlib.redirect_stdout(io.StringIO()):
+                    context = asyncio.run(monitor.run_once(settings, games_all={}, overrides={}, session=session))
                 assert context.errors and context.webhook.unconfirmed_post
                 assert session.calls == 1
                 candidate.assert_not_awaited()
