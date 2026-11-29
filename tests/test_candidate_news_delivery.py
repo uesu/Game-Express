@@ -1772,6 +1772,18 @@ class CandidateDeliveryTests(unittest.TestCase):
               self.assertRaises(delivery.DeliveryHold)):
             asyncio.run(recovery.run_from_environment())
 
+    def test_private_candidate_probe_installs_yaml_for_workflow_tests(self):
+        import yaml
+
+        path = ROOT / ".github/workflows/source_research_probe.yml"
+        if not path.exists() and not (ROOT / "tools").is_dir():
+            self.skipTest("development-only probe workflow not present in production checkout")
+        job = yaml.safe_load(path.read_text())["jobs"]["candidate-pipeline"]
+        install = next(step["run"] for step in job["steps"] if step.get("name") == "Install dependencies")
+        self.assertIn("pyyaml", install.lower())
+        self.assertIn("python tests/test_candidate_news_delivery.py", next(
+            step["run"] for step in job["steps"] if step.get("name") == "Offline candidate delivery checks"))
+
     def test_recovery_workflow_shares_monitor_concurrency_and_has_no_send_step(self):
         import yaml
 

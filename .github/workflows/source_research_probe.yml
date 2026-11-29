@@ -303,7 +303,7 @@ jobs:
         with:
           python-version: '3.15.2'
       - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
+        run: python -m pip install -q -r requirements.txt pyyaml
       - name: Offline candidate delivery checks
         run: |
           python tests/test_candidate_news_delivery.py
