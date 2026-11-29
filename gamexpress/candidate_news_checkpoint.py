@@ -225,15 +225,27 @@ class IsolatedGitLedger:
             head = self._head(self.root)
             if not head or self._remote() != head:
                 return False
-            directory = self._git(self.root, "ls-tree", "HEAD", "--", "state")
-            existing = self._git(self.root, "ls-tree", "HEAD", "--", self.LEDGER)
+            revision = head.decode()
+            directory = self._git(self.root, "ls-tree", revision, "--", "state")
+            existing = self._git(self.root, "ls-tree", revision, "--", self.LEDGER)
+            main_tree = self._git(self.root, "ls-tree", revision, "--", "state/state.json")
             history = self._git(self.root, "log", "--all", "--format=%H", "--", self.LEDGER)
             if (directory.returncode or not directory.stdout.startswith(b"040000 tree ")
-                    or existing.returncode or existing.stdout or history.returncode or history.stdout):
+                    or existing.returncode or existing.stdout or main_tree.returncode or history.returncode or history.stdout):
                 return False
+            if main_tree.stdout:
+                if not main_tree.stdout.startswith(b"100644 blob "):
+                    return False
+                blob = self._git(self.root, "show", f"{revision}:state/state.json")
+                if blob.returncode:
+                    return False
+                main = _strict_json(blob.stdout)
+                if (not isinstance(main, dict) or "candidate_news" in main
+                        or "candidate_news_storage" in main or _SHARED_RUN_HOLD in main):
+                    return False
             self._temp = tempfile.TemporaryDirectory(prefix="candidate-ledger-init-")
             self.worktree = Path(self._temp.name) / "worktree"
-            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), "HEAD").returncode:
+            if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), revision).returncode:
                 return False
             state_dir = self.worktree / "state"
             path = self.worktree / self.LEDGER
@@ -872,6 +884,8 @@ def reconcile_shared_state(base_content, local_content, remote_content):
     base = _parse_shared_state(base_content)
     local = _parse_shared_state(local_content)
     remote = _parse_shared_state(remote_content)
+    if local.get(_SHARED_RUN_HOLD) != base.get(_SHARED_RUN_HOLD):
+        raise ValueError("monitor modified the committed run hold")
     if local["candidate_news"] != base["candidate_news"]:
         raise ValueError("monitor modified candidate records")
     remote_ordinary = {k: v for k, v in remote.items() if k != "candidate_news"}
@@ -1363,7 +1377,9 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
             if base_blob.returncode or remote_blob.returncode:
                 return False
             merged = reconcile_shared_state(base_blob.stdout, local, remote_blob.stdout)
-            hold = merged.get(_SHARED_RUN_HOLD)
+            # Reconciliation proves the remote hold matches the base and the
+            # local snapshot did not alter it. Authorize only from the remote.
+            hold = _strict_json(remote_blob.stdout).get(_SHARED_RUN_HOLD)
             if hold is not None:
                 if not _valid_run_token(self.expected_run) or hold != self.expected_run:
                     return False

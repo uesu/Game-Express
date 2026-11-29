@@ -289,6 +289,8 @@ async def deliver_oldest(state, source, route, *, as_of, checkpoint, render, sen
                 raise DeliveryHold("acknowledgement capacity check failed; no POST") from exc
             if reserved is not True:
                 raise DeliveryHold("acknowledgement capacity unavailable; no POST")
+            if can_start_page is not None and not can_start_page():
+                return state
         partial["inflight"] = True
         await persist()
         try:

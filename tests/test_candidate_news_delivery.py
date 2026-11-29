@@ -4582,6 +4582,23 @@ class SharedRunGuardTests(unittest.TestCase):
             remote_state = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
             assert remote_state["candidate_news_monitor_hold"] == "123:1"
             git(root, "pull", "--ff-only", "origin", "test")
+            # Neither a forged token nor removing the local hold may authorize
+            # publishing against a different committed owner.
+            path = root / "state/state.json"
+            committed = json.loads(path.read_text(encoding="utf-8"))
+            for forged, expected, release_flag in (("124:1", "124:1", True), (None, None, False),
+                                                    (None, "123:1", True)):
+                local = copy.deepcopy(committed)
+                if forged is None:
+                    del local["candidate_news_monitor_hold"]
+                else:
+                    local["candidate_news_monitor_hold"] = forged
+                path.write_text(json.dumps(local), encoding="utf-8")
+                publisher = ExperimentalSharedPublisher(root, "test", expected_run=expected, release_hold=release_flag)
+                assert not asyncio.run(publisher.publish())
+                saved = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
+                assert saved["candidate_news_monitor_hold"] == "123:1"
+            git(root, "checkout", "--", "state/state.json")
             # Direct CLI execution must fail before State.load can replace corrupt
             # shared data with an empty state and launch ordinary features.
             from gamexpress import __main__ as cli
@@ -4669,8 +4686,8 @@ class SharedRunGuardTests(unittest.TestCase):
         assert result.ambiguous and not result.ok
         assert client.unconfirmed_post
         again = asyncio.run(client.send(HOOK, payload("2")))
-        assert not again.ok and again.ambiguous
-        assert session.calls == 1
+        assert not again.ok and not again.ambiguous
+        assert client.unconfirmed_post and session.calls == 1
         # Even an HTTP success without a trustworthy message ID cannot be used
         # to mark the ordinary delivery as acknowledged.
         for status, body in ((204, ""), (200, '{"id":"not-a-message-id"}')):
@@ -4942,6 +4959,58 @@ class SharedRunGuardTests(unittest.TestCase):
                     asyncio.run(publish_monitor_state(root, settings, run_succeeded=False))
             saved = json.loads(git(root, "--git-dir", str(remote), "show", "test:state/state.json"))
             assert saved["candidate_news_monitor_hold"] == "789:1"
+
+
+    def test_initialize_refuses_shared_or_ambiguous_committed_state(self):
+        shared = prepare_shared_state('{"schema":1,"codes":{}}',
+                                      json.dumps(initialized_ledger(INITIAL_ROUTES)), INITIAL_ROUTES)
+        for content in (json.dumps(shared), '{"candidate_news_storage":"shared-v1"}',
+                        '{"candidate_news":{}}', '{"candidate_news_monitor_hold":"123:1"}',
+                        '{"schema":1,"schema":2}', '[]'):
+            with self.subTest(content=content[:60]), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                root, remote = base / "root", base / "remote.git"
+                root.mkdir()
+                def git(where, *args):
+                    return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True).stdout
+                git(base, "init", "--bare", str(remote))
+                git(root, "init", "-b", "test")
+                git(root, "config", "user.name", "Test")
+                git(root, "config", "user.email", "test@example.invalid")
+                (root / "state").mkdir()
+                (root / "state/state.json").write_text(content, encoding="utf-8")
+                git(root, "add", "state")
+                git(root, "commit", "-m", "initial")
+                git(root, "remote", "add", "origin", str(remote))
+                git(root, "push", "origin", "HEAD:refs/heads/test")
+                before = git(root, "rev-parse", "HEAD")
+                writer = IsolatedGitLedger(root, "test")
+                assert not asyncio.run(writer.initialize_empty(INITIAL_ROUTES))
+                assert writer.poisoned
+                assert git(root, "--git-dir", str(remote), "rev-parse", "refs/heads/test") == before
+                assert not git(root, "--git-dir", str(remote), "ls-tree", "test", "--", "state/candidate_news.json")
+
+    def test_expired_deadline_after_reservation_never_persists_intent_or_posts(self):
+        state = delivery.ingest("silverpalace", ROUTE, None, [row("1")])
+        store, sends, checks, reservations = Storage(), [], [], []
+        def can_start():
+            checks.append(True)
+            return len(checks) == 1
+        async def reserve(snapshot):
+            reservations.append(snapshot)
+            return True
+        async def render(_row): return [payload("1")]
+        async def send(page):
+            sends.append(page)
+            return SimpleNamespace(ok=True, message_id="101", ambiguous=False)
+        result = asyncio.run(delivery.deliver_oldest(state, "silverpalace", ROUTE, as_of=NOW,
+                                                    checkpoint=store.checkpoint, render=render, send=send,
+                                                    can_start_page=can_start, reserve_ack=reserve))
+        assert len(checks) == 2 and len(reservations) == 1
+        assert not sends and len(store.states) == 2
+        assert store.states[-1] == result
+        assert result["partial"] and not result["partial"]["inflight"]
+        assert result["pending"][0]["id"] == "1" and result["posted"] == {}
 
 
 if __name__ == "__main__":

@@ -345,7 +345,8 @@ class WebhookClient:
         files: dict[str, bytes] | None = None,
     ) -> SendResult:
         if self.strict_posts and self.unconfirmed_post:
-            return SendResult(False, 0, error="shared run held after unconfirmed POST", ambiguous=True)
+            # This request was blocked locally; only the earlier POST is uncertain.
+            return SendResult(False, 0, error="shared run held after unconfirmed POST", ambiguous=False)
         base, keep = _split(webhook_url)
         q = urlencode({"wait": "true", "with_components": "true", **keep})
         result = await self._request(

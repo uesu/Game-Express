@@ -26263,6 +26263,72 @@ def test_reveal_distinct_timestamps_in_same_run_and_ambiguous_hold():
         assert ctx.state.news_record("wuwa")["records"]["3"]["ambiguous"] is True
 
 
+def test_shared_blocked_news_post_is_not_marked_ambiguous_or_reveal_delivered():
+    from unittest.mock import patch
+
+    from gamexpress.discord import WebhookClient
+    from gamexpress.runner import run_news
+    from gamexpress.sources import kuro
+
+    class Response:
+        def __init__(self, status, body):
+            self.status, self.body = status, body
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def text(self): return self.body
+
+    class Session:
+        def __init__(self, status, body):
+            self.status, self.body, self.calls = status, body, []
+        def request(self, *args, **kwargs):
+            self.calls.append((args, kwargs))
+            return Response(self.status, self.body)
+
+    role = "987654321098765432"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, NEWS_ENABLED="1", NEWS_GAMES="wuwa", NEWS_REVEAL_PING="1", PING_NEWS_REVEAL=role,
+                       DISCORD_WEBHOOK_NEWS_WUWA="https://discord.com/api/webhooks/100000000000000099/ww_tok")
+        reveal_ping_games(ctx, "wuwa")
+        ctx.now = 1793240000
+        with patch.object(kuro, "discover_news", return_value=[]):
+            asyncio.run(run_news(ctx))
+        ctx.now += 600
+        rows = [{"id": "1", "ts": ctx.now - 301}, {"id": "2", "ts": ctx.now - 1}]
+        def article(_f, _g, row):
+            name = "Stella" if row["id"] == "1" else "Vespera"
+            return Item("kuro", "wuwa", row["id"], "https://example.org/" + row["id"],
+                        "Resonator Reveal | " + name, "Quote", row["ts"],
+                        article_blocks=[{"kind": "text", "text": "Quote"}])
+        failed = Session(500, "unknown")
+        ctx.webhook = WebhookClient(failed)
+        ctx.webhook.strict_posts = True
+        with (patch.object(kuro, "discover_news", return_value=rows),
+              patch.object(kuro, "news_article", side_effect=article),
+              patch("gamexpress.media.news_media_available", return_value=True)):
+            asyncio.run(run_news(ctx))
+            record = ctx.state.news_record("wuwa")
+            assert len(failed.calls) == 1 and ctx.webhook.unconfirmed_post
+            assert record["records"]["1"]["ambiguous"] is True
+            assert "2" not in record["records"] and "vespera" not in record.get("reveal_chars", {})
+            saved = State.load(path).news_record("wuwa")
+            assert "2" not in saved["records"] and "vespera" not in saved.get("reveal_chars", {})
+            # Simulate attended confirmation of the first delivery; the blocked
+            # second article remains eligible and can be sent on a fresh run.
+            record["records"]["1"].update(status="posted", messages=["123"])
+            record["records"]["1"].pop("ambiguous")
+            ctx.state.save()
+            delivered = Session(200, '{"id":"456"}')
+            ctx.webhook = WebhookClient(delivered)
+            ctx.webhook.strict_posts = True
+            ctx.now += 1
+            asyncio.run(run_news(ctx))
+            assert len(delivered.calls) == 1
+            assert record["records"]["2"]["status"] == "posted"
+            assert record["records"]["2"]["messages"] == ["456"]
+            assert "vespera" in record["reveal_chars"]
+
+
 def test_reveal_ping_near_limit_reflows_without_losing_article():
     import copy
     from unittest.mock import patch
