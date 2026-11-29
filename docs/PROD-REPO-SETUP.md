@@ -529,12 +529,21 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   Keep both files authoritative; do not reset, merge, prune candidate IDs or rewrite Git history.
   Candidate sources already share one ledger. A future source needs an implemented adapter and a
   reviewed per-source route-binding/onboarding operation; do not rerun first-install initialization
-  on an established ledger. The draft transition implementation is not approved for production:
-  it still requires reviewed deployment, paused writers, verified backups and end-to-end failure
-  handling before cutover. Its attended `migrate` and `rollback` modes reuse the signature input for
+  on an established ledger. The compatible transition runtime was synced by
+  [run 46243253266](https://github.com/uesu/Game-Express/actions/runs/46243253266), but the sync
+  did not migrate state. Shared-mode production cutover is not yet validated and still requires
+  independent review, paused writers, verified backups, destinations and failure handling. Its
+  attended `migrate` and `rollback` modes reuse the signature input for
   the full expected branch-head SHA, require the writer-pause and evidence attestations, and require
   `MIGRATE_SHARED_STATE` or `ROLLBACK_SHARED_STATE` in the confirmation field. Both are no-send
-  operations. Do not use either mode until the complete cutover plan has been reviewed.
+  operations. Before a transition, independently verify every writer is paused, back up both current
+  state files and record the exact production head, check route bindings and Discord destinations,
+  and review the rollback and uncertain-push procedures. Verify the current head again immediately
+  before dispatch; do not assert `evidence_verified` for checks that could not be performed. After a
+  confirmed migration, independently inspect the authoritative shared state and retained IDs before
+  any separately authorized live run. If dispatch is denied or the result is uncertain, stop and
+  inspect the remote before retrying; never assume a failed client request means no push occurred.
+  Do not use either mode until the complete cutover plan has been reviewed.
   Rollback must split the *latest* shared state, not revert to a pre-migration commit: a revert
   could discard newer Discord message IDs and cause duplicates. If any source exceeds 10,000 IDs or
   has reduced-detail records, rollback uses separate schema 2; older readers cannot run this format.
