@@ -285,8 +285,41 @@ class ProbeTests(unittest.TestCase):
         self.assertNotIn("secret", result)
 
 
+def codes_structure():
+    """Read fixed public pages, emitting only bounded structural context, never state or secrets."""
+    urls = {
+        "ntebuild": "https://www.ntebuild.com/codes",
+        "gachafeed-nte": "https://gachafeed.moe/nte/codes/",
+        "gachafeed-endfield": "https://gachafeed.moe/endfield/codes/",
+        "endfieldhub": "https://endfieldhub.org/webmcp/get_redemption_codes.json",
+        "game8-nte": "https://game8.co/games/Neverness-to-Everness/archives/593718",
+        "game8-endfield": "https://game8.co/games/Arknights-Endfield/archives/571509",
+    }
+    for name, url in urls.items():
+        print("\n===", name, url, "===", flush=True)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Game-Express research"})
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+                raw = response.read(LIMIT + 1)
+                if len(raw) > LIMIT:
+                    print("response exceeds limit")
+                    continue
+                page = raw.decode("utf-8", errors="replace")
+                print("status", response.status, "bytes", len(raw))
+                for match in list(re.finditer(r"CALLELYMS|NTEKokushi|ENDFIELD4PC|ENDFIELDSTEAM|AKEGACHAGAMING",
+                                              page, re.I))[:8]:
+                    print("---", page[max(0, match.start()-400):match.end()+450].replace("\n", " "))
+                for script in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+                                         page, re.I | re.S)[:3]:
+                    print("jsonld", script[:8000].replace("\n", " "))
+        except Exception as exc:  # fixed public URLs; errors are research outcomes
+            print("unavailable", type(exc).__name__, str(exc)[:160])
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--self-test"]:
+    if sys.argv[1:] == ["--codes-structure"]:
+        codes_structure()
+    elif sys.argv[1:] == ["--self-test"]:
         unittest.main(argv=[sys.argv[0]])
     elif sys.argv[1:] == ["--annotations"]:
         raise SystemExit(probe(annotations=True))

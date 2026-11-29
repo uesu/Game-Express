@@ -6,7 +6,7 @@ on:
       scope:
         description: Research scope
         type: choice
-        options: [all, endfield-card, feature3-prepare, feature3-post, video-research, video-followup, feature3-expanded-prepare, feature3-expanded-post, nte-thumbnail-post, candidate-pipeline, shared-git-probe, shared-webhook-probe, candidate-private-prepare, candidate-private-post, silver-image-research, silver-dedup-private, candidate-historic-prepare, candidate-historic-send, feature3-hold-diagnostic, nte-taygedo-correction, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, nte-corrections-prepare, nte-corrections-send, silver-rechecks-prepare, silver-rechecks-send, zzz-example-prepare, zzz-example-send, silver-media-headers, silver-upload-prepare, silver-upload-test, silver-full-animation-prepare, silver-full-animation-send, silver-packed-animation-prepare, silver-packed-animation-send]
+        options: [all, codes-research, endfield-card, feature3-prepare, feature3-post, video-research, video-followup, feature3-expanded-prepare, feature3-expanded-post, nte-thumbnail-post, candidate-pipeline, shared-git-probe, shared-webhook-probe, candidate-private-prepare, candidate-private-post, silver-image-research, silver-dedup-private, candidate-historic-prepare, candidate-historic-send, feature3-hold-diagnostic, nte-taygedo-correction, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, nte-corrections-prepare, nte-corrections-send, silver-rechecks-prepare, silver-rechecks-send, zzz-example-prepare, zzz-example-send, silver-media-headers, silver-upload-prepare, silver-upload-test, silver-full-animation-prepare, silver-full-animation-send, silver-packed-animation-prepare, silver-packed-animation-send]
         default: all
 
 permissions:
@@ -63,6 +63,20 @@ jobs:
       - name: Limited old Reddit fallback fleet
         if: always()
         run: python tools/live_candidate_probe.py --group redditfleet --annotations
+
+  codes-research:
+    if: ${{ inputs.scope == 'codes-research' }}
+    name: Read-only redemption source structure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Inspect bounded public source structure
+        run: python tools/source_research_probe.py --codes-structure
 
   archive:
     if: ${{ inputs.scope == 'all' }}
