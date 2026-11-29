@@ -242,6 +242,10 @@ class IsolatedGitLedger:
         await asyncio.to_thread(self._close)
         return ok
 
+    def _encode_state(self, data):
+        """Separate mode remains v1, readable by the existing deployed runtime."""
+        return data
+
     def _save(self, source, snapshot):
         try:
             if self.poisoned or self.worktree is None or self.data is None or source not in SOURCES:
@@ -260,7 +264,8 @@ class IsolatedGitLedger:
             new = copy.deepcopy(self.data)
             new["candidate_news"][source] = copy.deepcopy(snapshot)
             path = self.worktree / self.LEDGER
-            path.write_text(json.dumps(new, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            stored = self._encode_state(new)
+            path.write_text(json.dumps(stored, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
             if self._git(self.worktree, "add", "--", self.LEDGER).returncode:
                 return False
             staged = self._git(self.worktree, "diff", "--cached", "--name-only", "-z")
@@ -327,13 +332,15 @@ def _strict_json(content):
     return json.loads(content, object_pairs_hook=unique, parse_constant=invalid_constant)
 
 
-# Offline proof of a possible versioned archive. It is intentionally NOT used
-# by a live runner or transition: older deployed code cannot read this format.
+# Archives are used only inside shared state. Older runtimes cannot read v2;
+# rollback expands to v1 before splitting the state. These are hard safety bounds.
 _ARCHIVE_MAX_BYTES = 8 * 1024 * 1024
+_ARCHIVE_MIN_POSTED = 200
+_ARCHIVE_RETAIN_POSTED = 100
 
 
-def compact_completed_for_review(record, source, route, *, retain=100):
-    """Build an offline v2 candidate record; preserve every ID and message.
+def compact_completed(record, source, route, *, retain=100):
+    """Build a v2 candidate record; preserve every ID and message.
 
     Oldest means earliest first Discord message ID, not publisher article date.
     This makes no assertion about the publisher's ordering or future listings.
@@ -357,8 +364,8 @@ def compact_completed_for_review(record, source, route, *, retain=100):
     return value
 
 
-def expand_completed_for_review(record, source, route):
-    """Strictly decode an offline v2 archive into a fully validated v1 record."""
+def expand_completed(record, source, route):
+    """Strictly decode a v2 archive into a fully validated v1 record."""
     if (not isinstance(record, dict)
             or set(record) != {"version", "source", "route", "pending", "posted", "partial", "archive"}
             or type(record["version"]) is not int or record["version"] != 2):
@@ -390,6 +397,31 @@ def expand_completed_for_review(record, source, route):
     expanded["version"] = 1
     expanded["posted"] = {**archived, **expanded["posted"]}
     return _validate(expanded, source, route)
+
+
+def _pack_shared_state(value):
+    """Compact completed shared records only when the result actually shrinks.
+
+    The working representation remains v1 and preserves all evidence. If an
+    archive cannot fit the bounded codec, fall back to bounded v1 rather than
+    jeopardize a final acknowledgement after a successful Discord POST.
+    """
+    stored = copy.deepcopy(value)
+    for source, record in stored["candidate_news"].items():
+        _validate(record, source, record.get("route") if isinstance(record, dict) else None)
+        if len(record["posted"]) < _ARCHIVE_MIN_POSTED:
+            continue
+        try:
+            packed = compact_completed(record, source, record["route"], retain=_ARCHIVE_RETAIN_POSTED)
+        except ValueError:
+            continue
+        plain_size = len(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True))
+        packed_size = len(json.dumps(packed, indent=2, ensure_ascii=False, sort_keys=True))
+        if packed_size < plain_size:
+            if expand_completed(packed, source, record["route"]) != record:
+                raise ValueError("archive round-trip mismatch")
+            stored["candidate_news"][source] = packed
+    return stored
 
 
 def _valid_main_state(value):
@@ -456,7 +488,10 @@ def _parse_shared_state(content):
     routes = []
     for source, record in records.items():
         route = record.get("route") if isinstance(record, dict) else None
-        _validate(record, source, route)
+        if isinstance(record, dict) and type(record.get("version")) is int and record["version"] == 2:
+            records[source] = expand_completed(record, source, route)
+        else:
+            _validate(record, source, route)
         routes.append(route)
     if len(set(routes)) != len(SOURCES):
         raise ValueError("candidate routes are not distinct")
@@ -528,6 +563,9 @@ class ExperimentalSharedGitLedger(IsolatedGitLedger):
     def _parse(self, content):
         return _parse_shared_state(content)
 
+    def _encode_state(self, data):
+        return _pack_shared_state(data)
+
     def _open(self):
         try:
             old = self._git(self.root, "ls-tree", "HEAD", "--", self.OLD_LEDGER)
@@ -543,7 +581,7 @@ class ExperimentalSharedGitLedger(IsolatedGitLedger):
 
 
 class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
-    """One-commit migration prototype for local rehearsal; not exposed by a workflow.
+    """Experimental attended migration to shared state in one commit.
 
     Pause all writers and independently verify destination fingerprints. A prior
     commit remains Git history, but reverting that commit after later deliveries
@@ -584,7 +622,7 @@ class ExperimentalSharedMigration(ExperimentalSharedGitLedger):
                 candidate_blob = self._git(self.root, "show", f"HEAD:{self.OLD_LEDGER}")
                 if candidate_blob.returncode:
                     return False
-                new_state = prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes)
+                new_state = _pack_shared_state(prepare_shared_state(state_blob.stdout, candidate_blob.stdout, routes))
                 new_ledger = None
             self._temp = tempfile.TemporaryDirectory(prefix="shared-migration-")
             self.worktree = Path(self._temp.name) / "worktree"
@@ -721,6 +759,9 @@ class ExperimentalSharedPublisher(ExperimentalSharedGitLedger):
             self.worktree = Path(self._temp.name) / "worktree"
             if self._git(self.root, "worktree", "add", "--detach", "--quiet", str(self.worktree), remote_head.decode()).returncode:
                 return False
+            # Preserve the validated remote's exact storage encoding; reconcile
+            # returns expanded records for evidence comparison, not for storage.
+            merged["candidate_news"] = _strict_json(remote_blob.stdout)["candidate_news"]
             (self.worktree / self.LEDGER).write_text(
                 json.dumps(merged, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
             if seed_changed:

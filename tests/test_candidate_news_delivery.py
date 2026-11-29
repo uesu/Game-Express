@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from gamexpress import candidate_news_catchup as catchup  # noqa: E402
+from gamexpress import candidate_news_checkpoint as checkpoint_module  # noqa: E402
 from gamexpress import candidate_news_delivery as delivery  # noqa: E402
 from gamexpress import candidate_news_recovery as recovery  # noqa: E402
 from gamexpress import candidate_news_runner as runner  # noqa: E402
@@ -33,9 +34,10 @@ from gamexpress.candidate_news_checkpoint import (  # noqa: E402
     ExperimentalSharedRollback,
     GitCheckpoint,
     IsolatedGitLedger,
+    _pack_shared_state,
     checkout_storage_mode,
-    compact_completed_for_review,
-    expand_completed_for_review,
+    compact_completed,
+    expand_completed,
     ledger_for_checkout,
     monitor_preflight,
     prepare_separate_state,
@@ -109,18 +111,18 @@ class CandidateDeliveryTests(unittest.TestCase):
         state["partial"] = {"id": "500", "signature": "f" * 64, "pages": 2,
                             "messages": ["9000"], "inflight": True}
         original = copy.deepcopy(state)
-        packed = compact_completed_for_review(state, "silverpalace", ROUTE, retain=10)
+        packed = compact_completed(state, "silverpalace", ROUTE, retain=10)
         self.assertEqual(state, original)
         self.assertEqual(packed["archive"]["count"], 390)
         self.assertEqual(set(packed["posted"]), {str(i) for i in range(391, 401)})
-        self.assertEqual(expand_completed_for_review(packed, "silverpalace", ROUTE), original)
+        self.assertEqual(expand_completed(packed, "silverpalace", ROUTE), original)
         with self.assertRaises(delivery.DeliveryHold):
             delivery.ingest("silverpalace", ROUTE, packed, [row("1")])
         with self.assertRaises(ValueError):
             IsolatedGitLedger(ROOT, "test")._parse(json.dumps({"schema": 1, "candidate_news": {"silverpalace": packed}}))
-        self.assertEqual(packed, compact_completed_for_review(state, "silverpalace", ROUTE, retain=10))
+        self.assertEqual(packed, compact_completed(state, "silverpalace", ROUTE, retain=10))
         self.assertLess(len(json.dumps(packed)), len(json.dumps(state)))
-        replay = delivery.ingest("silverpalace", ROUTE, expand_completed_for_review(packed, "silverpalace", ROUTE),
+        replay = delivery.ingest("silverpalace", ROUTE, expand_completed(packed, "silverpalace", ROUTE),
                                  [row("1", "2020-01-01"), row("999", "2019-01-01")])
         self.assertEqual([r["id"] for r in replay["pending"]], ["500", "999"])
 
@@ -150,11 +152,11 @@ class CandidateDeliveryTests(unittest.TestCase):
         bad.append(candidate)
         for candidate in bad:
             with self.subTest(archive=candidate["archive"]["format"]), self.assertRaises(ValueError):
-                expand_completed_for_review(candidate, "silverpalace", ROUTE)
+                expand_completed(candidate, "silverpalace", ROUTE)
         with self.assertRaises(ValueError):
-            expand_completed_for_review(packed, "silverpalace", "b" * 16)
+            expand_completed(packed, "silverpalace", "b" * 16)
         with self.assertRaises(ValueError):
-            compact_completed_for_review(state, "silverpalace", ROUTE, retain=True)
+            compact_completed(state, "silverpalace", ROUTE, retain=True)
 
     def test_separate_ledger_rejects_ambiguous_json(self):
         ledger = IsolatedGitLedger(ROOT, "test")
@@ -163,6 +165,120 @@ class CandidateDeliveryTests(unittest.TestCase):
                         b'{"schema":1,"candidate_news":{"nte":{},"nte":{}}}'):
             with self.subTest(content=content), self.assertRaises(ValueError):
                 ledger._parse(content)
+
+    def test_archive_fallback_preserves_v1_and_corruption_holds(self):
+        ledger = initialized_ledger(INITIAL_ROUTES)
+        record = ledger["candidate_news"]["silverpalace"]
+        record["posted"] = {str(i): {"messages": [str(10000 + i)], "signature": f"{i:064x}"}
+                            for i in range(1, 251)}
+        shared = prepare_shared_state('{"schema":1}', json.dumps(ledger), INITIAL_ROUTES)
+        with patch.object(checkpoint_module, "_ARCHIVE_MAX_BYTES", 10):
+            too_small = _pack_shared_state(shared)
+        self.assertEqual(too_small, shared)
+        packed = _pack_shared_state(shared)
+        self.assertEqual(packed["candidate_news"]["silverpalace"]["version"], 2)
+        damaged = copy.deepcopy(packed)
+        damaged["candidate_news"]["silverpalace"]["archive"]["sha256"] = "0" * 64
+        with self.assertRaises(ValueError):
+            prepare_separate_state(json.dumps(damaged), INITIAL_ROUTES)
+        with self.assertRaises(ValueError):
+            ExperimentalSharedGitLedger(ROOT, "test")._parse(json.dumps(damaged))
+        with self.assertRaises(ValueError):
+            reconcile_shared_state(json.dumps(packed), json.dumps(packed), json.dumps(damaged))
+
+    def test_archive_ten_thousand_id_boundary_never_forgets_history(self):
+        ledger = initialized_ledger(INITIAL_ROUTES)
+        record = ledger["candidate_news"]["silverpalace"]
+        record["posted"] = {str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"}
+                            for i in range(1, delivery.MAX_IDS + 1)}
+        shared = prepare_shared_state('{"schema":1}', json.dumps(ledger), INITIAL_ROUTES)
+        packed = _pack_shared_state(shared)["candidate_news"]["silverpalace"]
+        self.assertEqual(packed["version"], 2)
+        self.assertEqual(packed["archive"]["count"], delivery.MAX_IDS - 100)
+        expanded = expand_completed(packed, "silverpalace", INITIAL_ROUTES["silverpalace"])
+        self.assertEqual(expanded, record)
+        replay = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"], expanded, [row("1")])
+        self.assertEqual(replay["pending"], [])
+        with self.assertRaises(delivery.DeliveryHold):
+            delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"], expanded, [row("10001")])
+
+    def test_archived_shared_migration_delivery_publisher_and_rollback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            remote, root = base / "remote.git", base / "root"
+            root.mkdir()
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+            git("init", "--bare", str(remote))
+            git("init", "-b", "test")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            (root / "state").mkdir()
+            ledger = initialized_ledger(INITIAL_ROUTES)
+            source, route = "silverpalace", INITIAL_ROUTES["silverpalace"]
+            old = ledger["candidate_news"][source]
+            old["posted"] = {str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"}
+                             for i in range(1, 251)}
+            (root / "state/state.json").write_text(json.dumps({"schema": 1, "codes": {}}))
+            (root / "state/candidate_news.json").write_text(json.dumps(ledger))
+            git("add", "state")
+            git("commit", "-m", "initial")
+            git("remote", "add", "origin", str(remote))
+            git("push", "origin", "HEAD:refs/heads/test")
+            head = git("rev-parse", "HEAD").decode().strip()
+            migration = ExperimentalSharedMigration(root, "test")
+            self.assertTrue(asyncio.run(migration.migrate(INITIAL_ROUTES, expected_head=head, writers_paused=True)))
+            git("pull", "--ff-only", "origin", "test")
+            shared_raw = json.loads(git("show", "HEAD:state/state.json"))
+            packed = shared_raw["candidate_news"][source]
+            self.assertEqual(packed["version"], 2)
+            self.assertEqual(len(packed["posted"]), 100)
+            self.assertEqual(packed["archive"]["count"], 150)
+            self.assertEqual(expand_completed(packed, source, route), old)
+
+            writer = ExperimentalSharedGitLedger(root, "test")
+            self.assertTrue(asyncio.run(writer.open()))
+            prior = writer.data["candidate_news"][source]
+            queued = delivery.ingest(source, route, prior, [row("1", "2023-01-01"), row("999", "2022-01-01")])
+            self.assertEqual([r["id"] for r in queued["pending"]], ["999"])
+            local = State.load(root / "state/state.json")
+            local.code_records("genshin")["EXAMPLE"] = {"status": "posted"}
+            self.assertTrue(local.save())
+            sends = []
+            async def checkpoint(snapshot):
+                return await writer.checkpoint(source, snapshot)
+            async def render(article):
+                return [payload(article["id"])]
+            async def send(card):
+                sends.append(card)
+                return SimpleNamespace(ok=True, message_id="900001", ambiguous=False)
+            complete = asyncio.run(delivery.deliver_oldest(queued, source, route, as_of=NOW,
+                                   checkpoint=checkpoint, render=render, send=send))
+            self.assertEqual(len(sends), 1)
+            self.assertEqual(len(complete["posted"]), 251)
+            asyncio.run(writer.close())
+            raw_after = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(raw_after["candidate_news"][source]["version"], 2)
+            self.assertEqual(expand_completed(raw_after["candidate_news"][source], source, route), complete)
+            publisher = ExperimentalSharedPublisher(root, "test")
+            self.assertTrue(asyncio.run(publisher.publish()))
+            self.assertEqual(publisher.result, "pushed")
+            published = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
+            self.assertEqual(published["candidate_news"], raw_after["candidate_news"])
+            self.assertEqual(published["codes"]["genshin"]["EXAMPLE"], {"status": "posted"})
+
+            git("checkout", "--", "state/state.json")
+            git("pull", "--ff-only", "origin", "test")
+            new_head = git("rev-parse", "HEAD").decode().strip()
+            rollback = ExperimentalSharedRollback(root, "test")
+            self.assertTrue(asyncio.run(rollback.rollback(INITIAL_ROUTES, expected_head=new_head, writers_paused=True)))
+            restored = json.loads(git("--git-dir", str(remote), "show", "refs/heads/test:state/candidate_news.json"))
+            self.assertEqual(restored["candidate_news"][source], complete)
+            self.assertEqual(restored["candidate_news"][source]["version"], 1)
+            replay = delivery.ingest(source, route, restored["candidate_news"][source],
+                                     [row("1"), row("999")])
+            self.assertEqual(replay["pending"], [])
+            self.assertEqual(len(sends), 1)
 
     def test_checkpoint_rejects_lost_evidence_in_separate_and_shared_modes(self):
         for shared in (False, True):
@@ -461,7 +577,7 @@ class CandidateDeliveryTests(unittest.TestCase):
                 asyncio.run(stale.close())
             self.assertEqual(git(seed, "worktree", "list", "--porcelain").count(b"worktree "), 1)
 
-    def test_experimental_shared_competing_delivery_only_one_sends(self):
+    def _exercise_shared_competing_delivery(self, archived):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             root, remote = base / "root", base / "remote.git"
@@ -476,10 +592,17 @@ class CandidateDeliveryTests(unittest.TestCase):
             git(root, "config", "user.email", "test@example.invalid")
             (root / "state").mkdir()
             ledger = initialized_ledger(INITIAL_ROUTES)
+            if archived:
+                ledger["candidate_news"]["silverpalace"]["posted"] = {
+                    str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"}
+                    for i in range(2, 252)}
             queued = delivery.ingest("silverpalace", INITIAL_ROUTES["silverpalace"],
                                      ledger["candidate_news"]["silverpalace"], [row("1")])
             ledger["candidate_news"]["silverpalace"] = queued
             shared = prepare_shared_state('{"schema":1}', json.dumps(ledger), INITIAL_ROUTES)
+            if archived:
+                shared = _pack_shared_state(shared)
+                self.assertEqual(shared["candidate_news"]["silverpalace"]["version"], 2)
             (root / "state/state.json").write_text(json.dumps(shared), encoding="utf-8")
             git(root, "add", "state")
             git(root, "commit", "-m", "initial")
@@ -525,10 +648,21 @@ class CandidateDeliveryTests(unittest.TestCase):
                 self.assertEqual(len(sends), 1)
                 self.assertEqual(sum(isinstance(value, Exception) for value in result), 1)
                 saved = json.loads(git(root, "--git-dir", str(remote), "show", "refs/heads/test:state/state.json"))
-                self.assertEqual(saved["candidate_news"]["silverpalace"]["posted"]["1"]["messages"], ["101"])
+                record = saved["candidate_news"]["silverpalace"]
+                if archived:
+                    self.assertEqual(record["version"], 2)
+                    record = expand_completed(record, "silverpalace", INITIAL_ROUTES["silverpalace"])
+                    self.assertEqual(len(record["posted"]), 251)
+                self.assertEqual(record["posted"]["1"]["messages"], ["101"])
             finally:
                 for writer in writers:
                     asyncio.run(writer.close())
+
+    def test_experimental_shared_competing_delivery_only_one_sends(self):
+        self._exercise_shared_competing_delivery(False)
+
+    def test_archived_shared_competing_delivery_only_one_sends(self):
+        self._exercise_shared_competing_delivery(True)
 
     def test_experimental_shared_publisher_reconciles_checkpoint_and_monitor_state(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1958,6 +2092,9 @@ class CandidateDeliveryTests(unittest.TestCase):
     def test_shared_crashed_process_holds_after_restart_and_reviewed_resolution(self):
         self._exercise_crashed_process("shared")
 
+    def test_archived_shared_crashed_process_holds_after_restart_and_reviewed_resolution(self):
+        self._exercise_crashed_process("shared-archived")
+
     def _exercise_crashed_process(self, storage):
         """A fresh process sees a durable intent after a simulated crash; no network POSTs."""
         branch = "arena/98b5f4e1-game-express"
@@ -2035,10 +2172,17 @@ asyncio.run(main())
             (seed / "state").mkdir()
             settings = load_settings({"DISCORD_WEBHOOK_NEWS_SILVERPALACE": HOOK})
             route = delivery.destination(settings, "silverpalace")[1]
-            if storage == "shared":
+            if storage in ("shared", "shared-archived"):
                 routes = {**INITIAL_ROUTES, "silverpalace": route}
                 ledger = initialized_ledger(routes)
+                if storage == "shared-archived":
+                    ledger["candidate_news"]["silverpalace"]["posted"] = {
+                        str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"}
+                        for i in range(2, 252)}
                 combined = prepare_shared_state('{"schema":1}', json.dumps(ledger), routes)
+                if storage == "shared-archived":
+                    combined = _pack_shared_state(combined)
+                    self.assertEqual(combined["candidate_news"]["silverpalace"]["version"], 2)
                 state_file = "state/state.json"
                 (seed / state_file).write_text(json.dumps(combined), encoding="utf-8")
             else:
@@ -2070,6 +2214,10 @@ asyncio.run(main())
                 self.assertEqual(marker.read_text(), "synthetic send called\n")
             final_blob = git(base, "--git-dir", str(remote), "show", f"refs/heads/{branch}:{state_file}")
             final = json.loads(final_blob)["candidate_news"]["silverpalace"]
+            if storage == "shared-archived":
+                self.assertEqual(final["version"], 2)
+                final = expand_completed(final, "silverpalace", route)
+                self.assertEqual(len(final["posted"]), 251)
             self.assertEqual(final["posted"]["1"]["messages"], ["101"])
             self.assertIsNone(final["partial"])
 

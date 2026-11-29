@@ -354,22 +354,23 @@ Verify that the three live channels are distinct and do not already contain deli
 untracked candidate instance. Do not initialize or activate if prior delivery history is uncertain.
 Normal candidate monitoring drains each checked snapshot in fair source rounds, until a shared
 best-effort ten-minute run budget or a hold. Pages already acknowledged are durable; a source with
-an uncertain result is not retried blindly. The candidate ledger retains IDs and message evidence;
-it does not automatically evict them. When a validated source record is at least 90% of the
-10,000-ID per-source limit (posted plus pending), the monitor warns in the run summary. Exceeding
-the limit holds the source; never delete IDs to make room without a separately validated plan.
-All three adapters scan their advertised listings: deleting a completed ID still present there
-would queue it again, and a publisher could later reintroduce an older item. An age cutoff can
-also discard a genuinely new, backdated item. Completed records currently lack publication
-dates, so their oldest order cannot safely be inferred from the ledger. A possible future
-compaction could retain an exact ID index while archiving full delivery evidence, but it would
-need versioned validation, monotonic checkpoints, rollback and recovery tests; it would still
-grow with the number of IDs. The development-only `compact_completed_for_review` /
-`expand_completed_for_review` functions demonstrate a lossless, bounded archive inside one
-record; live readers, monitor, checkpoint reconciliation, migration and rollback do **not**
-accept or use it. Its ordering uses first Discord message ID (delivery order), not article
-date, and its current decoder still enforces the v1 10,000-ID limit. No automatic candidate
-eviction is implemented here.
+an uncertain result is not retried blindly. The candidate ledger retains all IDs and message
+evidence; it does not delete completed history. When a validated source record is at least 90%
+of the 10,000-ID per-source limit (posted plus pending), the monitor warns in the run summary.
+Exceeding the limit holds the source; never delete IDs to make room without a separately
+validated plan. All three adapters scan their advertised listings: deleting a completed ID still
+present there would queue it again, and a publisher could later reintroduce an older item. An
+age cutoff can also discard a genuinely new, backdated item.
+
+In the draft shared-file mode only, migration and candidate checkpoints compact older completed
+records into a lossless archive in the same JSON once 200 records exist, retaining 100 uncompressed.
+"Older" is by first Discord message ID (delivery order), not publication date. Every article ID,
+message ID and signature remains available to deduplication and recovery. Compression is skipped
+if it would not shrink the record or the bounded codec cannot hold it; the 10,000-ID safety hold
+still applies and history still grows. The decoder rejects ambiguous or corrupt archives. Rollback
+expands the current archive to v1 in the separate ledger, preserving later deliveries; never
+simply revert to old code while shared v2 archives exist. Separate-file operation remains v1.
+This archive integration requires further release validation and has not been deployed.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.
