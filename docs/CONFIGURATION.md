@@ -354,9 +354,118 @@ Verify that the three live channels are distinct and do not already contain deli
 untracked candidate instance. Do not initialize or activate if prior delivery history is uncertain.
 Normal candidate monitoring drains each checked snapshot in fair source rounds, until a shared
 best-effort ten-minute run budget or a hold. Pages already acknowledged are durable; a source with
-an uncertain result is not retried blindly. A candidate article may have up to 120 pages in total
+an uncertain result is not retried blindly. The deployed legacy separate ledger retains all IDs,
+message IDs and payload signatures, with a 10,000-ID limit per source (posted plus pending). The
+experimental shared ledger and upgraded separate rollback format allow up to 50,000, subject to the
+byte limits below. At 90% of the applicable ID limit, the monitor warns in the run summary. Exceeding
+any limit holds the source; never delete article or message IDs to make room. Deleting a completed
+article ID still present in a listing would queue it again, and a publisher could later reintroduce
+an older item. An age cutoff can also discard a genuinely new, backdated item.
+
+The draft shared ledger compresses older completed records in the same JSON once 200 records exist,
+retaining 100 uncompressed. "Older" is by first Discord message ID (delivery order), not publisher
+article date. Once a source reaches 20,000 completed records, its next checkpoint removes the payload
+signatures from older completions, retaining the latest 1,000 full records and a compact index of
+**every article ID and every Discord message ID**. Pending, partial and in-flight evidence is never
+compacted; the current checkout's partial completion is protected until the writer closes. A signature
+removed from the current snapshot cannot be recovered from that snapshot. Prior Git commits may
+still contain it, so this is not secure erasure or a guarantee that repository history shrinks.
+
+Up to 10,000 IDs can use a v2 lossless archive; larger histories use v3 checksummed chunks. The
+reduced-detail index uses v4. Chunks hold at most 1,000 records, expand to at most 8 MiB each, and
+are bounded by 48 MiB encoded and 64 MiB expanded per source. The complete shared state or upgraded
+separate ledger is limited to 64 MiB serialized. These bounds are independent: an unusually large
+record or ordinary state may hold before the 50,000-ID limit. This is bounded storage, not unlimited
+history. Below the legacy ID limit compression may fall back to v1; above it segmented encoding is
+mandatory. A checkpoint preserves unchanged source encodings instead of recompressing them, but still
+expands the full history to validate each checkpoint. Runtime and memory grow with history; plan
+capacity and rehearse on the target runner before cutover. Checksums and the manifest detect accidental
+corruption, including a missing chunk with a stale manifest; they do not authenticate data against
+someone who can rewrite the archive and its checksums. No article or message IDs are evicted.
+Before a candidate POST, the writer checks that both the intent and a maximum-length 32-digit
+message-ID acknowledgement fit the independent limits. The article being completed stays outside
+compressed chunks while this check and acknowledgement are made; the check holds without a POST
+if there is insufficient space. This adds serialization and validation work per page. It does not
+protect against a later Git failure, concurrent writer, cancellation, invalid response or other
+indeterminate outcome: the durable in-flight intent then holds on restart. Inspect Discord and the
+authoritative ledger, then use attended reconciliation; never blindly resend.
+
+Rollback splits the **latest** shared snapshot without discarding later deliveries. It produces the
+legacy separate schema 1 if all sources fit 10,000 IDs and no details were removed; otherwise it
+produces separate schema 2 with the same bounded archives. Schema 2 and shared v3/v4 require the
+upgraded runtime: older deployed readers cannot safely run them. Do not downgrade or simply revert a
+migration commit after new deliveries. Keep all writers paused until the runtime and resulting format are independently checked.
+This archive integration requires further release validation and has not been deployed. A
+[development Actions rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228156178)
+exercised the shared Git migration, archived checkpoints, stale-writer hold, ordinary-state
+publication, latest-state rollback and replay against synthetic fixture files using authenticated
+GitHub writes. Its send was simulated; it did not contact Discord or the production state files.
+A separate [private-webhook rehearsal](https://github.com/uesu/Game-Express/actions/runs/46228696761)
+confirmed one synthetic message while exercising shared checkpoints, rollback and replay in a
+temporary local Git repository. The operator supplied a screenshot of the synthetic test card in
+the test channel; it is display evidence, not evidence of a production deployment. The rehearsal
+did not use the production state or an authenticated GitHub ledger for that send. Both test claims
+are one-shot and must not be reset or repeated.
+An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
+The draft also experiments with a durable per-run shared monitor hold. It is written and verified
+before the live monitor, and successful publication removes it together with the ordinary snapshot.
+A failed or interrupted run, unconfirmed ordinary POST, or an ambiguous Git result can leave the
+hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings also conservatively
+hold the run, even when they do not prove a delivery failure. Preserve the remote head, local evidence
+artifact if available, logs, and Discord messages for attended review; do not clear the hold or
+resume based only on a successful dispatch. Keep every writer and scheduler paused, including
+standbys and older runtimes. Independently compare all ordinary feature deliveries and message IDs
+against the authoritative state, the held artifact (if available), the run logs and Discord. If
+anything is unknown, stop: a missing artifact or uncertain POST is not proof of absence. The artifact
+may contain stale candidate data and must not be copied wholesale over the latest shared state. If
+ordinary state or announcement seed needs correction, prepare and review a guarded commit against the
+current head that preserves the hold and every latest candidate record; then recheck the remote head
+and delivery evidence. Resolve every in-flight candidate page with the existing attended recovery mode first.
+
+Only after all evidence is reconciled, select `release-monitor-hold` in the attended recovery
+workflow. Supply the **current full branch HEAD SHA** in `signature`, the exact stored
+`candidate_news_monitor_hold` value in `article_id`, both pause and evidence attestations, and
+`RELEASE_SHARED_MONITOR_HOLD` as the confirmation; the source field is ignored. This no-send operation
+removes only the matching hold and rejects stale heads, missing attestations and in-flight candidate
+pages. A failed or ambiguous push requires checking the remote before any retry. Verify the resulting
+remote state before any separately authorized restart. The tool cannot independently verify Discord,
+external writers, or an operator's attestation, and does not reconstruct missing ordinary state.
+
+The draft shared-file implementation includes monitor, catch-up and recovery integration, but
+migration, failure recovery and deployment are **not yet validated or ready for production**.
+Do not convert or remove either production state file using the experimental transition classes.
+In particular, restoring an old Git commit after subsequent deliveries could discard deduplication evidence.
+A candidate article may have up to 120 pages in total
 (subject to the shared character and media bounds); the existing-news `NEWS_EXPAND_MAX_PAGES`
 setting does not lower this candidate-only bound. Articles exceeding a safety bound are held, not excerpted.
+
+**Adding a future candidate source:** this is not yet a configuration-only operation. In a
+reviewed development PR, add and test its official listing/detail adapter and register its game
+name, listing precision, adapter and any official-URL or cover handling in the candidate source
+registry in `candidate_news_delivery.py`. Explicitly and temporarily allow only the genuinely new
+key in `CANDIDATE_SOURCE_ADDITION_ALLOWLIST`; it is currently empty, so none of the existing
+sources can be silently reinitialized. The registry drives discovery, validation, ordering,
+preview/delivery date gates and summary labels; it does not enroll or activate the source by itself.
+Give it a distinct dedicated route. The offline-only `prepare_candidate_source_addition` helper
+can prepare exactly one new route-bound record in either storage format, after validating all
+existing routes and preserving packed archives and in-flight evidence. It does not prove the
+new destination has no untracked delivery history, pause writers, or persist anything. The draft
+`ExperimentalCandidateSourceAddition` provides an attended, no-send, exact-head Git transition
+for one source in either storage mode, exposed through the recovery workflow's `add-source` mode.
+After the future adapter and workflow route are reviewed and deployed, an operator must pause all
+writers, verify the backup and that the distinct new destination has no untracked delivery history,
+and supply the full current head SHA, existing storage mode (`shared` or `separate`, in `article_id`),
+and `ADD_CANDIDATE_SOURCE` confirmation with both attestations. The operation rejects a shallow
+checkout, more than 10,000 relevant history commits, malformed history, or any reachable historical
+candidate record for that source. It cannot see external or force-pushed-away evidence: the
+independent history check remains essential. Remove the temporary allowlist entry in a subsequent
+reviewed release. The operation is experimental and not yet validated for production; a reviewed
+deployment procedure is still required. An uncertain push must be inspected, never blindly retried.
+Never rerun first-install initialization. Current shared-state validation requires exactly the
+registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
+backdated IDs, duplicate prevention, page-level interruption/recovery, concurrent checkpoints and
+rollback, then validate an isolated private route and the deployment procedure before activation.
+Feature 1, 2 or 4 integration is separate from candidate news registration.
 
 **Experimental candidate standby (not yet production-validated):** no standby settings are
 needed for a single primary. When separately approved for failover, configure these on the standby
