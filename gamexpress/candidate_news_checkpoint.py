@@ -478,12 +478,13 @@ def prepare_separate_state(shared_content, routes):
     return state, {"schema": 1, "candidate_news": records}
 
 
-def _parse_shared_state(content):
+def _parse_shared_state(content, *, expected_sources=None):
     value = _strict_json(content)
     if not _valid_main_state(value) or value.get("candidate_news_storage") != "shared-v1":
         raise ValueError("invalid shared ledger")
     records = value.get("candidate_news")
-    if not isinstance(records, dict) or set(records) != SOURCES:
+    expected = SOURCES if expected_sources is None else expected_sources
+    if not isinstance(records, dict) or set(records) != expected:
         raise ValueError("invalid shared ledger records")
     routes = []
     for source, record in records.items():
@@ -493,9 +494,48 @@ def _parse_shared_state(content):
         else:
             _validate(record, source, route)
         routes.append(route)
-    if len(set(routes)) != len(SOURCES):
+    if len(set(routes)) != len(expected):
         raise ValueError("candidate routes are not distinct")
     return value
+
+
+def prepare_candidate_source_addition(content, routes, new_source, *, storage):
+    """Prepare, but never write, one new route-bound candidate record.
+
+    The newly reviewed runtime must already register exactly one more source than
+    the supplied snapshot. All prior routes and records, including packed archives,
+    are preserved. An operator must independently establish that the new channel
+    has no untracked deliveries and pause every writer before any attended commit.
+    This function cannot establish either condition or the authenticity of a backup.
+    """
+    if (not isinstance(new_source, str) or new_source not in SOURCES
+            or not isinstance(routes, dict) or set(routes) != SOURCES
+            or any(not isinstance(route, str) for route in routes.values())
+            or len(set(routes.values())) != len(SOURCES)):
+        raise ValueError("complete distinct candidate routes required")
+    existing = SOURCES - {new_source}
+    if storage == "shared":
+        expanded = _parse_shared_state(content, expected_sources=existing)
+        stored = _strict_json(content)
+        records = expanded["candidate_news"]
+    elif storage == "separate":
+        stored = _strict_json(content)
+        if (not isinstance(stored, dict) or set(stored) != {"schema", "candidate_news"}
+                or type(stored["schema"]) is not int or stored["schema"] != 1
+                or not isinstance(stored["candidate_news"], dict)
+                or set(stored["candidate_news"]) != existing):
+            raise ValueError("invalid candidate ledger")
+        records = stored["candidate_news"]
+    else:
+        raise ValueError("invalid candidate storage mode")
+    for source in existing:
+        _validate(records[source], source, routes[source])
+    new = {"version": 1, "source": new_source, "route": routes[new_source],
+           "pending": [], "posted": {}, "partial": None}
+    _validate(new, new_source, routes[new_source])
+    result = copy.deepcopy(stored)
+    result["candidate_news"][new_source] = new
+    return result
 
 
 def _candidate_advance(before, after):

@@ -381,12 +381,17 @@ A candidate article may have up to 120 pages in total
 setting does not lower this candidate-only bound. Articles exceeding a safety bound are held, not excerpted.
 
 **Adding a future candidate source:** this is not yet a configuration-only operation. In a
-reviewed development PR, add and test its official listing/detail adapter, explicitly register
-its key and source-specific row validation, ordering, discovery and rendering in
-`candidate_news_delivery.py`, and add a dedicated route and readable summary label. Update the
-strict checkpoint schema and attended initialization/migration/rollback to preserve all existing
-records and bind a distinct route; current shared-state validation requires exactly the three
-registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
+reviewed development PR, add and test its official listing/detail adapter and register its game
+name, listing precision, adapter and any official-URL or cover handling in the candidate source
+registry in `candidate_news_delivery.py`. The registry drives discovery, validation, ordering,
+preview/delivery date gates and summary labels; it does not enroll or activate the source by itself.
+Give it a distinct dedicated route. The offline-only `prepare_candidate_source_addition` helper
+can prepare exactly one new route-bound record in either storage format, after validating all
+existing routes and preserving packed archives and in-flight evidence. It does not prove the
+new destination has no untracked delivery history, pause writers, or persist anything. An attended,
+reviewed atomic Git transition and deployment procedure still need to be provided for that future
+source; never rerun first-install initialization. Current shared-state validation requires exactly
+the registered sources, so merely adding a key would hold it. Test incomplete or changing listings,
 backdated IDs, duplicate prevention, page-level interruption/recovery, concurrent checkpoints and
 rollback, then validate an isolated private route and the deployment procedure before activation.
 Feature 1, 2 or 4 integration is separate from candidate news registration.

@@ -5,7 +5,10 @@ import asyncio
 import contextlib
 import copy
 import io
+import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,6 +36,49 @@ def card():
                 url="https://silverpalace.elementagames.com/en-us/newsDetail?id=2", text="", published_ts=0,
                 article_blocks=[{"kind": "text", "text": "Hello"}])
     return news_payloads(game, item)[0]
+
+
+class SharedGitProbeTests(unittest.TestCase):
+    def test_shared_probe_workflow_is_manual_branch_scoped_and_has_no_webhook_secrets(self):
+        import yaml
+
+        workflow = yaml.safe_load((ROOT / ".github/workflows/source_research_probe.yml").read_text())
+        job = workflow["jobs"]["shared-git-probe"]
+        self.assertIn("shared-git-probe", job["if"])
+        self.assertIn("uesu/Game-Express", job["if"])
+        self.assertIn("refs/heads/arena/98b5f4e1-game-express", job["if"])
+        self.assertIn("github.run_attempt == 1", job["if"])
+        self.assertEqual(job["permissions"], {"contents": "write"})
+        self.assertFalse(job["concurrency"]["cancel-in-progress"])
+        self.assertNotIn("secrets.", json.dumps(job))
+        self.assertIn("python tools/shared_git_probe.py", job["steps"][-1]["run"])
+
+    def test_shared_probe_in_local_git_never_touches_real_state_or_repeats(self):
+        from tools.shared_git_probe import LEDGER, MAIN, exercise
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            remote, root = tmp / "remote.git", tmp / "work"
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True).stdout
+            git(tmp, "init", "--bare", str(remote))
+            git(tmp, "clone", str(remote), str(root))
+            git(root, "checkout", "-b", "probe")
+            (root / MAIN).parent.mkdir(parents=True)
+            (root / MAIN).write_text('{"schema": 1, "probe": {"status": "fresh"}}\n')
+            (root / LEDGER).write_text('{"schema": 1, "candidate_news": {}}\n')
+            (root / "state").mkdir()
+            (root / "state/state.json").write_text('{"important": "unchanged"}\n')
+            (root / "state/candidate_news.json").write_text('{"important": "unchanged"}\n')
+            git(root, "add", MAIN, LEDGER, "state")
+            git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "seed")
+            git(root, "push", "origin", "probe")
+            asyncio.run(exercise(root, "probe", "123"))
+            self.assertEqual(json.loads((root / MAIN).read_text())["probe"]["ordinary_update"], "preserved")
+            self.assertEqual(json.loads((root / "state/state.json").read_text()), {"important": "unchanged"})
+            self.assertEqual(json.loads((root / "state/candidate_news.json").read_text()), {"important": "unchanged"})
+            with self.assertRaises(ValueError):
+                asyncio.run(exercise(root, "probe", "123"))
 
 
 class PrivateHarnessTests(unittest.TestCase):

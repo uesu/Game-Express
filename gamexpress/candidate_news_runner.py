@@ -344,12 +344,11 @@ async def run_candidate_news(ctx):
         # This is observational only: never mutate or checkpoint a ledger for a
         # summary. On a hold, pending is the last observed queue, not proof of a
         # successful checkpoint, and an unknown push must still be inspected.
-        names = {"nte": "NTE", "endfield": "Endfield", "silverpalace": "Silver Palace"}
         for source, stat in metrics.items():
             def shown(value):
                 return "unknown" if value is None else str(value)
             ctx.report.append(
-                f"📰 {names[source]} news: discovered={shown(stat['discovered'])}, new={shown(stat['new'])}, "
+                f"📰 {delivery.CANDIDATE_SOURCES[source].short} news: discovered={shown(stat['discovered'])}, new={shown(stat['new'])}, "
                 f"attempted={stat['attempted']}, completed={stat['completed']}, "
                 f"pending-observed={shown(stat['pending'])}, recorded={shown(stat['recorded'])}, "
                 f"status={stat['status']}"

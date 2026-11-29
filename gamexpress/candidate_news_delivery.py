@@ -11,15 +11,47 @@ import copy
 import hashlib
 import json
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import ModuleType
 from urllib.parse import parse_qsl, urlsplit
 
 from .cards import validate_payload
 from .discord import webhook_fingerprint
-from .sources import nte_candidate, silverpalace
+from .sources import endfield, nte_candidate, silverpalace
 from .state import stable_hash
 
-SOURCES = frozenset(("nte", "endfield", "silverpalace"))
+
+@dataclass(frozen=True)
+class CandidateSource:
+    """Reviewed adapter and row contract, not a configuration-only enrollment."""
+
+    name: str
+    short: str
+    module: ModuleType
+    time_field: str
+    snapshot_needs_game: bool = False
+    valid_url: Callable[[str, str], bool] | None = None
+    remove_duplicate_cover: bool = False
+
+
+def _valid_nte_url(url, cid):
+    prefix = "https://nte.perfectworld.com"
+    if not isinstance(url, str) or not url.startswith(prefix + "/"):
+        return False
+    match = nte_candidate._PATH.fullmatch(url[len(prefix):])
+    return bool(match and match.group(1) == cid)
+
+
+# A new entry also requires a reviewed source adapter and an attended schema/route
+# transition. Do not infer a baseline or silently add a missing ledger record.
+CANDIDATE_SOURCES = {
+    "nte": CandidateSource("Neverness to Everness", "NTE", nte_candidate, "date", valid_url=_valid_nte_url),
+    "endfield": CandidateSource("Arknights: Endfield", "Endfield", endfield, "ts", snapshot_needs_game=True),
+    "silverpalace": CandidateSource("Silver Palace", "Silver Palace", silverpalace, "date", remove_duplicate_cover=True),
+}
+SOURCES = frozenset(CANDIDATE_SOURCES)
 MAX_IDS = 10000
 MAX_CANDIDATE_PAGES = 120
 _ID = re.compile(r"[0-9]{1,32}\Z")
@@ -53,10 +85,11 @@ def destination(settings, source):
 
 
 def _row(source, raw):
-    if not isinstance(raw, dict):
+    spec = CANDIDATE_SOURCES.get(source)
+    if spec is None or not isinstance(raw, dict):
         raise DeliveryHold("invalid listing row")
-    expected = {"id", "title", "ts"} if source == "endfield" else {"id", "title", "date"}
-    if source == "nte":
+    expected = {"id", "title", spec.time_field}
+    if spec.valid_url is not None:
         expected.add("url")
     if set(raw) != expected:
         raise DeliveryHold("invalid listing row fields")
@@ -64,24 +97,29 @@ def _row(source, raw):
     if (not isinstance(cid, str) or not _ID.fullmatch(cid) or not isinstance(title, str)
             or not title.strip() or len(title) > 512):
         raise DeliveryHold("invalid listing identity")
-    if source == "endfield":
+    if spec.time_field == "ts":
         if type(raw["ts"]) is not int or not 0 < raw["ts"] <= 253402300799:
             raise DeliveryHold("invalid publication time")
-    elif not silverpalace._valid_date(raw["date"]):
+    elif spec.time_field != "date" or not silverpalace._valid_date(raw["date"]):
         raise DeliveryHold("invalid displayed day")
-    if source == "nte":
-        url = raw["url"]
-        prefix = "https://nte.perfectworld.com"
-        if not isinstance(url, str) or not url.startswith(prefix + "/"):
-            raise DeliveryHold("invalid NTE article URL")
-        match = nte_candidate._PATH.fullmatch(url[len(prefix):])
-        if not match or match.group(1) != cid:
-            raise DeliveryHold("invalid NTE article path")
+    if spec.valid_url is not None and not spec.valid_url(raw["url"], cid):
+        raise DeliveryHold("invalid official article URL")
     return copy.deepcopy(raw)
 
 
 def _order(source, row):
-    return (row["ts"] if source == "endfield" else row["date"], int(row["id"]), row["id"])
+    return (row[CANDIDATE_SOURCES[source].time_field], int(row["id"]), row["id"])
+
+
+def future_dated(source, row, as_of):
+    """Use the registered publication precision for delivery and preview."""
+    spec = CANDIDATE_SOURCES.get(source)
+    if (spec is None or type(as_of) is not int or not 0 < as_of <= 253402300799):
+        raise DeliveryHold("valid source and observation time required")
+    row = _row(source, row)
+    if spec.time_field == "ts":
+        return row["ts"] > as_of
+    return row["date"] > datetime.fromtimestamp(as_of, UTC).date().isoformat()
 
 
 def _validate(state, source, route):
@@ -194,8 +232,7 @@ async def deliver_oldest(state, source, route, *, as_of, checkpoint, render, sen
     row = state["pending"][0]
     # Day-only feeds have no publisher time zone. UTC calendar-day gating is
     # deliberately conservative; it does not invent an instant for the card.
-    today = datetime.fromtimestamp(as_of, UTC).date().isoformat()
-    if (source == "endfield" and row["ts"] > as_of) or (source != "endfield" and row["date"] > today):
+    if future_dated(source, row, as_of):
         raise DeliveryHold("future-dated article held")
 
     async def persist():
@@ -262,41 +299,35 @@ def candidate_game(source):
     """Local news-only descriptors; do not opt games into other features."""
     from .config import Game
 
-    names = {"nte": ("Neverness to Everness", "NTE"), "endfield": ("Arknights: Endfield", "Endfield"),
-             "silverpalace": ("Silver Palace", "Silver Palace")}
-    if source not in names:
+    spec = CANDIDATE_SOURCES.get(source)
+    if spec is None:
         raise DeliveryHold("unknown candidate source")
-    name, short = names[source]
-    return Game(key=source, name=name, short=short, enabled=False, color=14922399)
+    return Game(key=source, name=spec.name, short=spec.short, enabled=False, color=14922399)
 
 
 async def discover(fetcher, source):
     """Return a complete checked listing or None; this does not persist a baseline."""
-    from .sources import endfield
-
     game = candidate_game(source)
-    if source == "nte":
-        return await nte_candidate.snapshot(fetcher)
-    if source == "endfield":
-        return await endfield.snapshot(fetcher, game)
-    return await silverpalace.snapshot(fetcher)
+    spec = CANDIDATE_SOURCES[source]
+    if spec.snapshot_needs_game:
+        return await spec.module.snapshot(fetcher, game)
+    return await spec.module.snapshot(fetcher)
 
 
 async def render_candidate(fetcher, settings, source, row):
     """Fetch official detail, apply scoped fallback, validate and preflight all media."""
     from .cards import news_payloads
     from .media import group_news_media, news_media_available
-    from .sources import endfield
     from .sources.candidate_thumbnail import with_verified_fallback
 
     row = _row(source, row)
     game = candidate_game(source)
-    source_module = {"nte": nte_candidate, "endfield": endfield, "silverpalace": silverpalace}[source]
-    item = await source_module.news_article(fetcher, game, row)
+    spec = CANDIDATE_SOURCES[source]
+    item = await spec.module.news_article(fetcher, game, row)
     if item is None or item.source != source or item.game != source or item.id != row["id"]:
         raise DeliveryHold("official article unavailable or mismatched")
-    if source == "silverpalace":
-        item = await silverpalace.without_duplicate_leading_cover(fetcher, item)
+    if spec.remove_duplicate_cover:
+        item = await spec.module.without_duplicate_leading_cover(fetcher, item)
     item = await with_verified_fallback(fetcher, item)
     # Candidate catch-up was validated with up to 120 pages; applying the existing-news
     # 12-page default would permanently hold known long historical articles. This bound

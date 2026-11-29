@@ -14,7 +14,6 @@ import os
 import re
 import subprocess
 import time
-from datetime import UTC, datetime
 
 from . import candidate_news_delivery as delivery
 from .candidate_news_checkpoint import (
@@ -96,8 +95,7 @@ async def preview_record(ledger, settings, source, route, fetcher, *, as_of):
     if not state["pending"]:
         return result
     row = state["pending"][0]
-    today = datetime.fromtimestamp(as_of, UTC).date().isoformat()
-    if (source == "endfield" and row["ts"] > as_of) or (source != "endfield" and row["date"] > today):
+    if delivery.future_dated(source, row, as_of):
         raise DeliveryHold("future-dated article held")
     pages, files = await delivery.render_candidate_animated(fetcher, settings, source, row)
     if not pages:

@@ -17,7 +17,7 @@ import unittest
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -40,6 +40,7 @@ from gamexpress.candidate_news_checkpoint import (  # noqa: E402
     expand_completed,
     ledger_for_checkout,
     monitor_preflight,
+    prepare_candidate_source_addition,
     prepare_separate_state,
     prepare_shared_state,
     publish_monitor_state,
@@ -103,6 +104,105 @@ class Storage:
 
 
 class CandidateDeliveryTests(unittest.TestCase):
+    def test_source_registry_preserves_adapter_contracts_and_fails_closed(self):
+        specs = delivery.CANDIDATE_SOURCES
+        self.assertEqual(set(specs), {"nte", "endfield", "silverpalace"})
+        self.assertEqual(delivery.SOURCES, frozenset(specs))
+        fetcher = object()
+        for source, expected_short in (("nte", "NTE"), ("endfield", "Endfield"),
+                                       ("silverpalace", "Silver Palace")):
+            with self.subTest(source=source):
+                spec = specs[source]
+                result = [{"fixture": source}]
+                fake = AsyncMock(return_value=result)
+                with patch.object(spec.module, "snapshot", fake):
+                    self.assertEqual(asyncio.run(delivery.discover(fetcher, source)), result)
+                args = fake.await_args.args
+                self.assertIs(args[0], fetcher)
+                self.assertEqual(len(args), 2 if source == "endfield" else 1)
+                if source == "endfield":
+                    self.assertEqual(args[1].key, source)
+                game = delivery.candidate_game(source)
+                self.assertEqual((game.key, game.short, game.enabled), (source, expected_short, False))
+        with self.assertRaises(delivery.DeliveryHold):
+            asyncio.run(delivery.discover(fetcher, "unknown"))
+        with self.assertRaises(delivery.DeliveryHold):
+            delivery._row("unknown", row("1"))
+
+    def test_registry_row_contract_and_shared_future_gate(self):
+        nte = {"id": "252475", "title": "Official", "date": "2026-11-27",
+               "url": "https://nte.perfectworld.com/en/article/news/gamenews/20240830/252475.html"}
+        endfield = {"id": "10", "title": "Official", "ts": NOW}
+        silver = row("20", "2026-11-27")
+        for source, record in (("nte", nte), ("endfield", endfield), ("silverpalace", silver)):
+            with self.subTest(source=source):
+                self.assertEqual(delivery._row(source, record), record)
+                self.assertFalse(delivery.future_dated(source, record, NOW))
+                invalid = {**record, "unexpected": "value"}
+                with self.assertRaises(delivery.DeliveryHold):
+                    delivery._row(source, invalid)
+        self.assertTrue(delivery.future_dated("endfield", {**endfield, "ts": NOW + 1}, NOW))
+        self.assertTrue(delivery.future_dated("nte", {**nte, "date": "2026-11-29"}, NOW))
+        self.assertTrue(delivery.future_dated("silverpalace", row("20", "2026-11-29"), NOW))
+        with self.assertRaises(delivery.DeliveryHold):
+            delivery._row("nte", {**nte, "url": nte["url"].replace("252475.html", "252476.html")})
+        with self.assertRaises(delivery.DeliveryHold):
+            delivery.future_dated("silverpalace", silver, True)
+
+    def test_future_source_preparation_preserves_all_evidence_and_requires_exact_routes(self):
+        original = initialized_ledger(INITIAL_ROUTES)
+        original["candidate_news"]["silverpalace"]["posted"] = {
+            str(i): {"messages": [str(100000 + i)], "signature": f"{i:064x}"}
+            for i in range(1, 251)}
+        original["candidate_news"]["nte"]["pending"] = [{
+            "id": "252475", "title": "Held article", "date": "2026-11-27",
+            "url": "https://nte.perfectworld.com/en/article/news/gamenews/20240830/252475.html"}]
+        original["candidate_news"]["nte"]["partial"] = {
+            "id": "252475", "signature": "f" * 64, "pages": 1, "messages": [], "inflight": True}
+        shared = _pack_shared_state(prepare_shared_state(
+            '{"schema":1,"news":{"unchanged":true}}', json.dumps(original), INITIAL_ROUTES))
+        self.assertEqual(shared["candidate_news"]["silverpalace"]["version"], 2)
+        new_sources = delivery.SOURCES | {"future"}
+        spec = delivery.CandidateSource("Future game", "Future", delivery.silverpalace, "date")
+        routes = {**INITIAL_ROUTES, "future": "d" * 16}
+        with (patch.object(delivery, "SOURCES", new_sources),
+              patch.object(checkpoint_module, "SOURCES", new_sources),
+              patch.dict(delivery.CANDIDATE_SOURCES, {"future": spec})):
+            for mode, prior in (("separate", original), ("shared", shared)):
+                with self.subTest(mode=mode):
+                    before = copy.deepcopy(prior)
+                    output = prepare_candidate_source_addition(json.dumps(prior), routes, "future", storage=mode)
+                    self.assertEqual(prior, before)
+                    self.assertEqual(output["candidate_news"]["future"], empty_record("future", routes["future"]))
+                    for source in INITIAL_ROUTES:
+                        self.assertEqual(output["candidate_news"][source], prior["candidate_news"][source])
+                    if mode == "shared":
+                        self.assertEqual(output["news"], {"unchanged": True})
+                        self.assertEqual(checkpoint_module._parse_shared_state(json.dumps(output))
+                                         ["candidate_news"]["silverpalace"],
+                                         original["candidate_news"]["silverpalace"])
+                    else:
+                        self.assertEqual(IsolatedGitLedger(ROOT, "test")._parse(json.dumps(output)), output)
+                    bad_routes = [{**routes, "future": routes["nte"]},
+                                  {**routes, "nte": "e" * 16},
+                                  {**routes, "future": "invalid"},
+                                  {**routes, "future": []}]
+                    for bad in bad_routes:
+                        with self.assertRaises(ValueError):
+                            prepare_candidate_source_addition(json.dumps(prior), bad, "future", storage=mode)
+                    with self.assertRaises(ValueError):
+                        prepare_candidate_source_addition(json.dumps(output), routes, "future", storage=mode)
+                    absent = copy.deepcopy(prior)
+                    del absent["candidate_news"]["nte"]
+                    with self.assertRaises(ValueError):
+                        prepare_candidate_source_addition(json.dumps(absent), routes, "future", storage=mode)
+            damaged = copy.deepcopy(shared)
+            damaged["candidate_news"]["silverpalace"]["archive"]["sha256"] = "0" * 64
+            with self.assertRaises(ValueError):
+                prepare_candidate_source_addition(json.dumps(damaged), routes, "future", storage="shared")
+            with self.assertRaises(ValueError):
+                prepare_candidate_source_addition(json.dumps(original), routes, "future", storage="wrong")
+
     def test_offline_archive_preserves_exact_evidence_and_rejects_corruption(self):
         state = empty_record("silverpalace", ROUTE)
         state["posted"] = {str(i): {"messages": [str(1000 + i), str(2000 + i)], "signature": f"{i:064x}"}
