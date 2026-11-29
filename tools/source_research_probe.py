@@ -392,12 +392,14 @@ async def codes_runtime():
                 items = await asyncio.wait_for(historic.official_code_items(
                     games["endfield"], lambda text: bool(extract_exact_social_codes(text)), 0), 30)
                 hits = official_hits_from_items(items, preserve_case=True)
-                return f"historical Endfield detail: matched_items={len(items)} parsed_hits={len(hits)}"
+                return (f"historical Endfield detail: matched_items={len(items)} parsed_hits={len(hits)} "
+                        f"known_deadlines={sum(h.expires_at is not None for h in hits)} "
+                        f"expired_hits={sum(h.expired for h in hits)}")
             except TimeoutError:
                 return "historical Endfield detail: timed out"
 
         async def hna_material():
-            from gamexpress.sources.codes import HOYOLAB_MATERIAL
+            from gamexpress.sources.codes import HOYOLAB_MATERIAL, parse_hoyolab_material
 
             try:
                 data = await asyncio.wait_for(sources.fetcher.get_json(
@@ -407,7 +409,8 @@ async def codes_runtime():
                     return "HNA official module: unavailable"
                 inner = data.get("data")
                 modules = inner.get("modules") if isinstance(inner, dict) else None
-                return f"HNA official module: retcode={data.get('retcode')!r} modules_list={isinstance(modules, list)}"
+                return (f"HNA official module: retcode={data.get('retcode')!r} "
+                        f"modules_list={isinstance(modules, list)} parsed_codes={len(parse_hoyolab_material(data))}")
             except TimeoutError:
                 return "HNA official module: timed out"
 
