@@ -613,7 +613,11 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   as successful. Each candidate summary reports the checked snapshot size (`discovered`), IDs not
   already queued or recorded (`new`), article delivery calls (`attempted`), articles whose completed
   state was confirmed in this run (`completed`), the last observed queue (`pending-observed`), the
-  total recorded articles and the status. `unknown` is not zero: inspection failed or did not run.
+  total recorded articles and the status. `up-to-date` means that the checked source snapshot left
+  no observed candidate queue; it is a normal per-run status, not a historical migration notice.
+  A run can report both newly completed articles and `up-to-date`. The counters and status refresh
+  each run, while historical logs remain unchanged. `unknown` is not zero: inspection failed or
+  did not run, and an empty snapshot alone does not establish complete source health.
   A held or uncertain push requires inspection of the remote ledger and possibly Discord; the
   observed queue is not proof it was persisted. These counts do not apply legacy news's 48-hour
   eligibility rule. Production initialization, previews, catch-up and a caught-up normal monitor

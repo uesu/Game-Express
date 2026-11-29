@@ -353,8 +353,12 @@ while real ambiguous-page recovery has not been exercised there.
 Verify that the three live channels are distinct and do not already contain deliveries from an
 untracked candidate instance. Do not initialize or activate if prior delivery history is uncertain.
 Normal candidate monitoring drains each checked snapshot in fair source rounds, until a shared
-best-effort ten-minute run budget or a hold. Pages already acknowledged are durable; a source with
-an uncertain result is not retried blindly. The legacy separate ledger retains all IDs,
+best-effort ten-minute run budget or a hold. The per-run candidate summary says `status=up-to-date`
+when its checked snapshot leaves no observed queue, including after new articles finish in that run;
+`new`, `attempted`, `completed`, `pending-observed` and `recorded` retain their distinct meanings.
+A zero count is not proof of source completeness, and persistence is reported by the later workflow
+step. Pages already acknowledged are durable; a source with an uncertain result is not retried
+blindly. The legacy separate ledger retains all IDs,
 message IDs and payload signatures, with a 10,000-ID limit per source (posted plus pending). The
 experimental shared ledger and upgraded separate rollback format allow up to 50,000, subject to the
 byte limits below. At 90% of the applicable ID limit, the monitor warns in the run summary. Exceeding
