@@ -306,6 +306,10 @@ def codes_structure():
                 else:
                     page = raw.decode("utf-8", errors="replace")
                     pieces.append(f"status {response.status} bytes {len(raw)}")
+                    if name.startswith("gachafeed"):
+                        for script in re.findall(r'<script[^>]+type=["\']application/json["\'][^>]*>(.*?)</script>',
+                                                 page, re.I | re.S)[:2]:
+                            pieces.append("CODEJSON " + script[:6500])
                     for match in list(re.finditer(
                             r"CALLELYMS|COMEBACK|NTEKokushi|ENDFIELD4PC|ENDFIELDSTEAM|AKEGACHAGAMING",
                             page, re.I))[:5]:
