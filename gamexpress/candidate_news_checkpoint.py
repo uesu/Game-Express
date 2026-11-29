@@ -8,10 +8,14 @@ path fails closed. This alone does not provide cross-repository failover locking
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import copy
+import hashlib
 import json
 import secrets
 import subprocess
+import zlib
 from pathlib import Path
 
 from .candidate_news_delivery import SOURCES, _validate
@@ -134,7 +138,7 @@ class IsolatedGitLedger:
         return result.stdout.strip() if result.returncode == 0 else None
 
     def _parse(self, content):
-        value = json.loads(content)
+        value = _strict_json(content)
         if not isinstance(value, dict) or set(value) != {"schema", "candidate_news"} or type(value["schema"]) is not int or value["schema"] != 1:
             raise ValueError("invalid candidate ledger")
         records = value["candidate_news"]
@@ -249,6 +253,10 @@ class IsolatedGitLedger:
             blob = self._git(self.worktree, "show", f"HEAD:{self.LEDGER}")
             if blob.returncode or self._parse(blob.stdout) != self.data:
                 return False
+            prior = self.data["candidate_news"].get(source)
+            if prior is None:
+                return False
+            _candidate_advance(prior, snapshot)
             new = copy.deepcopy(self.data)
             new["candidate_news"][source] = copy.deepcopy(snapshot)
             path = self.worktree / self.LEDGER
@@ -317,6 +325,71 @@ def _strict_json(content):
         raise ValueError("non-finite JSON number")
 
     return json.loads(content, object_pairs_hook=unique, parse_constant=invalid_constant)
+
+
+# Offline proof of a possible versioned archive. It is intentionally NOT used
+# by a live runner or transition: older deployed code cannot read this format.
+_ARCHIVE_MAX_BYTES = 8 * 1024 * 1024
+
+
+def compact_completed_for_review(record, source, route, *, retain=100):
+    """Build an offline v2 candidate record; preserve every ID and message.
+
+    Oldest means earliest first Discord message ID, not publisher article date.
+    This makes no assertion about the publisher's ordering or future listings.
+    The archive is bounded and fail-closed, not a promise of unlimited retention.
+    """
+    if type(retain) is not int or retain < 0:
+        raise ValueError("invalid active retention")
+    value = _validate(record, source, route)
+    ids = sorted(value["posted"], key=lambda cid: (int(value["posted"][cid]["messages"][0]), cid))
+    archived = {cid: value["posted"].pop(cid) for cid in ids[:max(0, len(ids) - retain)]}
+    payload = json.dumps(archived, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+    if len(payload) > _ARCHIVE_MAX_BYTES:
+        raise ValueError("archive expansion limit exceeded")
+    compressed = zlib.compress(payload, 9)
+    if len(compressed) > _ARCHIVE_MAX_BYTES:
+        raise ValueError("archive size limit exceeded")
+    value["version"] = 2
+    value["archive"] = {"format": "zlib-json-v1", "count": len(archived),
+                        "sha256": hashlib.sha256(payload).hexdigest(),
+                        "data": base64.b64encode(compressed).decode("ascii")}
+    return value
+
+
+def expand_completed_for_review(record, source, route):
+    """Strictly decode an offline v2 archive into a fully validated v1 record."""
+    if (not isinstance(record, dict)
+            or set(record) != {"version", "source", "route", "pending", "posted", "partial", "archive"}
+            or type(record["version"]) is not int or record["version"] != 2):
+        raise ValueError("invalid archived candidate state")
+    archive = record["archive"]
+    if (not isinstance(archive, dict) or set(archive) != {"format", "count", "sha256", "data"}
+            or archive["format"] != "zlib-json-v1" or type(archive["count"]) is not int
+            or not 0 <= archive["count"] <= 10000 or not isinstance(archive["sha256"], str)
+            or not isinstance(archive["data"], str) or len(archive["data"]) > 4 * ((_ARCHIVE_MAX_BYTES + 2) // 3)):
+        raise ValueError("invalid candidate archive")
+    try:
+        compressed = base64.b64decode(archive["data"], validate=True)
+        if len(compressed) > _ARCHIVE_MAX_BYTES or base64.b64encode(compressed).decode("ascii") != archive["data"]:
+            raise ValueError("invalid archive encoding")
+        decoder = zlib.decompressobj()
+        payload = decoder.decompress(compressed, _ARCHIVE_MAX_BYTES + 1)
+        if (len(payload) > _ARCHIVE_MAX_BYTES or not decoder.eof or decoder.unconsumed_tail or decoder.unused_data
+                or hashlib.sha256(payload).hexdigest() != archive["sha256"]):
+            raise ValueError("invalid archive payload")
+        archived = _strict_json(payload)
+    except (binascii.Error, zlib.error, UnicodeError, TypeError) as exc:
+        raise ValueError("invalid candidate archive") from exc
+    if not isinstance(archived, dict) or len(archived) != archive["count"] or not isinstance(record["posted"], dict):
+        raise ValueError("invalid archived records")
+    if set(archived) & set(record["posted"]):
+        raise ValueError("duplicate archived IDs")
+    expanded = copy.deepcopy(record)
+    del expanded["archive"]
+    expanded["version"] = 1
+    expanded["posted"] = {**archived, **expanded["posted"]}
+    return _validate(expanded, source, route)
 
 
 def _valid_main_state(value):
@@ -390,6 +463,34 @@ def _parse_shared_state(content):
     return value
 
 
+def _candidate_advance(before, after):
+    """Reject loss or replacement of committed candidate delivery evidence.
+
+    Both records must already be validated. Reviewed reconciliation may clear an
+    in-flight flag without adding a message when an operator proves it absent.
+    This check preserves evidence; it cannot independently prove a Discord outcome.
+    """
+    if (before["route"] != after["route"] or before["source"] != after["source"]
+            or any(after["posted"].get(cid) != record for cid, record in before["posted"].items())):
+        raise ValueError("candidate evidence changed or disappeared")
+    remaining = {row["id"]: row for row in after["pending"]}
+    if any(remaining.get(row["id"]) != row and row["id"] not in after["posted"] for row in before["pending"]):
+        raise ValueError("candidate pending record changed or disappeared")
+    partial = before["partial"]
+    if partial:
+        next_partial = after["partial"]
+        if next_partial and next_partial["id"] == partial["id"]:
+            if (next_partial["signature"] != partial["signature"] or next_partial["pages"] != partial["pages"]
+                    or next_partial["messages"][:len(partial["messages"])] != partial["messages"]):
+                raise ValueError("candidate partial evidence changed")
+        else:
+            completed = after["posted"].get(partial["id"])
+            if (not completed or completed["signature"] != partial["signature"]
+                    or completed["messages"][:len(partial["messages"])] != partial["messages"]
+                    or len(completed["messages"]) != partial["pages"]):
+                raise ValueError("candidate partial evidence disappeared")
+
+
 def reconcile_shared_state(base_content, local_content, remote_content):
     """Prepare a monitor snapshot atop candidate-only remote changes, or hold.
 
@@ -408,25 +509,7 @@ def reconcile_shared_state(base_content, local_content, remote_content):
             != json.dumps(base_ordinary, sort_keys=True, ensure_ascii=False)):
         raise ValueError("remote ordinary state changed")
     for source in SOURCES:
-        before, after = base["candidate_news"][source], remote["candidate_news"][source]
-        if (before["route"] != after["route"]
-                or any(after["posted"].get(cid) != record for cid, record in before["posted"].items())):
-            raise ValueError("remote candidate evidence changed or disappeared")
-        remaining = {row["id"]: row for row in after["pending"]}
-        if any(remaining.get(row["id"]) != row and row["id"] not in after["posted"] for row in before["pending"]):
-            raise ValueError("remote pending record changed or disappeared")
-        partial = before["partial"]
-        if partial:
-            next_partial = after["partial"]
-            if next_partial and next_partial["id"] == partial["id"]:
-                if (next_partial["signature"] != partial["signature"] or next_partial["pages"] != partial["pages"]
-                        or next_partial["messages"][:len(partial["messages"])] != partial["messages"]):
-                    raise ValueError("remote partial evidence changed")
-            else:
-                completed = after["posted"].get(partial["id"])
-                if (not completed or completed["signature"] != partial["signature"]
-                        or completed["messages"][:len(partial["messages"])] != partial["messages"]):
-                    raise ValueError("remote partial evidence disappeared")
+        _candidate_advance(base["candidate_news"][source], remote["candidate_news"][source])
     result = copy.deepcopy(local)
     result["candidate_news"] = copy.deepcopy(remote["candidate_news"])
     return result

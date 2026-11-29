@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -12,6 +14,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -31,6 +34,8 @@ from gamexpress.candidate_news_checkpoint import (  # noqa: E402
     GitCheckpoint,
     IsolatedGitLedger,
     checkout_storage_mode,
+    compact_completed_for_review,
+    expand_completed_for_review,
     ledger_for_checkout,
     monitor_preflight,
     prepare_separate_state,
@@ -96,6 +101,135 @@ class Storage:
 
 
 class CandidateDeliveryTests(unittest.TestCase):
+    def test_offline_archive_preserves_exact_evidence_and_rejects_corruption(self):
+        state = empty_record("silverpalace", ROUTE)
+        state["posted"] = {str(i): {"messages": [str(1000 + i), str(2000 + i)], "signature": f"{i:064x}"}
+                           for i in range(1, 401)}
+        state["pending"] = [row("500")]
+        state["partial"] = {"id": "500", "signature": "f" * 64, "pages": 2,
+                            "messages": ["9000"], "inflight": True}
+        original = copy.deepcopy(state)
+        packed = compact_completed_for_review(state, "silverpalace", ROUTE, retain=10)
+        self.assertEqual(state, original)
+        self.assertEqual(packed["archive"]["count"], 390)
+        self.assertEqual(set(packed["posted"]), {str(i) for i in range(391, 401)})
+        self.assertEqual(expand_completed_for_review(packed, "silverpalace", ROUTE), original)
+        with self.assertRaises(delivery.DeliveryHold):
+            delivery.ingest("silverpalace", ROUTE, packed, [row("1")])
+        with self.assertRaises(ValueError):
+            IsolatedGitLedger(ROOT, "test")._parse(json.dumps({"schema": 1, "candidate_news": {"silverpalace": packed}}))
+        self.assertEqual(packed, compact_completed_for_review(state, "silverpalace", ROUTE, retain=10))
+        self.assertLess(len(json.dumps(packed)), len(json.dumps(state)))
+        replay = delivery.ingest("silverpalace", ROUTE, expand_completed_for_review(packed, "silverpalace", ROUTE),
+                                 [row("1", "2020-01-01"), row("999", "2019-01-01")])
+        self.assertEqual([r["id"] for r in replay["pending"]], ["500", "999"])
+
+        def archive_bytes(data):
+            result = copy.deepcopy(packed)
+            result["archive"]["sha256"] = hashlib.sha256(data).hexdigest()
+            result["archive"]["data"] = base64.b64encode(zlib.compress(data)).decode()
+            return result
+        bad = []
+        for key, value in (("count", 389), ("sha256", "0" * 64), ("data", "not-base64!"),
+                           ("format", "unknown")):
+            candidate = copy.deepcopy(packed)
+            candidate["archive"][key] = value
+            bad.append(candidate)
+        candidate = copy.deepcopy(packed)
+        candidate["archive"]["data"] = base64.b64encode(
+            base64.b64decode(candidate["archive"]["data"]) + b"extra").decode()
+        bad.append(candidate)
+        candidate = copy.deepcopy(packed)
+        candidate["posted"]["1"] = copy.deepcopy(state["posted"]["1"])
+        bad.append(candidate)
+        candidate = archive_bytes(b'{"1":{},"1":{}}')
+        candidate["archive"]["count"] = 1
+        bad.append(candidate)
+        candidate = archive_bytes(b" " * (8 * 1024 * 1024 + 1))
+        candidate["archive"]["count"] = 0
+        bad.append(candidate)
+        for candidate in bad:
+            with self.subTest(archive=candidate["archive"]["format"]), self.assertRaises(ValueError):
+                expand_completed_for_review(candidate, "silverpalace", ROUTE)
+        with self.assertRaises(ValueError):
+            expand_completed_for_review(packed, "silverpalace", "b" * 16)
+        with self.assertRaises(ValueError):
+            compact_completed_for_review(state, "silverpalace", ROUTE, retain=True)
+
+    def test_separate_ledger_rejects_ambiguous_json(self):
+        ledger = IsolatedGitLedger(ROOT, "test")
+        for content in (b'{"schema":1,"schema":1,"candidate_news":{}}',
+                        b'{"schema":1,"candidate_news":{},"extra":NaN}',
+                        b'{"schema":1,"candidate_news":{"nte":{},"nte":{}}}'):
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                ledger._parse(content)
+
+    def test_checkpoint_rejects_lost_evidence_in_separate_and_shared_modes(self):
+        for shared in (False, True):
+            with self.subTest(shared=shared), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                remote, root = base / "remote.git", base / "root"
+                root.mkdir()
+                def git(*args, _root=root):
+                    return subprocess.run(["git", *args], cwd=_root, capture_output=True, check=True).stdout
+                git("init", "--bare", str(remote))
+                git("init", "-b", "test")
+                git("config", "user.name", "Test")
+                git("config", "user.email", "test@example.invalid")
+                (root / "state").mkdir()
+                ledger = initialized_ledger(INITIAL_ROUTES)
+                prior = ledger["candidate_news"]["silverpalace"]
+                prior["posted"]["1"] = {"messages": ["101"], "signature": "a" * 64}
+                prior["pending"] = [row("2")]
+                prior["partial"] = {"id": "2", "signature": "b" * 64, "pages": 2,
+                                    "messages": ["102"], "inflight": True}
+                state = {"schema": 1}
+                if shared:
+                    state = prepare_shared_state(json.dumps(state), json.dumps(ledger), INITIAL_ROUTES)
+                else:
+                    (root / "state/candidate_news.json").write_text(json.dumps(ledger))
+                (root / "state/state.json").write_text(json.dumps(state))
+                git("add", "state")
+                git("commit", "-m", "initial")
+                git("remote", "add", "origin", str(remote))
+                git("push", "origin", "HEAD:refs/heads/test")
+                head = git("rev-parse", "HEAD")
+                bad = []
+                changed = copy.deepcopy(prior)
+                del changed["posted"]["1"]
+                bad.append(changed)
+                changed = copy.deepcopy(prior)
+                changed["pending"][0]["title"] = "replacement"
+                bad.append(changed)
+                changed = copy.deepcopy(prior)
+                changed["partial"]["messages"] = []
+                bad.append(changed)
+                changed = copy.deepcopy(prior)
+                changed["route"] = "d" * 16
+                bad.append(changed)
+                changed = copy.deepcopy(prior)
+                changed["pending"] = []
+                changed["partial"] = None
+                changed["posted"]["2"] = {"messages": ["102"], "signature": "b" * 64}
+                bad.append(changed)
+                cls = ExperimentalSharedGitLedger if shared else IsolatedGitLedger
+                for altered in bad:
+                    writer = cls(root, "test")
+                    self.assertTrue(asyncio.run(writer.open()))
+                    self.assertFalse(asyncio.run(writer.checkpoint("silverpalace", altered)))
+                    self.assertTrue(writer.poisoned)
+                    asyncio.run(writer.close())
+                    self.assertEqual(git("--git-dir", str(remote), "rev-parse", "refs/heads/test"), head)
+                completed = copy.deepcopy(prior)
+                completed["pending"] = []
+                completed["partial"] = None
+                completed["posted"]["2"] = {"messages": ["102", "103"], "signature": "b" * 64}
+                writer = cls(root, "test")
+                self.assertTrue(asyncio.run(writer.open()))
+                self.assertTrue(asyncio.run(writer.checkpoint("silverpalace", completed)))
+                asyncio.run(writer.close())
+                self.assertNotEqual(git("--git-dir", str(remote), "rev-parse", "refs/heads/test"), head)
+
     def test_shared_conversion_preserves_all_records_and_rejects_ambiguous_inputs(self):
         state = {"schema": 1, "codes": {"genshin": {"EXAMPLE": {"status": "posted"}}},
                  "news": {"genshin": {"floor": 123}}, "custom": ["untouched"]}
@@ -1076,7 +1210,7 @@ class CandidateDeliveryTests(unittest.TestCase):
             git(seed, "config", "user.email", "test@example.invalid")
             (seed / "state").mkdir()
             (seed / "state/state.json").write_text('{"schema":1}\n', encoding="utf-8")
-            (seed / "state/candidate_news.json").write_text('{"schema":1,"candidate_news":{}}\n', encoding="utf-8")
+            (seed / "state/candidate_news.json").write_text(json.dumps({"schema": 1, "candidate_news": {"silverpalace": empty_record("silverpalace", ROUTE)}}), encoding="utf-8")
             git(seed, "add", "state")
             git(seed, "commit", "-m", "initial")
             git(seed, "remote", "add", "origin", str(remote))
@@ -1095,7 +1229,8 @@ class CandidateDeliveryTests(unittest.TestCase):
                 self.assertFalse(asyncio.run(stale.checkpoint("silverpalace", queued)))
                 self.assertEqual(git(seed, "rev-parse", "HEAD"), original)
                 self.assertEqual(git(seed, "status", "--porcelain"), b"")
-                self.assertEqual(json.loads((seed / "state/candidate_news.json").read_text())["candidate_news"], {})
+                self.assertEqual(json.loads((seed / "state/candidate_news.json").read_text())["candidate_news"],
+                                 {"silverpalace": empty_record("silverpalace", ROUTE)})
                 # The existing final monitor-state commit can rebase over the separate ledger.
                 (seed / "state/state.json").write_text('{"schema":1,"existing":"preserved"}\n', encoding="utf-8")
                 git(seed, "add", "state/state.json")
@@ -1127,7 +1262,7 @@ class CandidateDeliveryTests(unittest.TestCase):
             git(seed, "config", "user.name", "Test")
             git(seed, "config", "user.email", "test@example.invalid")
             (seed / "state").mkdir()
-            (seed / "state/candidate_news.json").write_text('{"schema":1,"candidate_news":{}}\n', encoding="utf-8")
+            (seed / "state/candidate_news.json").write_text(json.dumps({"schema": 1, "candidate_news": {"silverpalace": empty_record("silverpalace", ROUTE)}}), encoding="utf-8")
             git(seed, "add", "state")
             git(seed, "commit", "-m", "initial")
             git(seed, "remote", "add", "origin", str(remote))
@@ -2591,7 +2726,7 @@ asyncio.run(main())
             git(seed, "config", "user.name", "Test")
             git(seed, "config", "user.email", "test@example.invalid")
             (seed / "state").mkdir()
-            (seed / "state/candidate_news.json").write_text('{"schema":1,"candidate_news":{}}\n', encoding="utf-8")
+            (seed / "state/candidate_news.json").write_text(json.dumps({"schema": 1, "candidate_news": {"silverpalace": empty_record("silverpalace", delivery.destination(load_settings({"DISCORD_WEBHOOK_NEWS_SILVERPALACE": HOOK}), "silverpalace")[1])}}), encoding="utf-8")
             git(seed, "add", "state")
             git(seed, "commit", "-m", "seed")
             git(seed, "remote", "add", "origin", str(authority))

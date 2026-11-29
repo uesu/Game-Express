@@ -364,7 +364,12 @@ also discard a genuinely new, backdated item. Completed records currently lack p
 dates, so their oldest order cannot safely be inferred from the ledger. A possible future
 compaction could retain an exact ID index while archiving full delivery evidence, but it would
 need versioned validation, monotonic checkpoints, rollback and recovery tests; it would still
-grow with the number of IDs. No automatic candidate eviction is implemented here.
+grow with the number of IDs. The development-only `compact_completed_for_review` /
+`expand_completed_for_review` functions demonstrate a lossless, bounded archive inside one
+record; live readers, monitor, checkpoint reconciliation, migration and rollback do **not**
+accept or use it. Its ordering uses first Discord message ID (delivery order), not article
+date, and its current decoder still enforces the v1 10,000-ID limit. No automatic candidate
+eviction is implemented here.
 An unavailable or stale ledger is reported as held with unknown counts, not as caught up.
 The draft shared-file implementation includes monitor, catch-up and recovery integration, but
 migration, failure recovery and deployment are **not yet validated or ready for production**.
