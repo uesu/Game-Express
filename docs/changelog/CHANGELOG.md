@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Harden HoYoPlay's branch/background parsers against malformed entries and explicit error envelopes;
+  valid neighboring games remain usable. Hold tied Kuro v2 resource-pack versions instead of choosing
+  JSON order or a possibly stale legacy index. These are conservative synthetic-error regressions, not
+  evidence that either publisher produced the tested malformed response. Record the automatically
+  cached ZZZ 3.4 official program post/image and cover discovery-to-fallback with mocked transports.
 - Extend Feature 4's post-delivery media refresh window from six to 24 hours. Detach it from the
   unchanged 12-hour normal timing-correction gate and preserve posted timing/provenance on a media-only
   edit. Existing edit/retry caps and attribution checks remain; older posted cards can become eligible

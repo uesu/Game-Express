@@ -1179,6 +1179,116 @@ def test_media_window_after_twelve_hours_still_respects_failure_and_edit_caps():
         assert not entry.get("timing_edit_count")
 
 
+def test_hoyoplay_launcher_malformed_rows_do_not_break_other_games_or_select_error_data():
+    # Invented malformed JSON around valid entries; this is resilience coverage,
+    # not a claim that these errors occurred in the publisher's live response.
+    video = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/03/test.mp4?signature=keep"
+    valid_info = {"game": {"id": "gopR6Cufr3", "biz": "hk4e_global"}, "backgrounds": [
+        {"id": "launch", "video": {"url": video}, "background": {"url": "", "link": "https://hoyo.link/v7.2"},
+         "theme": ["invalid"], "icon": "invalid"},
+        {"video": {"url": {"invalid": "url"}}, "background": {"url": 12}},
+    ]}
+    payload = {"retcode": 0, "data": {"game_info_list": [
+        {"game": "malformed", "backgrounds": 42}, {"game": {"id": "other"}, "backgrounds": 42}, valid_info]}}
+    parsed = launcher_mod.parse_basic_info(payload)
+    assert len(parsed["gopR6Cufr3"]) == 1 and parsed["gopR6Cufr3"] == parsed["hk4e_global"]
+    assert parsed["gopR6Cufr3"][0]["video"] == video
+    assert parsed["gopR6Cufr3"][0]["links"] == ["https://hoyo.link/v7.2"]
+    assert parsed["other"] == []
+    for bad in (42, {}, "not-a-list"):
+        assert launcher_mod.parse_basic_info({"data": {"game_info_list": bad}}) == {}
+        assert launcher_mod.parse_branches({"data": {"game_branches": bad}}) == {}
+    assert launcher_mod.parse_basic_info({**payload, "retcode": -1}) == {}
+    assert launcher_mod.parse_basic_info({**payload, "retcode": True}) == {}
+    branches = {"retcode": 0, "data": {"game_branches": [
+        {"game": {"id": ["invalid"]}, "main": {"tag": 4}},
+        {"game": {"id": "gopR6Cufr3"}, "main": {"tag": "7.1.0"}, "pre_download": {"tag": "7.2.0"}},
+        {"game": {"id": "other"}, "main": {"tag": 4}, "pre_download": {"tag": {}}},
+    ]}}
+    versions = launcher_mod.parse_branches(branches)
+    assert versions["gopR6Cufr3"] == {"live": "7.1", "pre": "7.2", "live_tag": "7.1.0"}
+    assert versions["other"] == {"live": None, "pre": None, "live_tag": ""}
+    assert launcher_mod.parse_branches({**branches, "retcode": -1}) == {}
+
+    ctx = type("Context", (), {"fetcher": _Fetcher(available=[video]), "now": GI_PRE,
+                                "versions": {"genshin": versions["gopR6Cufr3"]}})()
+    selected = asyncio.run(maintenance.resolve_launch_media(
+        ctx, GAMES["genshin"], "7.2", {"preinstall_ts": GI_PRE, "maint_start_ts": GI_START, "override": {}},
+        {}, basic_info=parsed, program_pins={}))
+    assert selected == (1, video)
+
+
+def test_kuro_tied_pack_versions_hold_instead_of_using_order_or_stale_fallback():
+    from gamexpress.sources import kuro
+
+    live = {"resourcePacks": {"uhd": {"version": "3.7.2"}, "hd": {"version": "3.7.2"}}}
+    pre = {"resourcePacks": {"uhd": {"version": "3.8.0"}, "hd": {"version": "3.8.0"}}}
+    assert kuro.parse_launcher_index_v2({**live, "predownload": pre}) == {"live": "3.7", "pre": "3.8"}
+    # The malformed value is ignored; a unique 2-to-1 leader remains selectable.
+    mixed = {"resourcePacks": {"uhd": {"version": "3.7.2"}, "hd": {"version": "3.7.1"},
+                                "sd": {"version": "3.8.0"}, "common": {"version": 42}}}
+    assert kuro.parse_launcher_index_v2(mixed) == {"live": "3.7", "pre": None}
+    tied = {"resourcePacks": {"uhd": {"version": "3.7.2"}, "hd": {"version": "3.8.0"}}}
+    assert kuro.parse_launcher_index_v2(tied) == {}
+    assert kuro.parse_launcher_index_v2({**live, "predownload": tied}) == {}
+    assert kuro.parse_launcher_index({"default": {"version": 42}, "predownload": {"version": []}}) == {
+        "live": None, "pre": None}
+
+    class JsonFetcher:
+        def __init__(self, result):
+            self.result = result
+            self.calls = []
+
+        async def get_json(self, url, **kwargs):
+            self.calls.append(url)
+            return self.result if url == kuro.LAUNCHER_V2_INDEX else {"default": {"version": "3.6.0"}}
+
+    for response in (tied, {**live, "predownload": tied}):
+        fetcher = JsonFetcher(response)
+        assert asyncio.run(kuro.launcher_versions(fetcher)) == {}
+        assert fetcher.calls == [kuro.LAUNCHER_V2_INDEX]
+    # An unavailable v2 feed still uses the existing legacy fallback.
+    fetcher = JsonFetcher(None)
+    assert asyncio.run(kuro.launcher_versions(fetcher)) == {"live": "3.6", "pre": None}
+    assert fetcher.calls == [kuro.LAUNCHER_V2_INDEX, kuro.LAUNCHER_INDEX]
+
+
+def test_zzz_34_automatic_program_cache_to_preload_fallback():
+    # Identity and photo were confirmed from the user's official X post and
+    # FxTwitter. The transport and clock are mocked; no production write/send.
+    from gamexpress.sources import twitter as tw
+
+    post_id = "2122177844079988868"
+    image = "https://pbs.twimg.com/media/HXNyhjFWEAA7df8.jpg?name=orig"
+    text = 'Zenless Zone Zero Version 3.4 "The Finality of the Day" Special Program Announcement. '
+    text += "The Version 3.4 Special Program will begin on November 20 at 18:30 (UTC+8)!"
+    tweet = tw._from_fx({"id": post_id, "text": text, "created_timestamp": 1794801600,
+                         "author": {"screen_name": "ZZZ_EN"},
+                         "url": f"https://x.com/ZZZ_EN/status/{post_id}",
+                         "media": {"photos": [{"url": image, "width": 1920, "height": 1080}]}}, post_id)
+    client = tw.XClient(None, None)
+    client.timeline = AsyncMock(return_value=[{"id": post_id, "ts": 1794801600, "text": text,
+                                                "images": [image], "links": []}])
+    client.tweet = AsyncMock(return_value=tweet)
+    with tempfile.TemporaryDirectory() as directory:
+        seed_path = Path(directory) / "programs.json"
+        real_save = tw.save_program_seed
+        with patch.object(tw, "program_seed", return_value={}), \
+             patch.object(tw, "save_program_seed", side_effect=lambda g, v, e: real_save(g, v, e, path=seed_path)):
+            item = asyncio.run(client.program_tweet(GAMES["zzz"], "3.4"))
+        assert item and item.id == post_id and item.images == [image]
+        pins = json.loads(seed_path.read_text())
+        assert pins["zzz"]["3.4"]["id"] == post_id and pins["zzz"]["3.4"]["image"] == image
+        ctx = type("Context", (), {"fetcher": _Fetcher(available=[image]), "now": 1796011239,
+                                    "versions": {"zzz": {"live": "3.3", "pre": "3.4"}}})()
+        plan = {"preinstall_ts": 1796011200, "maint_start_ts": 1796162400, "override": {}}
+        chosen = asyncio.run(maintenance.resolve_launch_media(
+            ctx, GAMES["zzz"], "3.4", plan, {}, basic_info={}, program_pins=pins))
+        assert chosen == (4, image)
+        card = maintenance_payload(GAMES["zzz"], "3.4", "preload", start_ts=1796011200, media_url=chosen[1])
+        assert _gallery_urls(card) == [image] and not validate_payload(card)
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

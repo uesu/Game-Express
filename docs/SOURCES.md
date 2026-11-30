@@ -1224,6 +1224,12 @@ endpoints and existing caches only (never headless browsers or HTML scraping):
 | HNA | Prepared official/social and reviewed override paths; currently no configured launcher | Default-off prelaunch draft; no active HoYoPlay game ID or automatic launcher background feed is configured. |
 | NTE / Endfield / Silver Palace | Official news/social and reviewed per-version overrides where applicable | Disabled drafts. A reviewed `launch_video` / `launch_image` may be used at tiers 1 / 2; unverified or unversioned launcher feeds are not automatically bound. The parsed GRYPHLINE background shape alone does not associate an asset with an Endfield version. See [research](NEW_GAME_SCHEDULE_RESEARCH.md). |
 
+HoYoPlay branch/basic-info parsers ignore malformed entries and explicit error envelopes rather than
+letting one malformed game entry abort all games or trust error-response data. On the Kuro new-protocol
+index, tied leading resource-pack versions are ambiguous: the monitor holds version selection rather
+than picking JSON order or falling back to a potentially stale legacy index. A unique most-common
+version is still a heuristic, not phase or media-identity proof.
+
 Tier 4 tries reviewed override, program pin and qualifying schedule images before a program lookup.
 If these candidates fail media verification, it may look up a qualifying program image rather than
 immediately omitting the gallery; nonnumeric Endfield identities retain their lookup guard. Existing

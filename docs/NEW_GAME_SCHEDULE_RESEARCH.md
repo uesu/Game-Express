@@ -412,8 +412,16 @@ A read-only production-state snapshot at commit `6de0bc42a799bd136b9b5117719346d
 recorded the ZZZ 3.4 preload at 2026-11-30 04:00:39 UTC with tier 4 and the operator's
 Special Program image `https://pbs.twimg.com/media/HXNyhjFWEAA7df8.jpg?name=orig`.
 The entry showed zero media edits/failed media edit attempts at that snapshot and an empty unlocked
-launch-media selection. This confirms what that snapshot recorded, not the complete set or
-availability times of publisher assets. The production maintenance implementation was a different
+launch-media selection. The operator clarified that this was automatic, not a manually configured
+image. The [official ZZZ 3.4 Special Program post](https://x.com/ZZZ_EN/status/2122177844079988868)
+and its [FxTwitter response](https://api.fxtwitter.com/status/2122177844079988868) identify the
+same attached image; production [automatic state commit `729d6c0`](https://github.com/uesu/8mqzv4k2n7c/commit/729d6c095b56237c637e5f4671263ca54d5c2493)
+added that exact post and image to the program cache with a `found_at` 33 seconds after the post.
+The snapshot had no `zzz` 3.4 manual override. The tier-4 selection is consistent with the cached
+program image; the maintenance state does not independently record the individual candidate path.
+The test covers automatic cache creation and subsequent fallback using mocked transports. This
+confirms what the snapshot recorded, not the complete set or availability times of publisher assets.
+The production maintenance implementation was a different
 blob from this draft; improvements on the draft do not alter that deployment. The screenshot showing
 older HoYoPlay art is consistent with avoiding a stale substitution but does not prove every endpoint
 lacked new 3.4 art. No production state, messages or locks were changed for this audit.

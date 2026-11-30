@@ -35,25 +35,41 @@ MAINT_STATUS = {
 }
 
 
+def _successful_envelope(data: object) -> bool:
+    """Reject explicit API errors; trimmed fixtures may omit the response code."""
+    if not isinstance(data, dict):
+        return False
+    code = data.get("retcode")
+    return code is None or (not isinstance(code, bool) and code in (0, "0"))
+
+
+def _string(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
 def parse_branches(data: dict) -> dict[str, dict]:
     """{game_id: {'live': '7.1', 'pre': '7.2' | None, 'live_tag': '7.1.0'}}"""
-    if not isinstance(data, dict):
+    if not _successful_envelope(data):
         return {}
     inner = data.get("data")
     branches = inner.get("game_branches") if isinstance(inner, dict) else None
+    if not isinstance(branches, list):
+        return {}
     out: dict[str, dict] = {}
-    for b in branches or []:
+    for b in branches:
         if not isinstance(b, dict):
             continue
         game_obj = b.get("game")
-        gid = game_obj.get("id") if isinstance(game_obj, dict) else None
+        gid = _string(game_obj.get("id")) if isinstance(game_obj, dict) else ""
         if not gid:
             continue
         main = b.get("main") if isinstance(b.get("main"), dict) else {}
         pre = b.get("pre_download") if isinstance(b.get("pre_download"), dict) else None
-        out[gid] = {"live": short_version(main.get("tag")),
-                    "pre": short_version(pre.get("tag")) if isinstance(pre, dict) else None,
-                    "live_tag": str(main.get("tag") or "").strip()}
+        live_tag = _string(main.get("tag"))
+        pre_tag = _string(pre.get("tag")) if pre else ""
+        out[gid] = {"live": short_version(live_tag),
+                    "pre": short_version(pre_tag),
+                    "live_tag": live_tag}
     return out
 
 
@@ -86,43 +102,41 @@ def parse_basic_info(data: dict) -> dict[str, list[dict]]:
     Each entry contains raw URLs from `backgrounds[]`: `video`, `background` (WebP/image),
     `theme`, and associated structured `links` without modifying query strings.
     """
-    if not isinstance(data, dict):
+    if not _successful_envelope(data):
         return {}
     inner = data.get("data")
     info_list = inner.get("game_info_list") if isinstance(inner, dict) else None
+    if not isinstance(info_list, list):
+        return {}
     out: dict[str, list[dict]] = {}
-    for info in info_list or []:
+    for info in info_list:
         if not isinstance(info, dict):
             continue
-        game = info.get("game") or {}
-        keys = [str(v) for v in (game.get("id"), game.get("biz")) if v]
+        game = info.get("game") if isinstance(info.get("game"), dict) else {}
+        keys = [value for v in (game.get("id"), game.get("biz")) if (value := _string(v))]
         if not keys:
             continue
         entries: list[dict] = []
-        for bg in info.get("backgrounds") or []:
+        backgrounds = info.get("backgrounds")
+        for bg in backgrounds if isinstance(backgrounds, list) else []:
             if not isinstance(bg, dict):
                 continue
             video_obj = bg.get("video") if isinstance(bg.get("video"), dict) else {}
             bg_obj = bg.get("background") if isinstance(bg.get("background"), dict) else {}
-            video = str(video_obj.get("url") or "").strip()
-            image = str(bg_obj.get("url") or "").strip()
-            theme = str((bg.get("theme") or {}).get("url") or "").strip()
-            links = [
-                str(u).strip()
-                for u in (
-                    bg_obj.get("link"),
-                    (bg.get("icon") or {}).get("link"),
-                )
-                if u
-            ]
+            theme_obj = bg.get("theme") if isinstance(bg.get("theme"), dict) else {}
+            icon_obj = bg.get("icon") if isinstance(bg.get("icon"), dict) else {}
+            video = _string(video_obj.get("url"))
+            image = _string(bg_obj.get("url"))
+            theme = _string(theme_obj.get("url"))
+            links = [value for u in (bg_obj.get("link"), icon_obj.get("link")) if (value := _string(u))]
             if video or image or theme:
                 entries.append({
                     "id": str(bg.get("id") or ""),
                     "type": str(bg.get("type") or ""),
                     "video": video,
-                    "video_md5": str(video_obj.get("md5") or video_obj.get("hash") or "").strip(),
+                    "video_md5": _string(video_obj.get("md5")) or _string(video_obj.get("hash")),
                     "background": image,
-                    "background_md5": str(bg_obj.get("md5") or bg_obj.get("hash") or "").strip(),
+                    "background_md5": _string(bg_obj.get("md5")) or _string(bg_obj.get("hash")),
                     "theme": theme,
                     "links": links,
                 })
