@@ -63,6 +63,11 @@ six in-place edits, covering primary/mirror and observed preload, maintenance, c
 replay. All actual messages go to the same private webhook, so this cannot validate production
 channel routing. If the claim or any response is uncertain, inspect the test channel and claim;
 never reset the lock or rerun blindly. It does not authorize production posts or state changes.
+The [one-shot run 46342151241](https://github.com/uesu/Game-Express/actions/runs/46342151241)
+used code head `85905041ae1c8909521673926ef1bdf1e10a0531`, permanently claimed the lock in
+`5bc8fa453e5d100b6cca703e22e24b3ded477342`, and confirmed nine sends, six edits and no replay
+sends. These are HTTP confirmations for synthetic cards, not a visual inspection, real source
+coverage, or proof of the actual channel destinations.
 
 The publisher lists [NTE's YouTube and Twitch channels](https://store.steampowered.com/news/app/4508340/view/677387230220653924)
 and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no
