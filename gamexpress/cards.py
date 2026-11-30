@@ -306,9 +306,16 @@ def _display_version(game: Game, version: str) -> str:
     return version
 
 
+def _schedule_display_version(game: Game, data: dict) -> str:
+    version = str(data.get("version") or TBA)
+    if game.key == "endfield" and version.startswith("program:") and data.get("endfield_bound_name"):
+        return str(data["endfield_bound_name"])
+    return _display_version(game, version)
+
+
 def program_title(game: Game, d: dict) -> str:
     program = d.get("program_name") or game.program_label
-    return game.card.title.format(game=game.name, version=_display_version(game, str(d.get("version") or TBA)), program=program,
+    return game.card.title.format(game=game.name, version=_schedule_display_version(game, d), program=program,
                                   version_name=d.get("version_name") or "").strip()
 
 
@@ -319,7 +326,7 @@ def banners_block(game: Game, d: dict) -> str:
     # their provenance and their locks are exactly as each source wrote them (schedule's
     # _display_map built this dict), so a wiki correction simply re-renders the card.
     disp = d.get("banners_display") or {}
-    v = _display_version(game, str(d.get("version") or TBA))
+    v = _schedule_display_version(game, d)
     heading = f"Version {v} Banners (STC)"
     heading = f"**[{heading}]({game.card.banners_url})**" if game.card.banners_url else f"**{heading}**"
     lines = [heading]

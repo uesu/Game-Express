@@ -85,8 +85,12 @@ validated candidate-news snapshot or reuse it without reviewing freshness and de
 Endfield named program and update notices can share the publisher's exact patch name. An unnamed
 program instead has a stable air-time identity and is displayed as “Upcoming”; it is **not**
 joined to a later named patch merely because their dates are close. Consequently its schedule card
-may remain unfilled until a matching named announcement is found. Conflicting names or program
-times require review. The official [World o'Shrooms DEV Comm](https://endfield.gryphline.com/en-us/news/7011)
+may remain unfilled until a matching named announcement is found. A manually reviewed, persistent
+association mechanism is available only with explicit publisher proof and matching current official
+notice; it does not itself verify the proof or merge existing delivery states. See
+[configuration](CONFIGURATION.md#reviewed-endfield-program-association). No association is configured
+for the real-world example. Conflicting names or program times require review. The official
+[World o'Shrooms DEV Comm](https://endfield.gryphline.com/en-us/news/7011)
 names the update and launch date but does not itself associate it with the unnamed program. Regional
 maintenance windows must agree in UTC before a global window is used; disagreements hold display and
 milestones persistently until a newer agreeing notice. When a named notice says pre-download is

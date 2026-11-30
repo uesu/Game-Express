@@ -170,6 +170,155 @@ def test_endfield_named_and_unnamed_programs_never_guess():
     assert "Upcoming" in payload_title and "program:" not in payload_title
 
 
+def test_endfield_reviewed_program_link_requires_exact_evidence_and_no_state_collision():
+    g = GAMES["endfield"]
+    pts = ts("2026-11-21T11:30:00")
+    ver = f"program:{pts}"
+    name = "Meeting You in the World o'Shrooms"
+    program_url = "https://x.com/AKEndfield/status/2122162758519025850"
+    notice_url = "https://endfield.gryphline.com/en-us/news/3835"
+    notice = item("endfield", f"[{name}] Version Pre-Download & Update Notice",
+                  f"Pre-download for the [{name}] version is now available.\n"
+                  "Asia Server: Nov. 25, 2026 at 06:00 – Nov. 25, 2026 at 12:00 (UTC+8)\n"
+                  "Americas / Europe Server: Nov. 24, 2026 at 17:00 – Nov. 24, 2026 at 23:00 (UTC-5)",
+                  source="endfield", published="2026-11-23T00:00:00")
+    notice.url = notice_url
+    records = {ver: {"data": {"program_ts": pts, "source_url": program_url, "announcement_locked": True}}}
+    link = {"_program_links": {ver: {"name": name, "announcement_url": program_url, "notice_url": notice_url, "proof_url": program_url}}}
+
+    def group(post=notice, rec=records, opts=link, maint=None):
+        e = schedule.extract(g, post)
+        assert e
+        schedule.assign_endfield_identities(g, [e], rec, opts, maint)
+        return e
+
+    e = group()
+    assert e.version == ver and e.fields["endfield_bound_name"] == name
+    for bad in (
+        {"_program_links": {ver: {"name": name, "announcement_url": program_url + "0", "notice_url": notice_url, "proof_url": program_url}}},
+        {"_program_links": {ver: {"name": name, "announcement_url": program_url, "notice_url": notice_url + "0", "proof_url": program_url}}},
+        {"_program_links": {ver: {"name": "Another Update", "announcement_url": program_url, "notice_url": notice_url, "proof_url": program_url}}},
+        {"_program_links": {ver: {"name": name, "announcement_url": program_url, "notice_url": notice_url, "proof_url": "https://fake.example/claim"}}},
+    ):
+        e = group(opts=bad)
+        assert e.version == "name:" + name and "endfield_bound_name" not in e.fields
+    e = group(post=replace(notice, official=False))
+    assert e.version == "name:" + name and "endfield_bound_name" not in e.fields
+    unlocked = {ver: {"data": {"program_ts": pts, "source_url": program_url}}}
+    assert group(rec=unlocked).version == "name:" + name
+    assert group(rec={**records, "name:" + name: {}}).version == "name:" + name
+    assert group(maint={"name:" + name: {"maintenance": {"status": "posted"}}}).version == "name:" + name
+
+    rec = {}
+    data = schedule.merge(g, ver, [group()], rec, {}, {}, pts, [])
+    assert data["endfield_bound_name"] == name and data["version_name"] == name
+    saved = {ver: {"data": {**records[ver]["data"], **data}}}
+    assert group(rec=saved, opts={}).version == ver  # removing the mapping cannot create a second identity
+    assert group(opts={}, maint={ver: {"endfield_bound_name": name}}).version == ver
+    assert group(rec=saved, opts={}, maint={ver: {"endfield_bound_name": "Different"}}).version is None
+    other_program = item("endfield", "", f"Arknights: Endfield Core Chapter [{name}] "
+                         "Version Preview Special Program goes live on Nov. 22 at 19:30 (UTC+8).",
+                         published="2026-11-16T03:00:04")
+    es = [schedule.extract(g, other_program), schedule.extract(g, notice)]
+    schedule.assign_endfield_identities(g, es, records, link)
+    assert es[1].version != ver and "endfield_bound_name" not in es[1].fields
+
+
+def test_endfield_reviewed_link_persists_across_schedule_and_maintenance_runs():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    g = GAMES["endfield"]
+    name = "Test Update"
+    program = item("endfield", "", "New Version & 2.0 Reveal Special Program will air on "
+                   "Nov. 21 at 19:30 (UTC+8).", published="2026-11-16T03:00:04")
+    program.url = "https://x.com/AKEndfield/status/1234567890123456789"
+    notice = item("endfield", f"[{name}] Version Pre-Download & Update Notice",
+                  f"Pre-download for the [{name}] version is now available.\n"
+                  "Maintenance Time: Nov. 25, 2026 at 06:00 – Nov. 25, 2026 at 12:00 (UTC+8).",
+                  source="endfield", published="2026-11-22T23:00:00")
+    notice.url = "https://endfield.gryphline.com/en-us/news/1234"
+    ver = f"program:{ts('2026-11-21T11:30:00')}"
+    receipt = {"name": name, "announcement_url": program.url, "notice_url": notice.url,
+               "proof_url": program.url}
+    overrides = {"endfield": {"_program_links": {ver: receipt}}}
+    env = {"MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "endfield",
+           "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": HOOK,
+           "DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD": "https://discord.com/api/webhooks/9876543210/abc"}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def ctx_at(now, posts, *, opts=None, sends=(), edits=()):
+            ctx = make_ctx(path, items={"endfield": posts}, now=now, overrides=opts, **env)
+            ctx.games = [g]
+            ctx.reachable["endfield"] = True
+            ctx.webhook = ScriptedWebhook(list(edits), list(sends))
+            return ctx
+        ctx = ctx_at(ts("2026-11-16T02:00:00"), [])
+        asyncio.run(schedule.run(ctx))
+        asyncio.run(maintenance.run(ctx))
+        ctx.state.save()
+        ctx = ctx_at(ts("2026-11-16T04:00:00"), [program], sends=[
+            SendResult(True, 200, message_id="primary"), SendResult(True, 200, message_id="mirror")])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 2
+        record = ctx.state.schedule_records("endfield")[ver]
+        assert record["message_id"] == "primary" and record["mirror_message_id"] == "mirror"
+        assert record["data"]["announcement_locked"] and record["data"]["source_url"] == program.url
+        ctx.state.save()
+        ctx = ctx_at(ts("2026-11-23T00:00:00"), [notice], opts=overrides,
+                     sends=[SendResult(True, 200, message_id="preload")],
+                     edits=[SendResult(True, 200), SendResult(True, 200)])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.errors and not ctx.webhook.sends
+        assert {mid for mid, _ in ctx.webhook.edits} == {"primary", "mirror"}
+        record = ctx.state.schedule_records("endfield")[ver]
+        assert record["data"]["endfield_link_evidence"] == receipt
+        assert name in json.dumps(ctx.webhook.edits[0][1])
+        assert record["data"]["source_url"] == program.url
+        assert set(ctx.state.schedule_records("endfield")) == {ver}
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        assert name in json.dumps(ctx.webhook.sends[0])
+        assert set(ctx.state.maintenance_record("endfield")["versions"]) == {ver}
+        ctx.state.save()
+        ctx = ctx_at(ts("2026-11-23T00:10:00"), [notice])
+        asyncio.run(schedule.run(ctx))
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and not ctx.webhook.sends and not ctx.webhook.edits
+        assert set(ctx.state.schedule_records("endfield")) == {ver}
+        assert set(ctx.state.maintenance_record("endfield")["versions"]) == {ver}
+
+    # Maintenance-only execution can accept and persist the link without schedule
+    # running. A later schedule run must reuse it even if the override was removed.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, items={"endfield": []}, now=ts("2026-11-16T02:00:00"), **env)
+        ctx.games = [g]
+        asyncio.run(maintenance.run(ctx))
+        ctx.state.schedule_records("endfield")[ver] = {
+            "status": "posted", "data": {"program_ts": int(ver[8:]), "source_url": program.url,
+                                        "announcement_locked": True}}
+        ctx.state.save()
+        ctx = make_ctx(path, items={"endfield": [notice]}, now=ts("2026-11-23T00:00:00"),
+                       overrides=overrides, **env)
+        ctx.games = [g]
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="preload")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        state = ctx.state.maintenance_record("endfield")["versions"]
+        assert set(state) == {ver} and state[ver]["endfield_link_evidence"] == receipt
+        ctx.state.save()
+        ctx = make_ctx(path, items={"endfield": [notice]}, now=ts("2026-11-23T00:10:00"), **env)
+        ctx.games = [g]
+        groups = schedule.version_extracts(ctx, g)
+        assert set(groups) == {ver}
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and not ctx.webhook.sends
+        assert set(ctx.state.maintenance_record("endfield")["versions"]) == {ver}
+
+
 def test_flat_endfield_api_notice_and_regional_disagreement():
     from gamexpress.textutil import news_blocks
 

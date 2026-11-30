@@ -498,7 +498,7 @@ def resolve_version_plans(
 
     all_extracts = [e for it in (items or []) if (e := schedule.extract(game, it)) is not None]
     if game.key == "endfield":
-        schedule.assign_endfield_identities(game, all_extracts, schedule_records)
+        schedule.assign_endfield_identities(game, all_extracts, schedule_records, game_overrides, maint_vers)
     schedule.infer_versions(all_extracts, live=live_ver, records=schedule_records, pre=pre_ver)
     if not game.released and not live_ver and not schedule_records:
         for e in all_extracts:
@@ -747,6 +747,8 @@ def resolve_version_plans(
 
         plans[ver] = {
             "version": ver,
+            "endfield_bound_name": merged_official.get("endfield_bound_name") if game.key == "endfield" else None,
+            "endfield_link_evidence": merged_official.get("endfield_link_evidence") if game.key == "endfield" else None,
             "timing_hold_key": timing_hold_key,
             "timing_hold": timing_hold,
             "live_ts": live_ts,
@@ -1261,6 +1263,13 @@ async def _resolve_live_signal(ctx, game: Game, ver: str, plan: dict, vstate: di
     return None, False, "", ""
 
 
+def _display_identity(game: Game, ver: str, plan: dict, vstate: dict) -> str:
+    name = plan.get("endfield_bound_name") or vstate.get("endfield_bound_name")
+    if game.key == "endfield" and ver.startswith("program:") and name:
+        return "name:" + str(name)
+    return ver
+
+
 async def _correct_maintenance_end(ctx, game: Game, ver: str, plan: dict, vstate: dict, hook: str, ping,
                                    live_ts: int, *, ephemeral: bool) -> None:
     """Rewrite the posted Maintenance Started card's End Time to the actual reopening moment.
@@ -1287,7 +1296,7 @@ async def _correct_maintenance_end(ctx, game: Game, ver: str, plan: dict, vstate
     if int(live_ts) <= start_ts:
         return
     card = maintenance_payload(
-        game, ver, "maintenance", start_ts=start_ts, end_ts=int(live_ts), ping=ping,
+        game, _display_identity(game, ver, plan, vstate), "maintenance", start_ts=start_ts, end_ts=int(live_ts), ping=ping,
         media_url=entry.get("media_url") or None,
         estimated=bool(plan.get("maint_estimated")) and entry.get("provenance") == "estimated",
         estimate_source=plan.get("maint_source") or "",
@@ -1409,6 +1418,14 @@ async def _run_game_maintenance(
         # and restarts never move an observation timestamp forward with `ctx.now`.
         obs_changed = False
         for ver, plan in plans.items():
+            bound_name = plan.get("endfield_bound_name")
+            if bound_name and not (versions_state.get(ver) or {}).get("endfield_bound_name"):
+                versions_state.setdefault(ver, {})["endfield_bound_name"] = bound_name
+                obs_changed = True
+            receipt = plan.get("endfield_link_evidence")
+            if receipt and not (versions_state.get(ver) or {}).get("endfield_link_evidence"):
+                versions_state.setdefault(ver, {})["endfield_link_evidence"] = copy.deepcopy(receipt)
+                obs_changed = True
             hold_key = plan.get("timing_hold_key")
             hold = int(plan.get("timing_hold") or 0)
             if hold:
@@ -1628,7 +1645,7 @@ async def _run_game_maintenance(
                                     )
                                     edit_card = maintenance_payload(
                                         game,
-                                        ver,
+                                        _display_identity(game, ver, plan, vstate),
                                         kind,
                                         start_ts=effective_ts,
                                         end_ts=(
@@ -1711,7 +1728,7 @@ async def _run_game_maintenance(
                             seen_changed = True
                 payload = maintenance_payload(
                     game,
-                    ver,
+                    _display_identity(game, ver, plan, vstate),
                     kind,
                     start_ts=int(start_ts),
                     end_ts=int(end_ts) if (kind == "maintenance" and end_ts) else None,

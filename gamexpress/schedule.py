@@ -1120,16 +1120,20 @@ _ENDFIELD_NAME = re.compile(
     r"version\s+preview\s+(?:special\s+)?program)", re.I)
 
 
-def assign_endfield_identities(game: Game, extracts: list[Extract], records: dict) -> None:
-    """Use publisher patch names or a program's exact air time, never a guessed number.
+def assign_endfield_identities(game: Game, extracts: list[Extract], records: dict,
+                               overrides: dict | None = None, maintenance_versions: dict | None = None) -> None:
+    """Associate exact names and times, or an explicitly reviewed program-to-name link.
 
-    A program without a patch name gets a stable event identity. A named notice
-    joins that event only when the stored program itself named that exact patch;
-    chronological proximity alone is not enough to associate different updates.
+    An unnamed program retains its stable `program:<air-time>` identity. A reviewed
+    link requires the locked announcement URL and an independently fetched official
+    named notice URL; it cannot merge already-existing name-keyed delivery state.
+    An accepted link is carried in extract fields so each feature can persist it.
     """
     known = records if isinstance(records, dict) else {}
+    maint = maintenance_versions if isinstance(maintenance_versions, dict) else {}
     names: dict[str, set[str]] = {}
     times: dict[int, set[str]] = {}
+    bindings: dict[str, set[str]] = {}
     for ver, record in known.items():
         if not isinstance(record, dict):
             continue
@@ -1139,6 +1143,24 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
             names.setdefault(name.strip().casefold(), set()).add(ver)
         if type(data.get("program_ts")) is int:
             times.setdefault(data["program_ts"], set()).add(ver)
+        if isinstance(data.get("endfield_bound_name"), str) and data["endfield_bound_name"].strip():
+            bindings.setdefault(ver, set()).add(data["endfield_bound_name"].strip())
+    for ver, record in maint.items():
+        if isinstance(record, dict) and isinstance(record.get("endfield_bound_name"), str) and record["endfield_bound_name"].strip():
+            bindings.setdefault(ver, set()).add(record["endfield_bound_name"].strip())
+    for ver, values in bindings.items():
+        known_names = {n for n, ids in names.items() if ver in ids}
+        conflict = len({v.casefold() for v in values} | known_names) > 1
+        for name in {v.casefold() for v in values} | known_names:
+            ids = names.setdefault(name, set())
+            ids.add(ver)
+            if conflict:
+                ids.add("<conflicting-bound-name>")
+    # A named maintenance record may have already sent alerts independently.
+    # It is a collision, not state that can be silently merged or replayed.
+    for ver in maint:
+        if isinstance(ver, str) and ver.startswith("name:"):
+            names.setdefault(ver[5:].casefold(), set()).add(ver)
 
     def read_name(e):
         if e.kind == "banner":
@@ -1146,6 +1168,58 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
         text = e.item.full[:800] if e.kind == "program" else e.item.title or ""
         match = _ENDFIELD_NAME.search(text)
         return match.group(1).strip() if match else ""
+
+    links = (overrides or {}).get("_program_links") if isinstance(overrides, dict) else None
+    proposals: list[tuple[str, str, dict]] = []
+    receipts: dict[str, dict] = {}
+    if isinstance(links, dict) and len(links) <= 32:
+        for ver, link in links.items():
+            if not isinstance(ver, str) or not re.fullmatch(r"program:[0-9]{10}", ver) or not isinstance(link, dict):
+                continue
+            name, announcement, evidence, proof = (link.get(k) for k in
+                                                    ("name", "announcement_url", "notice_url", "proof_url"))
+            if (not isinstance(name, str) or not 2 <= len(name.strip()) <= 80 or name != name.strip()
+                    or any(ch in name for ch in "\n\r[]") or not isinstance(announcement, str)
+                    or not isinstance(evidence, str) or not isinstance(proof, str)):
+                continue
+            try:
+                parsed = urlparse(proof)
+                if (parsed.scheme != "https" or parsed.hostname not in
+                        {"endfield.gryphline.com", "x.com", "twitter.com", "www.youtube.com", "youtu.be"}
+                        or parsed.username or parsed.password or parsed.port not in (None, 443)):
+                    continue
+            except ValueError:
+                continue
+            record = known.get(ver)
+            data = record.get("data") if isinstance(record, dict) else None
+            if (not isinstance(data, dict) or data.get("program_ts") != int(ver[8:])
+                    or not announcement_locked(data) or data.get("source_url") != announcement):
+                continue
+            previous = bindings.get(ver, set())
+            if previous and {v.casefold() for v in previous} != {name.casefold()}:
+                continue
+            if any(e.item.game == "endfield" and e.item.official and e.item.source == "endfield" and e.item.url == evidence
+                   and e.kind in ("maintenance", "banner") and read_name(e).casefold() == name.casefold()
+                   for e in extracts):
+                proposals.append((ver, name, {"name": name, "announcement_url": announcement,
+                                               "notice_url": evidence, "proof_url": proof}))
+    for ver, name, receipt in proposals:
+        # Reject ambiguous or already-owned names, as well as two reviewed
+        # programs claiming the same name in this run. Never migrate IDs.
+        if names.get(name.casefold(), set()) - {ver}:
+            continue
+        if len({v for v, n, _ in proposals if n.casefold() == name.casefold()}) != 1:
+            continue
+        if any(e.item.game == "endfield" and e.kind == "program" and e.fields.get("program_ts")
+               and e.fields["program_ts"] != int(ver[8:]) and read_name(e).casefold() == name.casefold()
+               for e in extracts):
+            continue
+        old_names = {n for n, ids in names.items() if ver in ids}
+        if old_names and old_names != {name.casefold()}:
+            continue
+        names.setdefault(name.casefold(), set()).add(ver)
+        bindings.setdefault(ver, set()).add(name)
+        receipts[ver] = receipt
 
     for e in extracts:
         if e.item.game != "endfield" or e.kind != "program":
@@ -1194,6 +1268,14 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
             e.version = "name:" + name
         elif len(candidates) > 1:
             e.version = None
+    for e in extracts:
+        values = bindings.get(e.version, set())
+        if len({v.casefold() for v in values}) == 1:
+            name = next(iter(values))
+            if names.get(name.casefold()) == {e.version}:
+                e.fields["endfield_bound_name"] = name
+                if e.version in receipts:
+                    e.fields["endfield_link_evidence"] = receipts[e.version]
 
 
 def valid_version_identity(game: Game, version: str) -> bool:
@@ -2177,7 +2259,9 @@ def version_extracts(ctx, game: Game, log_missing: bool = False) -> dict[str, li
     records = ctx.state.schedule_records(game.key)
     extracts = [e for it in ctx.items.get(game.key, []) for e in extract_all(game, it)]
     if game.key == "endfield":
-        assign_endfield_identities(game, extracts, records)
+        maint = (ctx.state.data.get("maintenance") or {}).get(game.key) or {}
+        maint_versions = maint.get("versions") if isinstance(maint, dict) else {}
+        assign_endfield_identities(game, extracts, records, (ctx.overrides or {}).get(game.key), maint_versions)
     infer_versions(extracts, live, records, pre=vinfo.get("pre"))
     by_version: dict[str, list[Extract]] = {}
     for e in extracts:
@@ -2367,6 +2451,17 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
     prov = dict(record.get("prov")) if isinstance(record.get("prov"), dict) else {}
     data = dict(prev)
     data["version"] = version
+    if game.key == "endfield":
+        bound = {e.fields.get("endfield_bound_name") for e in extracts if e.fields.get("endfield_bound_name")}
+        if len(bound) == 1:
+            name = bound.pop()
+            if not data.get("endfield_bound_name") or data["endfield_bound_name"].casefold() == name.casefold():
+                data["endfield_bound_name"] = name
+                data.setdefault("version_name", name)
+                receipt = next((e.fields.get("endfield_link_evidence") for e in extracts
+                                if e.fields.get("endfield_link_evidence")), None)
+                if receipt:
+                    data.setdefault("endfield_link_evidence", dict(receipt))
     if isinstance(data.get("banners"), dict):
         healed_banners: dict[str, object] = {}
         for b_key, b_vals in data["banners"].items():

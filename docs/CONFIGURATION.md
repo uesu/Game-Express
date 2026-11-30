@@ -301,6 +301,41 @@ you've confirmed, or times you want pinned:
 
 Edit it straight on GitHub (✏️ button). An empty list shows `TBA`.
 
+### Reviewed Endfield program association
+
+An unnamed Endfield program uses `program:<air-time Unix seconds>` as its permanent identity.
+Dates alone do **not** associate it with a named update. If a reviewer finds explicit publisher
+proof that the precise announced program covers that precise update, they may add a reviewed
+link under `endfield._program_links`. The values below are synthetic, not a real association:
+
+```json
+{
+  "endfield": {
+    "_program_links": {
+      "program:1795260600": {
+        "name": "Example Update",
+        "announcement_url": "https://x.com/example/status/1234567890123456789",
+        "notice_url": "https://endfield.gryphline.com/en-us/news/1234",
+        "proof_url": "https://endfield.gryphline.com/en-us/news/5678"
+      }
+    }
+  }
+}
+```
+
+The reviewer must inspect `proof_url` and verify the association themselves: the program does
+**not** fetch or interpret it, and the host check does not prove an account is official. A
+third-party assertion, release-date proximity or a future 2.0 reveal is insufficient. The
+announcement URL and timestamp must match the existing locked schedule record; the exact
+named official Endfield notice URL must be present in the current fetched items. If a name-keyed
+schedule or maintenance record already exists, or another program claims the same name, the
+link is rejected rather than rekeying or merging delivery state. Apply it before either feature
+creates separate name-keyed state. The accepted name and evidence URLs are retained in the
+schedule and/or maintenance state, including maintenance-only runs; removing the config entry
+does not undo an accepted link. A wrong or conflicting persistent binding requires operator
+reconciliation against actual messages, **not** state deletion, repost or automatic merge. This
+mechanism does not establish evidence for any particular real program.
+
 ---
 
 ## Local `.env`
