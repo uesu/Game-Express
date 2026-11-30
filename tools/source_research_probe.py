@@ -297,6 +297,7 @@ def codes_structure():
     """Read fixed public pages, emitting only bounded structural context, never state or secrets."""
     urls = {
         "ntebuild": "https://www.ntebuild.com/codes",
+        "prydwen-nte": "https://www.prydwen.gg/neverness-to-everness/codes",
         "gachafeed-nte": "https://gachafeed.moe/nte/codes/",
         "gachafeed-endfield": "https://gachafeed.moe/endfield/codes/",
         "endfieldhub": "https://endfieldhub.org/webmcp/get_redemption_codes.json",
@@ -324,7 +325,7 @@ def codes_structure():
                                                  page, re.I | re.S)[:2]:
                             pieces.append("CODEJSON " + script[:6500])
                     for match in list(re.finditer(
-                            r"CALLELYMS|COMEBACK|NTEKokushi|ENDFIELD4PC|ENDFIELDSTEAM|AKEGACHAGAMING",
+                            r"CALLELYMS|COMEBACK|BLACKBIRDHERE|NTEKokushi|ENDFIELD4PC|ENDFIELDSTEAM|AKEGACHAGAMING",
                             page, re.I))[:5]:
                         pieces.append(page[max(0, match.start()-300):match.end()+350].replace("\n", " "))
                     for script in re.findall(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
