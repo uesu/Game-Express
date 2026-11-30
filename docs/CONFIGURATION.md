@@ -254,8 +254,14 @@ disagree on a code without a passed explicit expiry date. For a passed explicit 
 existing expiry rule wins: the draft records that
 code as rejected, even if another source still calls it active, and does not resurrect it when the
 dated source is unavailable. An actually reissued code with the same token needs operator review.
-Existing active codes are intentionally seeded silently. A source omitting a code is not an expiry
-vote. None of this proves the baseline is complete or independently validates each code, so inspect
+Existing active codes are intentionally seeded silently. A guarded candidate with simultaneous active and undated expired claims stays pending,
+including when the active claim is official. While pending, the disagreeing configured source
+must answer again without an expired claim before the hold clears; an outage, removed source or
+ambiguous answer cannot clear it. The initial seed also retains this disagreement across an
+outage; once resolved, a token observed during the deferred seed is seeded silently, not backfilled.
+Pending holds are carried across guarded peer-state merges. This deliberately favors avoiding stale
+code posts over prompt delivery; a stale tracker can delay a valid code. A source omitting a code is
+not an expiry vote. None of this proves the baseline is complete or independently validates each code, so inspect
 it before activation. Trackers with unverified
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
 case is retained; known explicit expiry dates can update a posted card even during an outage.

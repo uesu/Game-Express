@@ -183,7 +183,12 @@ class State:
                         changed = True
                     elif cur.get("status") == "pending" and status in ("posted", "seeded", "rejected", "ambiguous", "posting"):
                         old_deadline = cur.get("valid_until")
+                        old_seed_hold = cur.get("seed_expiry_conflict") is True
+                        old_conflicts = copy.deepcopy(cur.get("expiry_conflict_specs"))
                         cur.update(copy.deepcopy(rec))
+                        if status == "seeded" and old_seed_hold:
+                            cur["seed_expiry_conflict"] = True
+                            cur["expiry_conflict_specs"] = old_conflicts
                         cur["durable"] = True
                         if status == "posting":
                             cur["status"] = "ambiguous"
@@ -191,6 +196,21 @@ class State:
                             peer_deadline = cur.get("valid_until")
                             cur["valid_until"] = min(old_deadline, peer_deadline) if type(peer_deadline) is int and peer_deadline > 0 else old_deadline
                         changed = True
+                    if cur.get("status") in ("pending", "seeded") and status in ("pending", "seeded"):
+                        peer_conflicts = rec.get("expiry_conflict_specs")
+                        local_conflicts = cur.get("expiry_conflict_specs")
+                        if isinstance(peer_conflicts, list) and len(peer_conflicts) <= 64 and all(
+                            isinstance(spec, str) and 0 < len(spec) <= 200 for spec in peer_conflicts
+                        ) and isinstance(local_conflicts or [], list) and len(local_conflicts or []) <= 64 and all(
+                            isinstance(spec, str) and 0 < len(spec) <= 200 for spec in (local_conflicts or [])
+                        ):
+                            combined = sorted(set(local_conflicts or []) | set(peer_conflicts))
+                            if len(combined) <= 64 and combined != (local_conflicts or []):
+                                cur["expiry_conflict_specs"] = combined
+                                changed = True
+                            if rec.get("seed_expiry_conflict") is True and cur.get("seed_expiry_conflict") is not True:
+                                cur["seed_expiry_conflict"] = True
+                                changed = True
                     peer_until, local_until = rec.get("valid_until"), cur.get("valid_until")
                     if type(peer_until) is int and peer_until > 0 and (type(local_until) is not int or local_until <= 0 or peer_until < local_until):
                         cur["valid_until"] = peer_until

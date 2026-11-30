@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- For guarded code games only, hold active/expired disagreements even when an active claim is
+  official. A pending conflict survives source outages, restarts and guarded peer merges both
+  before and after initial seeding; it clears when each disagreeing configured source answers
+  without the expired claim. Tokens seen before a deferred seed remain silent. This can delay valid
+  codes when a tracker is stale; unguarded games retain their existing precedence.
 - Prepare Silver Palace maintenance-only delivery for a prospective explicitly named official
   launch notice, independently of schedule state, with a readable unnumbered `Official Launch`
   label and already-published timestamp guard. Offline tests use synthetic notice wording and

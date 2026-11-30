@@ -2453,6 +2453,102 @@ def test_silver_maintenance_only_explicit_launch_identity_delivery_and_replay():
         assert not replay.errors and not replay.webhook.sends and not replay.webhook.edits
 
 
+def test_guarded_code_disagreement_survives_outage_and_rechecks_before_post():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    for key, seed, tracker, official in (("nte", "gachafeed:nte", "gachafeed", "nte_official"),
+                                         ("endfield", "ogc-case:endfield", "ogc", "endfield_official")):
+        game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True,
+                                         "sources": [seed, "official:test"]})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            table = {seed: [CodeHit("Baseline1", tracker)], "official:test": []}
+            ctx = make_ctx(path, now=1_800_000_000, codes_table=table,
+                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+            ctx.games, ctx.code_games = [], [game]
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+            ctx.code_sources.table[seed].append(CodeHit("NewCase12", tracker, expired=True))
+            ctx.code_sources.table["official:test"] = [CodeHit("NewCase12", official, verified=True)]
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["NewCase12"]
+            assert rec["status"] == "pending" and rec["expiry_conflict_specs"] == [seed]
+            assert "disagreement" in rec["gate"] and not ctx.webhook.sent
+            peer = State.load(Path(tmp) / "peer.json")
+            peer.code_records(key)["NewCase12"] = {"status": "pending", "durable": True}
+            assert peer.merge_peer(ctx.state.data, durable_code_games={key}) > 0
+            assert peer.code_records(key)["NewCase12"]["expiry_conflict_specs"] == [seed]
+            assert ctx.state.save()
+            ctx.state = State.load(path)
+            ctx.now += 60
+            ctx.code_sources.table[seed] = None
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["NewCase12"]
+            assert rec["status"] == "pending" and rec["expiry_conflict_specs"] == [seed]
+            assert "recheck" in rec["gate"] and not ctx.webhook.sent
+            ctx.code_sources.table[seed] = [CodeHit("Baseline1", tracker)]
+            ctx.now += 60
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["NewCase12"]
+            assert rec["status"] == "posted" and "expiry_conflict_specs" not in rec
+            assert len(ctx.webhook.sent) == 1 and "NewCase12" in json.dumps(ctx.webhook.sent[0]["payload"])
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 1
+
+    # The established, non-guarded official-vs-undated tracker policy is unchanged.
+    info = codeposter.group_hits([CodeHit("NewCase12", "x", verified=True),
+                                  CodeHit("NewCase12", "ogc", expired=True)])["NewCase12"]
+    assert codeposter.gate(info, 2) == (True, "official")
+    assert not codeposter.gate(info, 2, guarded=True)[0]
+
+
+def test_guarded_seed_disagreement_survives_outage_and_never_backfills():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True,
+                                        "sources": ["gachafeed:nte", "other:test"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        table = {"gachafeed:nte": [CodeHit("Baseline1", "gachafeed"), CodeHit("NewCase12", "gachafeed")],
+                 "other:test": [CodeHit("NewCase12", "other", expired=True)]}
+        ctx = make_ctx(path, now=1_800_000_000, codes_table=table, DISCORD_WEBHOOK_NEWS_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        record = ctx.state.code_records("nte")["NewCase12"]
+        assert not ctx.state.is_bootstrapped("codes", "nte") and not ctx.webhook.sent
+        assert record["status"] == "pending" and record["seed_expiry_conflict"] is True
+        assert record["expiry_conflict_specs"] == ["other:test"]
+        peer = State.load(Path(tmp) / "peer.json")
+        peer.code_records("nte")["NewCase12"] = {"status": "pending", "durable": True}
+        assert peer.merge_peer(ctx.state.data, durable_code_games={"nte"}) > 0
+        assert peer.code_records("nte")["NewCase12"]["seed_expiry_conflict"] is True
+        assert peer.code_records("nte")["NewCase12"]["expiry_conflict_specs"] == ["other:test"]
+        assert ctx.state.save()
+        ctx.state = State.load(path)
+        ctx.code_sources.table["other:test"] = None
+        ctx.now += 60
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "nte") and not ctx.webhook.sent
+        assert ctx.state.code_records("nte")["NewCase12"]["expiry_conflict_specs"] == ["other:test"]
+        ctx.code_sources.table["other:test"] = []
+        ctx.now += 60
+        asyncio.run(codeposter.run(ctx))
+        rec = ctx.state.code_records("nte")["NewCase12"]
+        assert ctx.state.is_bootstrapped("codes", "nte") and rec["status"] == "seeded"
+        assert "expiry_conflict_specs" not in rec and "seed_expiry_conflict" not in rec
+        assert not ctx.webhook.sent
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.webhook.sent
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

@@ -131,11 +131,13 @@ def group_hits(hits: list[CodeHit], now: float | None = None, *, codes_only: boo
     return grouped
 
 
-def gate(info: dict, min_sources: int) -> tuple[bool, str]:
-    """(post?, reason)."""
+def gate(info: dict, min_sources: int, *, guarded: bool = False) -> tuple[bool, str]:
+    """(post?, reason). Guarded games hold current active/expired disagreements."""
     if info.get("hard_expired_by"):
         when = time.strftime("%Y-%m-%d", time.gmtime(info["expired_until"])) if info.get("expired_until") else "?"
         return False, f"expired {when} (valid-until date in {', '.join(sorted(info['hard_expired_by']))})"
+    if guarded and info["sources"] and info["expired_by"]:
+        return False, f"active/expired source disagreement: {', '.join(sorted(info['expired_by']))}"
     if info["sources"] & OFFICIAL:
         return True, "official"
     if info["verified"] and not (info["expired_by"] & VALIDATORS):
@@ -242,6 +244,55 @@ async def run(ctx) -> None:
                                      "gate": why, "durable": True}
                     rec = records[code]
                 remember_guarded_deadline(rec, info)
+        if strict and not bootstrapped:
+            # Preserve undated disagreements across a deferred seed as well. A
+            # source going offline is not evidence that its expired claim cleared.
+            for code, info in grouped.items():
+                if not (info["sources"] and info["expired_by"] and not info["hard_expired_by"]):
+                    continue
+                witnesses = {spec for spec, result in results.items() if result is not None
+                             and any(h.code == code and h.expired for h in result)}
+                rec = records.get(code)
+                if not witnesses or (rec and rec.get("status") not in ("pending", "seeded")):
+                    continue
+                if not rec:
+                    rec = records[code] = {"status": "pending", "first_seen": now, "last_seen": now,
+                                           "sources": sorted(info["sources"]), "rewards": info["best_rewards"],
+                                           "durable": True}
+                previous = rec.get("expiry_conflict_specs") or []
+                if (not isinstance(previous, list) or len(previous) > 64 or any(
+                        not isinstance(spec, str) or not 0 < len(spec) <= 200 for spec in previous)):
+                    ctx.warnings.append(f"{game.short}: invalid retained seed disagreement; review required")
+                    rec["seed_expiry_conflict"] = True
+                    continue
+                rec["durable"] = True
+                rec["seed_expiry_conflict"] = True
+                rec["expiry_conflict_specs"] = sorted(set(previous) | witnesses)
+            seed_holds = []
+            for code, rec in records.items():
+                if rec.get("status") not in ("pending", "seeded") or not rec.get("seed_expiry_conflict"):
+                    continue
+                previous = rec.get("expiry_conflict_specs")
+                if (not isinstance(previous, list) or not previous or len(previous) > 64 or any(
+                        not isinstance(spec, str) or not 0 < len(spec) <= 200 for spec in previous)):
+                    ctx.warnings.append(f"{game.short}: invalid retained seed disagreement; review required")
+                    seed_holds.append(code)
+                    continue
+                held = [spec for spec in previous if results.get(spec) is None or any(
+                    h.code == code and h.expired for h in results[spec])]
+                if held:
+                    rec["expiry_conflict_specs"] = held
+                    seed_holds.append(code)
+                    continue
+                rec.pop("expiry_conflict_specs", None)
+                rec.pop("seed_expiry_conflict", None)
+                rec["status"] = "seeded"  # observed before the first completed baseline, never backfill
+            if seed_holds:
+                seed_holds.sort()
+                more = f" … +{len(seed_holds) - 8} more" if len(seed_holds) > 8 else ""
+                ctx.report.append(f"{game.short}: initial code seed deferred — active/expired source disagreement: "
+                                  f"{', '.join(seed_holds[:8])}{more}; awaiting source recheck")
+                continue
         seed_source = game.codes.get("seed_source")
         if not bootstrapped and seed_source:
             if not s.webhook("codes", game.key):
@@ -335,7 +386,23 @@ async def run(ctx) -> None:
                 continue
             else:
                 eval_info = info
-            ok, why = gate(eval_info, min_sources)
+            ok, why = gate(eval_info, min_sources, guarded=strict)
+            if strict and rec and rec.get("status") == "pending":
+                # A transient tracker outage must not erase a previously observed
+                # disagreement. A successful fresh answer clears its own vote only
+                # when it no longer marks this exact case-sensitive code expired.
+                previous = rec.get("expiry_conflict_specs") or []
+                if (not isinstance(previous, list) or len(previous) > 64 or any(
+                        not isinstance(spec, str) or not 0 < len(spec) <= 200 for spec in previous)):
+                    ctx.warnings.append(f"{game.short}: invalid retained expiry disagreement; review required")
+                    continue
+                held = [spec for spec in previous if results.get(spec) is None or any(
+                    h.code == code and h.expired for h in results[spec])]
+                if held:
+                    rec["expiry_conflict_specs"] = held
+                    ok, why = False, "prior active/expired disagreement awaits source recheck"
+                else:
+                    rec.pop("expiry_conflict_specs", None)
             if ok and guarded_codes(game) and why.endswith(" independent sources"):
                 why = f"{len(eval_info['families'])} source families (provenance unverified)"
             if ok:
@@ -362,6 +429,14 @@ async def run(ctx) -> None:
                 rec.update({"status": "rejected", "gate": why})
             elif rec.get("status") == "pending" and rec.get("gate") != why:
                 rec["gate"] = why
+            pending = records.get(code)
+            if (strict and pending and pending.get("status") == "pending"
+                    and info["sources"] and info["expired_by"] and not info["hard_expired_by"]):
+                witnesses = {spec for spec, result in results.items() if result is not None
+                             and any(h.code == code and h.expired for h in result)}
+                if witnesses:
+                    pending["expiry_conflict_specs"] = sorted(
+                        set(pending.get("expiry_conflict_specs") or []) | witnesses)
         if strict:
             # A retained deadline remains binding even if every source is offline.
             for code, rec in records.items():

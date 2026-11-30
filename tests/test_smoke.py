@@ -29202,7 +29202,9 @@ def test_code_only_bootstrap_defers_explicit_active_expired_disagreement():
         ctx.games, ctx.code_games = [], [game]
         asyncio.run(codeposter.run(ctx))
         assert not ctx.state.is_bootstrapped("codes", "endfield")
-        assert not ctx.state.code_records("endfield") and not ctx.webhook.sent
+        conflict = ctx.state.code_records("endfield")["ENDFIELDSTEAM"]
+        assert conflict["status"] == "pending" and conflict["seed_expiry_conflict"] is True
+        assert conflict["expiry_conflict_specs"] == ["gachafeed:endfield"] and not ctx.webhook.sent
         assert any("active/expired source disagreement: ENDFIELDSTEAM" in line for line in ctx.report)
         # No contrary status means no disagreement; absence is not a fresh active vote.
         table["gachafeed:endfield"] = []
