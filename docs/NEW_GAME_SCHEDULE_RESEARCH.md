@@ -20,11 +20,12 @@ Do not add or change production settings merely to rehearse this draft.
 | --- | --- | --- |
 | Schedule primary | `DISCORD_WEBHOOK_SCHEDULE` (or `DISCORD_WEBHOOK_SCHEDULE_<GAME>`) | Existing schedule routing; per-game route moves the primary. |
 | Silent schedule copies | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_HNA`, `_ANANTA`, `_NTE`, `_ENDFIELD`, `_SILVERPALACE` (each with the full prefix) | Separate optional game-channel copies. NTE/Endfield/Silver do not use generic mirror fallback; HNA/ANANTA can. |
-| Feature 4 | `DISCORD_WEBHOOK_MAINTENANCE_HNA`, `_ANANTA`, `_NTE`, `_ENDFIELD` (each with the full prefix) | Dedicated game route plus the `MAINTENANCE_GAMES` **variable** selecting the game; HNA/ANANTA retain a legacy unnumbered `1.0` fallback. |
+| Feature 4 | `DISCORD_WEBHOOK_MAINTENANCE_HNA`, `_ANANTA`, `_NTE`, `_ENDFIELD`, `_SILVERPALACE` (each with the full prefix) | Dedicated game route plus the `MAINTENANCE_GAMES` **variable** selecting the game; HNA/ANANTA retain a legacy unnumbered `1.0` fallback. Silver's route has not been verified. |
 | NTE/Endfield codes | `DISCORD_WEBHOOK_CODES_NTE`, `_ENDFIELD` (full prefix), optional overrides of the existing dedicated `DISCORD_WEBHOOK_NEWS_NTE`, `_ENDFIELD` routes | Draft games and code readiness remain gated; adding a secret alone does not enable codes. |
 | Private rehearsal | `FEATURE3_TEST_WEBHOOK` in the development repository | Private test only; all simulated routes terminate at that one channel. |
 
-Silver Feature 4/codes are not included in this draft. `ENABLE_GAMES`/`MAINTENANCE_GAMES` are
+Silver Feature 4 now has a disabled prospective maintenance-only path, but no verified launch
+notice, production route or activation; Silver codes remain outside this draft. `ENABLE_GAMES`/`MAINTENANCE_GAMES` are
 variables, not secrets; do not change them before review and an attended rollout plan. Changing
 `BOOTSTRAP_POST` globally can affect other games. An unnumbered HNA/ANANTA program still needs
 real-source verification and a reviewed decision before its game-level experimental flag is enabled.
@@ -142,6 +143,15 @@ verification before enabling; notices not matching the narrow association are no
 joined. This is not a full future-game parser or proof of production readiness. Candidate news still
 uses its separate opt-in ledger and dedicated route; registering a schedule game does not bypass that
 requirement. Silver Palace codes and Feature 4 are not activated by this work.
+
+Feature 4's maintenance-only planner now independently applies the same strict official launch
+identity rule, rather than relying on Feature 1 to have populated its state first. It accepts only
+already-published timestamped Silver inputs and renders the unnumbered identity as `Official Launch`,
+not an internal key or an invented `1.0`. The normal dedicated route, silent seed, milestone,
+confirmed-live and deduplication safeguards still apply. An offline maintenance-only regression
+uses a **synthetic** launch notice and completion, checks seed/send/edit/replay and rejects body-only,
+unofficial, missing-timestamp and future-dated inputs. It does not establish actual publisher wording,
+source coverage, launch time, a real route or production readiness; no game or route is enabled.
 
 ### HNA and ANANTA readiness and merged history
 
@@ -267,7 +277,8 @@ For HNA it simulates a future launcher configuration; ANANTA/NTE/Endfield use sy
 overrides, not an invented automatic source. It does not reconstruct actual first-to-latest launch
 history or verify that a publisher video exists for every version. Existing regressions separately
 cover real-shaped ZZZ 3.2/3.3, GI 7.2 and signed WuWa 3.7 assets, with fake HTTP/Discord; those
-examples do not prove historical coverage or playback. Silver Feature 4 is not enabled or implemented.
+examples do not prove historical coverage or playback. The separate prospective Silver Feature 4
+path remains disabled and has not been verified against an actual launch notice.
 
 ### Launcher research and Monitor #7835
 
@@ -557,6 +568,10 @@ bounded format preflight, with no Discord requests or production state. A passin
 full download, independent visual identification or proof of availability on earlier dates.
 Peebify's useful operator-verified samples remain excluded from durable binding: the versioned
 query string and reported hash do not guarantee that mutable paths continue serving those bytes.
+The development probe also streams the two fixed, user-identified NTE sample responses through
+SHA-256, with a 48 MiB per-object limit, 45-second timeout, no redirects and no retained file.
+This downloads the complete bytes if within bounds; matching the feed's reported hash at one
+instant still does not make the URL immutable, establish historical availability or prove playback.
 
 The live fallback depends on official
 account verification and availability. Current evidence does not justify predicting pre-loads,

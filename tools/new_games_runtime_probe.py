@@ -7,6 +7,7 @@ Discord pacing/checkpoints, other games or new candidate article delivery.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import sys
 import tempfile
@@ -39,6 +40,52 @@ ENDFIELD_CLIPS = {
     "1.6 phase two": ENDFIELD_CLIP_BASE + "3e/78/3e785e7fd09b13750d20b4c2e2f1fda0.mp4",
     "1.7 phase one": ENDFIELD_CLIP_BASE + "1a/ac/1aaccbf685888149b299a1a854d68546.mp4",
 }
+PEEBIFY_NTE = {
+    "video": ("https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v=eb075979",
+              "eb07597926ca3dc1f49da3926e4b66df337febde5690728d77fce837f9db955f"),
+    "image": ("https://peebify.net/launcher/wallpaper/neverness-to-everness/static-custom.webp?v=d624c57e",
+              "d624c57ec4db0a4327799c9cb0afdbb5b2999565afd5e6441642889648897cfb"),
+}
+PEEBIFY_SAMPLE_LIMIT = 48 * 1024 * 1024
+
+
+async def peebify_nte_sample_digest(session, kind, expected, *, limit=PEEBIFY_SAMPLE_LIMIT):
+    """Stream one fixed reviewed sample into a digest only, without retaining its bytes."""
+    if kind not in PEEBIFY_NTE or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        return "invalid input"
+    url = PEEBIFY_NTE[kind][0]
+    try:
+        async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=45),
+                               headers={"Accept-Encoding": "identity"}) as response:
+            if response.status != 200:
+                return f"HTTP {response.status}"
+            if response.headers.get("Content-Encoding", "identity").lower() not in ("", "identity"):
+                return "unexpected content encoding"
+            declared = response.headers.get("Content-Length")
+            if declared and (not declared.isdecimal() or int(declared) > limit):
+                return "invalid or oversized content length"
+            digest = hashlib.sha256()
+            prefix = bytearray()
+            size = 0
+            async for chunk in response.content.iter_chunked(65536):
+                size += len(chunk)
+                if size > limit:
+                    return "size limit exceeded"
+                if len(prefix) < 16:
+                    prefix.extend(chunk[:16 - len(prefix)])
+                digest.update(chunk)
+            if not size or (declared and int(declared) != size):
+                return "empty or truncated response"
+            mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            video = (len(prefix) >= 12 and prefix[4:8] == b"ftyp"
+                     and prefix[8:12] not in (b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1"))
+            image = len(prefix) >= 12 and prefix[:4] == b"RIFF" and prefix[8:12] == b"WEBP"
+            if (kind == "video" and not (video and mime in ("video/mp4", "application/octet-stream"))
+                    or kind == "image" and not (image and mime in ("image/webp", "application/octet-stream"))):
+                return "unexpected media format"
+            return f"{'match' if digest.hexdigest() == expected else 'hash mismatch'} ({size} bytes)"
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError):
+        return "unavailable"
 
 
 async def endfield_reviewed_clip_probe(fetcher, now):
@@ -209,15 +256,19 @@ async def observe():
                 ctx = await runner.run_once(settings, games_all=games, overrides=overrides, session=session)
             elapsed_runner = time.monotonic() - started
             snapshot_start = time.monotonic()
-            nte_rows, endfield_rows, nte_launcher, endfield_clips = await asyncio.gather(
+            nte_rows, endfield_rows, nte_launcher, endfield_clips, nte_video, nte_image = await asyncio.gather(
                 nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
-                nte_global_background_probe(session), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now))
+                nte_global_background_probe(session), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
+                peebify_nte_sample_digest(session, "video", PEEBIFY_NTE["video"][1]),
+                peebify_nte_sample_digest(session, "image", PEEBIFY_NTE["image"][1]))
             snapshots = (nte_rows, endfield_rows)
             print("::notice title=NTE global launcher research::" + nte_launcher)
             print("::notice title=Endfield user-identified publisher clips::" + endfield_clips
                   + "; bounded format preflight only, not full decode or evidence of preload availability")
+            print(f"::notice title=Peebify user-identified NTE sample::video={nte_video}; image={nte_image}; "
+                  "bounded full-body SHA-256 only; not a playback, historical availability or future-byte guarantee")
             print(f"::notice title=New-game combined runtime::runner={elapsed_runner:.1f}s; "
-                  f"additional candidate snapshots and NTE launcher probe={time.monotonic() - snapshot_start:.1f}s; "
+                  f"additional candidate and media probes={time.monotonic() - snapshot_start:.1f}s; "
                   f"total={time.monotonic() - started:.1f}s")
             print("::notice title=New-game source result::" + " | ".join(
                 f"{key}: schedule_items={len(ctx.items.get(key, []))}, "
@@ -240,6 +291,40 @@ def self_test():
             return url != ENDFIELD_CLIPS["1.6 phase two"]
     clips = asyncio.run(endfield_reviewed_clip_probe(ClipFetcher(), 1800000000))
     assert clips == "1.6 phase one=pass; 1.6 phase two=unavailable; 1.7 phase one=pass"
+
+    class SampleResponse:
+        def __init__(self, body, mime="video/mp4", status=200, length=None):
+            self.status, self.body, self.content = status, body, self
+            self.headers = {"Content-Type": mime, "Content-Length": str(len(body) if length is None else length)}
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def iter_chunked(self, _size):
+            yield self.body[:7]
+            yield self.body[7:]
+    class SampleSession:
+        def __init__(self, response):
+            self.response, self.calls = response, []
+        def get(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            return self.response
+    body = bytes((0, 0, 0, 24)) + b"ftypisom" + bytes(40)
+    digest = hashlib.sha256(body).hexdigest()
+    sample = SampleSession(SampleResponse(body))
+    assert asyncio.run(peebify_nte_sample_digest(sample, "video", digest)) == f"match ({len(body)} bytes)"
+    assert sample.calls[0][0] == PEEBIFY_NTE["video"][0] and sample.calls[0][1]["allow_redirects"] is False
+    assert "hash mismatch" in asyncio.run(peebify_nte_sample_digest(sample, "video", "0" * 64))
+    assert asyncio.run(peebify_nte_sample_digest(sample, "video", digest, limit=8)) == "invalid or oversized content length"
+    sample.response = SampleResponse(body, length=len(body) + 1)
+    assert asyncio.run(peebify_nte_sample_digest(sample, "video", digest)) == "empty or truncated response"
+    sample.response = SampleResponse(body, status=302)
+    assert asyncio.run(peebify_nte_sample_digest(sample, "video", digest)) == "HTTP 302"
+    image = b"RIFF" + bytes(4) + b"WEBP" + bytes(20)
+    sample.response = SampleResponse(image, mime="image/webp")
+    assert asyncio.run(peebify_nte_sample_digest(sample, "image", hashlib.sha256(image).hexdigest())) == f"match ({len(image)} bytes)"
+    assert asyncio.run(peebify_nte_sample_digest(sample, "video", digest)) == "unexpected media format"
+    assert asyncio.run(peebify_nte_sample_digest(sample, "unknown", digest)) == "invalid input"
     list_url = "https://ntecdn1.perfectworld.com/hd/publish_PC/launcher/1.0.8.1102_4/AllFiles.xml"
     ini = f"[VERSION]\nVersion=1.0.8.1102\nFileListURL={list_url}\n".encode()
     assert nte_file_list_url(ini) == list_url

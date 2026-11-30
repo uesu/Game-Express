@@ -2,6 +2,13 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Prepare Silver Palace maintenance-only delivery for a prospective explicitly named official
+  launch notice, independently of schedule state, with a readable unnumbered `Official Launch`
+  label and already-published timestamp guard. Offline tests use synthetic notice wording and
+  clock; the game, route and feature remain disabled pending actual source and rollout review.
+- Extend the development-only read-only probe to stream the two fixed Peebify NTE sample files
+  through bounded SHA-256 checks without retaining them. A current hash match does not make the
+  mutable URL immutable or prove playback, phase identity, or historical availability.
 - Connect a bounded, manually reviewed Endfield patch-name media catalogue to maintenance planning:
   user-identified publisher-hosted 1.6 phase-one/phase-two and 1.7 phase-one clips apply only after
   their archived observation times and to existing exact named or previously bound identities.

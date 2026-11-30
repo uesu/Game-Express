@@ -582,9 +582,17 @@ def resolve_version_plans(
     live_ver = (versions_info or {}).get("live")
     pre_ver = (versions_info or {}).get("pre")
 
-    all_extracts = [e for it in (items or []) if (e := schedule.extract(game, it)) is not None]
+    # Future Silver publisher items cannot supply a milestone until publication.
+    # Missing/non-integer timestamps are not evidence for this prospective path.
+    inputs = (it for it in (items or []) if game.key != "silverpalace"
+              or (type(it.published_ts) is int and 0 < it.published_ts <= now))
+    all_extracts = [e for it in inputs if (e := schedule.extract(game, it)) is not None]
     if game.key == "endfield":
         schedule.assign_endfield_identities(game, all_extracts, schedule_records, game_overrides, maint_vers)
+    elif game.key == "silverpalace":
+        # Maintenance-only runs must apply the same explicit launch identity
+        # rules as schedule. Do not depend on schedule having run first.
+        schedule.assign_silver_launch_identity(game, all_extracts)
     schedule.infer_versions(all_extracts, live=live_ver, records=schedule_records, pre=pre_ver)
     if not game.released and not live_ver and not schedule_records and game.key != "silverpalace":
         for e in all_extracts:

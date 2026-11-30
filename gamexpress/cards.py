@@ -299,6 +299,8 @@ def _emoji_of(value) -> dict | None:
 
 # --------------------------------------------------------------------------- schedule card
 def _display_version(game: Game, version: str) -> str:
+    if game.key == "silverpalace" and version == "launch:official-preview":
+        return "Official Launch"
     if game.key == "endfield" and version.startswith("name:"):
         name = version[5:]
         return game.reviewed_display_versions.get(name, name)

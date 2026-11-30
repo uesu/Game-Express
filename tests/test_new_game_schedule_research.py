@@ -2394,6 +2394,65 @@ def test_reviewed_endfield_catalog_selects_video_and_falls_back_without_network(
     asyncio.run(run())
 
 
+def test_silver_maintenance_only_explicit_launch_identity_delivery_and_replay():
+    # Prospective publisher notice wording and clock are synthetic, not a claim of a live source.
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    game = GAMES["silverpalace"]
+    start = ts("2026-12-13T22:00:00")
+    end = ts("2026-12-14T03:00:00")
+    post = item(game.key, "Official Launch Version Maintenance Notice",
+                "Maintenance begins December 14, 2026 at 06:00 (UTC+8) and ends December 14, 2026 at 11:00 (UTC+8).",
+                published="2026-12-10T03:00:00")
+    complete = item(game.key, "Official Launch Version Maintenance Completion Notice",
+                    "Maintenance has been completed. Servers are now online.",
+                    published="2026-12-14T02:00:00")
+    name = schedule.SILVER_LAUNCH_ID
+    plan = maintenance.resolve_version_plans(game, {}, [post], {}, {}, start - 60)
+    assert set(plan) == {name}
+    assert plan[name]["maint_start_ts"] == start and plan[name]["maint_end_ts"] == end
+    assert plan[name]["preinstall_ts"] is None and plan[name]["live_ts"] is None
+    for bad in (replace(post, official=False), replace(post, published_ts=0),
+                replace(post, published_ts=start),
+                replace(post, title="Maintenance Notice", text=post.text + " Official launch version.")):
+        assert maintenance.resolve_version_plans(game, {}, [bad], {}, {}, start - 60) == {}
+    opts = {"ONLY": "maintenance", "MAINTENANCE_GAMES": "silverpalace",
+            "DISCORD_WEBHOOK_MAINTENANCE_SILVERPALACE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def ctx_at(now, posts, sends=(), edits=()):
+            ctx = make_ctx(path, items={game.key: posts}, now=now, **opts)
+            ctx.games = [game]
+            ctx.webhook = ScriptedWebhook(list(edits), list(sends))
+            return ctx
+        ctx = ctx_at(start - 3600, [post])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and not ctx.errors
+        ctx.state.save()
+        ctx = ctx_at(start + 60, [post], [SendResult(True, 200, message_id="maint")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        payload = ctx.webhook.sends[0]
+        assert "[SILVERPALACE - Official Launch]" in json.dumps(payload)
+        assert "launch:official-preview" not in json.dumps(payload) and "1.0" not in json.dumps(payload)
+        assert "Maintenance Started" in json.dumps(payload) and not cards.validate_payload(payload)
+        assert ctx.state.maintenance_record(game.key)["versions"][name]["maintenance"]["status"] == "posted"
+        ctx.state.save()
+        ctx = ctx_at(ts("2026-12-14T02:00:00") + 60, [post, complete],
+                     [SendResult(True, 200, message_id="live")], [SendResult(True, 200)])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        assert "Servers Live" in json.dumps(ctx.webhook.sends[0])
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        assert len(ctx.webhook.edits) == 1
+        ctx.state.save()
+        replay = ctx_at(ctx.now + 60, [post, complete])
+        asyncio.run(maintenance.run(replay))
+        assert not replay.errors and not replay.webhook.sends and not replay.webhook.edits
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
