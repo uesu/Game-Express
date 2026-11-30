@@ -65,7 +65,7 @@ def nte_background_inventory(raw):
         root = ET.fromstring(raw)
     except (ET.ParseError, ValueError):
         return None
-    if root.tag not in ("AllFiles", "Files"):
+    if root.tag not in ("All_Files", "AllFiles", "Files"):
         return None
     files = root.findall("File")
     if not files or len(files) > 100_000:
@@ -210,6 +210,8 @@ def self_test():
            b'<File Path="/ResFilesM/3000001/bgimgs/bg.mp4"/>'
            b'<File Path="/ResFilesM/1289/bgimgs/other.dat"/></AllFiles>')
     assert nte_background_inventory(xml) == ["bg.mp4", "bg_0.png"]
+    actual_shape = xml.replace(b"AllFiles", b"All_Files")
+    assert nte_background_inventory(actual_shape) == ["bg.mp4", "bg_0.png"]
     for bad in (b'<!DOCTYPE x [<!ENTITY y "bad">]><AllFiles/>', b"<bad>",
                 xml.replace(b"bg.mp4", b"../evil"), xml.replace(b"bg.mp4", b"bg_0.png"),
                 b"<AllFiles></AllFiles>", b"x" * (NTE_METADATA_LIMIT + 1)):
