@@ -248,9 +248,18 @@ The monitor's existing JSON catch-all passes those secrets to the runtime; no ne
 is needed. Generic code webhooks do not substitute for these routes; the existing explicit
 `FORCE_WEBHOOK` test override remains available.
 
-The first ready run is silent even with `BOOTSTRAP_POST=1` and is deferred if its seed source is
-empty/unreachable, has no active code without a passed deadline, its route is missing, or sources
-disagree on a code without a passed explicit expiry date. For a passed explicit deadline, the
+The first ready run is silent even with `BOOTSTRAP_POST=1`. It prefers its configured seed source,
+but another configured snapshot tracker with a usable active code can serve if that source is down.
+If two tracker readers successfully return parsed snapshots with no active tokens, an empty silent
+baseline can be established; an outage or malformed response is not an empty snapshot. A missing
+route, too few usable source responses, or an unresolved active/expired disagreement still defers
+seeding. The first nonempty snapshot of a tracker that was unavailable at bootstrap is silently
+recorded on arrival; codes exclusively from that snapshot do not become new posts just because a
+source recovered. Already known pending records and separately accepted official hits retain their
+normal gates. An empty delayed snapshot does not establish that tracker's history, so its first
+later nonempty snapshot is silent and can suppress a genuinely new code. These rules mitigate
+backfill without proving tracker completeness, source independence or that every new code is caught.
+For a passed explicit deadline, the
 existing expiry rule wins: the draft records that
 code as rejected, even if another source still calls it active, and does not resurrect it when the
 dated source is unavailable. An actually reissued code with the same token needs operator review.

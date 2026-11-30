@@ -24,6 +24,7 @@ code is struck through and its Redeem button removed (CODES_MARK_EXPIRED, defaul
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 
@@ -181,11 +182,22 @@ def remember_guarded_deadline(record: dict, info: dict) -> None:
         record["valid_until"] = min(deadlines)
 
 
+def guarded_tracker_spec(spec: str) -> bool:
+    """Snapshot-style trackers, not rolling Reddit, X, or official news feeds."""
+    return spec.split(":", 1)[0] in {"ogc-case", "gachafeed", "ntebuild", "prydwen", "fandom-nte"}
+
+
+def guarded_tracker_marker(game_key: str, spec: str) -> str:
+    """Bound marker length and avoid storing arbitrary configured source text in state."""
+    return f"codes-source:{game_key}:{hashlib.sha256(spec.encode()).hexdigest()}"
+
+
 def usable_guarded_seed(hit: CodeHit, grouped: dict, records: dict, now: int) -> bool:
     rec = records.get(hit.code) or {}
     until = rec.get("valid_until")
     retained_expired = type(until) is int and 0 < until <= now
-    return (not hit.expired and not grouped[hit.code]["hard_expired_by"]
+    info = grouped.get(hit.code)
+    return (bool(info) and not hit.expired and not info["hard_expired_by"]
             and not retained_expired and rec.get("status") not in ("rejected", "ambiguous"))
 
 
@@ -304,19 +316,35 @@ async def run(ctx) -> None:
                                   f"{', '.join(seed_holds[:8])}{more}; awaiting source recheck")
                 continue
         seed_source = game.codes.get("seed_source")
+        empty_seed = False
         if not bootstrapped and seed_source:
             if not s.webhook("codes", game.key):
                 ctx.report.append(f"{game.short}: initial code seed deferred — add "
                                     f"{s.expected_webhook_names('codes', game.key)}")
                 continue
-            if not any(not h.expired for h in results.get(seed_source) or []):
-                ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} is empty or unreachable")
-                continue
             if guarded_codes(game):
-                if not any(usable_guarded_seed(h, grouped, records, now) for h in results.get(seed_source) or []):
-                    ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} has no "
-                                      "active code without a passed deadline")
+                # Prefer the configured baseline, but a different configured snapshot
+                # tracker can establish a silent baseline if the preferred one is down.
+                candidates = [seed_source] + [spec for spec in specs if spec != seed_source and guarded_tracker_spec(spec)]
+                usable = next((spec for spec in candidates if any(
+                    usable_guarded_seed(h, grouped, records, now) for h in results.get(spec) or [])), None)
+                # A genuinely empty parsed snapshot is different from an outage. If at
+                # least two configured tracker readers answered and none has a usable
+                # active token, seed their empty view silently instead of waiting forever
+                # for an active code. This is still not proof of a complete baseline.
+                answered = [spec for spec in candidates if results.get(spec) is not None]
+                empty_seed = (not usable and len(answered) >= 2
+                              and not any(not h.expired for spec in answered for h in results[spec]))
+                if not usable and not empty_seed:
+                    ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} and fallback trackers "
+                                      "are empty or unreachable, or have no active code without a passed deadline")
                     continue
+                if empty_seed:
+                    ctx.report.append(f"{game.short}: silently seeded an empty code snapshot from "
+                                      f"{len(answered)} reachable trackers; completeness is not guaranteed")
+                elif usable != seed_source:
+                    ctx.report.append(f"{game.short}: using {usable} for the silent initial code seed; "
+                                      f"{seed_source} was unavailable or had no usable active code")
                 conflicts = sorted(code for code, info in grouped.items()
                                    if info["sources"] and info["expired_by"] and not info["hard_expired_by"])
                 if conflicts:
@@ -324,6 +352,23 @@ async def run(ctx) -> None:
                     ctx.report.append(f"{game.short}: initial code seed deferred — active/expired source disagreement: "
                                       f"{', '.join(conflicts[:8])}{more}")
                     continue
+            elif not any(not h.expired for h in results.get(seed_source) or []):
+                ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} is empty or unreachable")
+                continue
+        # Snapshot trackers that were unavailable at bootstrap get their own quiet first
+        # nonempty snapshot. Without this, old codes from a returning tracker can be
+        # mistaken for new posts. Rolling social/news streams are not snapshot sources.
+        boot_slot = ctx.state.data["bootstrapped"]
+        tracker_results = {spec: res for spec, res in results.items()
+                           if guarded_tracker_spec(spec) and (bool(res) or (empty_seed and res is not None))}
+        new_tracker_specs = {spec for spec in tracker_results
+                             if not boot_slot.get(guarded_tracker_marker(game.key, spec))} if strict else set()
+        old_tracker_codes = {h.code for spec, result in tracker_results.items()
+                             if spec not in new_tracker_specs for h in result}
+        first_tracker_codes = {h.code for spec in new_tracker_specs for h in tracker_results[spec]} - old_tracker_codes
+        # Preserve the existing official-code intake contract. A concurrently observed
+        # official hit is evaluated normally; snapshot quarantine is not source proof.
+        quiet_history = first_tracker_codes - {h.code for h in hits if h.source in OFFICIAL and not h.expired}
         silent_seed = not s.bootstrap_post or bool(game.codes.get("always_seed_silently"))
         min_sources = int(game.codes.get("min_sources") or s.codes_min_sources)
         to_post: list[dict] = []
@@ -356,6 +401,12 @@ async def run(ctx) -> None:
                                  "sources": sorted(info["sources"]), "rewards": info["best_rewards"],
                                  "gate": why, "valid_until": info["expired_until"], "durable": True}
                 expired_skipped += 1
+                continue
+            if strict and bootstrapped and not rec and code in quiet_history:
+                records[code] = {"status": "seeded", "first_seen": now, "last_seen": now,
+                                 "sources": sorted(info["sources"]), "rewards": info["best_rewards"],
+                                 "durable": True}
+                remember_guarded_deadline(records[code], info)
                 continue
             if (rec and rec.get("status") == "posted" and info["hard_expired_by"] and not rec.get("expired_at")
                     and s.codes_mark_expired):
@@ -483,6 +534,9 @@ async def run(ctx) -> None:
             if silent_seed:
                 seeded = sum(1 for r in records.values() if r.get("status") == "seeded")
                 ctx.report.append(f"🌱 {game.short}: seeded {seeded} existing codes silently (first run)")
+        if strict and not capacity_skipped:
+            for spec in new_tracker_specs:
+                boot_slot[guarded_tracker_marker(game.key, spec)] = now
         deadline_updates = set()
         if strict:
             # A newly learned future deadline should replace TBA on an existing card.

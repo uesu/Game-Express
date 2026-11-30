@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- For guarded new-game codes, allow a usable alternate snapshot tracker to seed silently when the
+  preferred tracker is unavailable; two parsed empty tracker snapshots can also seed without an
+  invented active code. A delayed tracker's first nonempty snapshot is recorded silently so old
+  entries are not mistaken for new ones. This can suppress a real new code and does not prove a
+  complete baseline; existing dedicated routes, evidence gates and disabled defaults remain.
 - Gachafeed can label a code expired when it merely drops off a source list. Treat its undated
   expired labels as a candidate dispute, not confirmed expiry of a posted card; a passed explicit
   deadline or another supported expiry witness still marks it. No source or readiness gate is added.

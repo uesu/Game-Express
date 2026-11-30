@@ -2732,6 +2732,106 @@ def test_prydwen_nte_fresh_cards_are_tracker_evidence_and_conflicts_hold():
         assert rec["status"] == "pending" and rec["expiry_conflict_specs"] == ["gachafeed:nte"]
 
 
+def test_guarded_tracker_baselines_fallback_and_delayed_source_snapshot():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    for key, preferred, fallback, fallback_name, account in (
+        ("nte", "gachafeed:nte", "ogc-case:nte", "ogc", "NTE_GL"),
+        ("endfield", "ogc-case:endfield", "gachafeed:endfield", "gachafeed", "AKEndfield"),
+    ):
+        game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True,
+                                         "sources": [preferred, fallback, f"reddit-case:{key}", "x"]})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            table = {preferred: None, fallback: [CodeHit("Baseline123", fallback_name)]}
+            ctx = make_ctx(path, now=1_800_000_000, codes_table=table,
+                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+            ctx.games, ctx.code_games = [], [game]
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+            assert ctx.state.code_records(key)["Baseline123"]["status"] == "seeded"
+            marker = codeposter.guarded_tracker_marker(key, preferred)
+            assert marker not in ctx.state.data["bootstrapped"]
+            assert any("using " + fallback in line for line in ctx.report)
+            assert ctx.state.save()
+            ctx.state = State.load(path)
+            # An empty answer is not enough to establish a delayed tracker's history.
+            table[preferred] = []
+            asyncio.run(codeposter.run(ctx))
+            assert marker not in ctx.state.data["bootstrapped"]
+            pref_name = "gachafeed" if key == "nte" else "ogc"
+            table[preferred] = [CodeHit("OldCode123", pref_name), CodeHit("Official123", pref_name)]
+            table[f"reddit-case:{key}"] = [CodeHit("OldCode123", "reddit")]
+            ctx.items = {key: [Item("x", key, "1", f"https://x.com/{account}/status/1", "",
+                                    "New code: Official123", ctx.now)]}
+            asyncio.run(codeposter.run(ctx))
+            recs = ctx.state.code_records(key)
+            assert recs["OldCode123"]["status"] == "seeded"  # not a fresh Reddit + tracker post
+            assert recs["Official123"]["status"] == "posted"  # preserve explicit official intake
+            assert len(ctx.webhook.sent) == 1 and marker in ctx.state.data["bootstrapped"]
+            assert ctx.state.save()
+            ctx.state = State.load(path)
+            ctx.items = {}
+            table[preferred].append(CodeHit("FreshCode123", pref_name))
+            table[f"reddit-case:{key}"].append(CodeHit("FreshCode123", "reddit"))
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.state.code_records(key)["FreshCode123"]["status"] == "posted"
+            assert len(ctx.webhook.sent) == 2
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 2
+
+
+def test_guarded_source_snapshot_peer_merge_keeps_seeded_history():
+    from gamexpress import codeposter
+    from gamexpress.state import State
+
+    with tempfile.TemporaryDirectory() as tmp:
+        primary = State(Path(tmp) / "primary.json")
+        marker = codeposter.guarded_tracker_marker("nte", "gachafeed:nte")
+        primary.data["bootstrapped"].update({"codes:nte": 100, marker: 100})
+        primary.code_records("nte")["OldCode123"] = {"status": "seeded", "durable": True, "first_seen": 100}
+        standby = State(Path(tmp) / "standby.json")
+        standby.merge_peer(primary.data, durable_code_games={"nte"})
+        assert standby.data["bootstrapped"][marker] == 100
+        assert standby.code_records("nte")["OldCode123"]["status"] == "seeded"
+        assert standby.save()
+        reloaded = State.load(standby.path)
+        assert reloaded.data["bootstrapped"][marker] == 100
+        assert reloaded.code_records("nte")["OldCode123"]["durable"] is True
+
+
+def test_guarded_two_parsed_empty_tracker_snapshots_seed_without_active_codes():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+
+    preferred, other = "gachafeed:nte", "ogc-case:nte"
+    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True,
+                                       "sources": [preferred, other, "reddit-case:nte", "x"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        table = {preferred: [], other: None}
+        ctx = make_ctx(Path(tmp) / "state.json", codes_table=table, DISCORD_WEBHOOK_NEWS_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "nte") and not ctx.webhook.sent
+        table[other] = []
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.is_bootstrapped("codes", "nte") and not ctx.webhook.sent
+        assert any("silently seeded an empty code snapshot" in line for line in ctx.report)
+        assert codeposter.guarded_tracker_marker("nte", preferred) in ctx.state.data["bootstrapped"]
+        assert codeposter.guarded_tracker_marker("nte", other) in ctx.state.data["bootstrapped"]
+        table[preferred] = [CodeHit("FreshCode123", "gachafeed")]
+        table["reddit-case:nte"] = [CodeHit("FreshCode123", "reddit")]
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.code_records("nte")["FreshCode123"]["status"] == "posted"
+        assert len(ctx.webhook.sent) == 1
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

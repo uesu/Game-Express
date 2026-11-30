@@ -362,6 +362,22 @@ still unverified. The previously completed synthetic private rehearsal did not s
 
 ## Remaining integration work and limits
 
+The guarded initial code seed can use an alternate configured snapshot tracker if its preferred
+source is unavailable, or two successfully parsed empty tracker snapshots if no active code is
+listed. It still silently records the available entries and requires the dedicated route and
+unresolved-dispute checks. A tracker missing at bootstrap gets its own first nonempty snapshot
+silently seeded when it returns; this avoids mistaking historical tracker rows for new discoveries.
+The trade-off is that a truly new code in that first delayed snapshot can be suppressed. An already
+accepted official hit and codes already seen by an established tracker follow the usual gate.
+This is an automatic bounded mitigation, not proof of complete baseline or future delivery; the
+ready gates and disabled defaults remain unchanged.
+
+A further [Dolphin Launcher source review](https://github.com/budicuy/dolphin-launcher/blob/591173bbab3b0df12675e109a61b55d6c5ce5b0c/crates/game-cdn/src/perfectworld_launcher.rs)
+confirms the NTE global `Version.ini`/`AllFiles.xml` lookup and selects `bg_0.png` from the manifest
+for its launcher artwork. Its [NTE manifest](https://github.com/budicuy/dolphin-launcher/blob/591173bbab3b0df12675e109a61b55d6c5ce5b0c/manifests/nte.json)
+references a ZIP-packaged PNG; this is not evidence of a directly embeddable or version/phase-labelled
+launcher video. It is not substituted for the launcher video the operator requested.
+
 A follow-up GitHub search examined [Game Codes API at `83b4f62`](https://github.com/fx-rw/game-codes/tree/83b4f627603dc3f1a27c54f242bdb019be0e6e79).
 Its [configured sources](https://github.com/fx-rw/game-codes/blob/83b4f627603dc3f1a27c54f242bdb019be0e6e79/api/codes/sources.py)
 are NTEGame for NTE and GamesRadar/Game8 for Endfield; its

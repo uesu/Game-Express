@@ -186,7 +186,14 @@ class Tests(unittest.TestCase):
         self.assertIn("default: all", workflow)
         self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", workflow)
         self.assertIn("if: ${{ inputs.scope == 'feature3-post' }}", workflow)
-        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 25)
+        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 26)
+        code_job = workflow.split("  code-baseline-private:\n", 1)[1].split("\n  new-games-runtime:", 1)[0]
+        self.assertIn("inputs.scope == 'code-baseline-private'", code_job)
+        self.assertIn("github.run_attempt == 1", code_job)
+        self.assertIn("cancel-in-progress: false", code_job)
+        self.assertEqual(code_job.count("secrets.FEATURE3_TEST_WEBHOOK"), 1)
+        self.assertIn("python tools/code_baseline_private.py --self-test", code_job)
+        self.assertIn("python tools/code_baseline_private.py\n", code_job)
         phase2_job = workflow.split("  phase2-private:\n", 1)[1].split("\n  f4-automation-private:", 1)[0]
         self.assertIn("inputs.scope == 'phase2-private'", phase2_job)
         self.assertIn("github.run_attempt == 1", phase2_job)
