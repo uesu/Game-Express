@@ -304,6 +304,18 @@ a direct global launcher video, nor a verified maintenance-version association. 
 would also need strict host, archive size, decompression and identity controls and a suitable
 Discord-hosted/public direct-media delivery design before use.
 
+A further [global launcher implementation](https://github.com/budicuy/dolphin-launcher/blob/4d213cd19d53dbc28c77207295cf573f03b7ff9a/crates/game-cdn/src/perfectworld_launcher.rs)
+identifies `ntecdn1/2.perfectworld.com/hd/publish_PC/launcher/Version.ini` and application
+`3000001`; its manifest constructs ZIP URLs for launcher files. A separate public fetch of both
+Version.ini mirrors returned a `FileListURL` under `1.0.8.1102_4`; the fetch service returned HTTP
+500 for the referenced AllFiles.xml on both mirrors, so that observation does not confirm its
+contents. This is a launcher software version, not proof of game version or phase. A bounded
+read-only inventory has been added to the existing combined runtime probe to inspect that global
+manifest on the runner: no archive, video, webhook or state is touched. The referenced third-party
+commit is dated November 30, after the session's November 27 clock; this is its reported metadata,
+not independently established chronology. A filename, timestamp or checksum alone remains no
+proof of version, phase, playable direct URL or Discord embedding.
+
 The operator-provided GI 7.2, HSR 4.7 and WuWa 3.8 CDN examples and signed ZZZ Discord example
 are useful leads. Sandbox outbound restrictions prevented direct HTTP preflights of these publisher
 hosts or the GRYPHLINE endpoint in this session; URL shapes and screenshots alone do not prove
@@ -341,9 +353,9 @@ on a suitably authorized read-only runner before any rollout, and do not weaken 
 validated candidate-news snapshot or reuse it without reviewing freshness and delivery safety.
 The manual `new-games-runtime` research scope runs the two games as in-memory full-feature copies
 with a disposable state path, synthetic route names and a no-network Discord stub. It measures the
-schedule/codes/maintenance runner plus separate candidate listing snapshots; it cannot exercise the
-production relay, other games, persistent ledger, candidate detail delivery, checkpoints or Discord
-pacing. It neither verifies production routes nor creates a complete code baseline.
+schedule/codes/maintenance runner plus separate candidate listing snapshots and a bounded global NTE
+launcher metadata inventory; it cannot exercise the production relay, other games, persistent ledger,
+candidate detail delivery, checkpoints or Discord pacing. It neither verifies production routes nor creates a complete code baseline.
 
 One [read-only observation](https://github.com/uesu/Game-Express/actions/runs/46340677655) at
 `62aa7a346c55c56d141d71fadf8129e88f95e77c` measured 16.4 seconds for the initial two-game

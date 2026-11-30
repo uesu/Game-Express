@@ -2,6 +2,10 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Extend the read-only combined runtime probe with bounded NTE global launcher manifest inventory,
+  following a newly identified global CDN lead. Restrict URLs, redirects, metadata size and XML;
+  no archives, media, Discord or production state are touched. Launcher-file names and launcher
+  versions do not prove game-version/phase binding or direct playable media. No feature is enabled.
 - Defer future-dated Endfield bulletin articles even within the allowed listing clock skew; retain
   whole-snapshot failure for larger discrepancies. Prevent a later reviewed phase-two card from
   repeating the same URL already posted or ambiguously attempted on either launch milestone.

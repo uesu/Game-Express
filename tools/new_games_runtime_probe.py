@@ -7,12 +7,15 @@ Discord pacing/checkpoints, other games or new candidate article delivery.
 from __future__ import annotations
 
 import asyncio
+import re
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -22,6 +25,89 @@ from gamexpress import runner  # noqa: E402
 from gamexpress.config import load_games, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.sources import endfield, nte_candidate  # noqa: E402
+
+# Public launcher metadata only: no executable/archive downloads, Discord, or state.
+NTE_GLOBAL_VERSION = "https://ntecdn2.perfectworld.com/hd/publish_PC/launcher/Version.ini"
+NTE_GLOBAL_HOSTS = {"ntecdn1.perfectworld.com", "ntecdn2.perfectworld.com"}
+NTE_METADATA_LIMIT = 4 * 1024 * 1024
+NTE_LIST_PATH = re.compile(r"/hd/publish_PC/launcher/[0-9][0-9A-Za-z._-]{0,79}/AllFiles\.xml")
+NTE_BACKGROUND_PATH = re.compile(r"/ResFilesM/3000001/bgimgs/[A-Za-z0-9._-]{1,100}")
+
+
+def nte_file_list_url(raw):
+    if not isinstance(raw, bytes) or len(raw) > 65536:
+        return None
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+    values = re.findall(r"(?im)^[ \t]*FileListURL[ \t]*=[ \t]*([^\r\n]*?)[ \t]*\r?$", text)
+    if len(values) != 1:
+        return None
+    url = values[0]
+    try:
+        parts = urlsplit(url)
+        if (parts.scheme != "https" or parts.hostname not in NTE_GLOBAL_HOSTS
+                or parts.username or parts.password or parts.port not in (None, 443)
+                or parts.query or parts.fragment or not NTE_LIST_PATH.fullmatch(parts.path)):
+            return None
+    except ValueError:
+        return None
+    return url
+
+
+def nte_background_inventory(raw):
+    """List exact global launcher background filenames; never infer a game/phase."""
+    if (not isinstance(raw, bytes) or len(raw) > NTE_METADATA_LIMIT
+            or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper()):
+        return None
+    try:
+        root = ET.fromstring(raw)
+    except (ET.ParseError, ValueError):
+        return None
+    if root.tag not in ("AllFiles", "Files"):
+        return None
+    files = root.findall("File")
+    if not files or len(files) > 100_000:
+        return None
+    paths = [entry.get("Path", "") for entry in files if entry.get("Path", "").startswith(
+        "/ResFilesM/3000001/bgimgs/")]
+    if (len(paths) > 200 or len(set(paths)) != len(paths)
+            or any(not NTE_BACKGROUND_PATH.fullmatch(p) or p.rsplit("/", 1)[-1] in (".", "..") for p in paths)):
+        return None
+    return sorted(path.rsplit("/", 1)[-1] for path in paths)
+
+
+async def nte_global_background_probe(session):
+    async def read(url, limit):
+        try:
+            async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=15),
+                                   headers={"Referer": "https://nte.perfectworld.com/"}) as response:
+                if response.status != 200:
+                    return None
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    body.extend(chunk)
+                    if len(body) > limit:
+                        return None
+                return bytes(body)
+        except (aiohttp.ClientError, TimeoutError):
+            return None
+
+    version = await read(NTE_GLOBAL_VERSION, 65536)
+    url = nte_file_list_url(version)
+    if not url:
+        return "global launcher version unavailable or unsafe"
+    manifest = await read(url, NTE_METADATA_LIMIT)
+    files = nte_background_inventory(manifest)
+    if files is None:
+        return "global launcher manifest unavailable or invalid"
+    if not files:
+        return "global launcher manifest: no app 3000001 background entries"
+    kinds = {ext: sum(name.lower().endswith(ext) for name in files) for ext in (".mp4", ".webm", ".dat", ".json")}
+    return (f"global launcher background entries={len(files)} "
+            + " ".join(f"{ext[1:]}={count}" for ext, count in kinds.items())
+            + "; manifest entries are packaged, not direct playable URLs or game/phase proof")
 
 
 class NoNetworkWebhook:
@@ -69,10 +155,13 @@ async def observe():
                 ctx = await runner.run_once(settings, games_all=games, overrides={}, session=session)
             elapsed_runner = time.monotonic() - started
             snapshot_start = time.monotonic()
-            snapshots = await asyncio.gather(nte_candidate.snapshot(ctx.fetcher),
-                                             endfield.snapshot(ctx.fetcher, games["endfield"]))
+            nte_rows, endfield_rows, nte_launcher = await asyncio.gather(
+                nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
+                nte_global_background_probe(session))
+            snapshots = (nte_rows, endfield_rows)
+            print("::notice title=NTE global launcher research::" + nte_launcher)
             print(f"::notice title=New-game combined runtime::runner={elapsed_runner:.1f}s; "
-                  f"additional candidate listing snapshots={time.monotonic() - snapshot_start:.1f}s; "
+                  f"additional candidate snapshots and NTE launcher probe={time.monotonic() - snapshot_start:.1f}s; "
                   f"total={time.monotonic() - started:.1f}s")
             print("::notice title=New-game source result::" + " | ".join(
                 f"{key}: schedule_items={len(ctx.items.get(key, []))}, "
@@ -90,6 +179,52 @@ async def observe():
 
 
 def self_test():
+    list_url = "https://ntecdn1.perfectworld.com/hd/publish_PC/launcher/1.0.8.1102_4/AllFiles.xml"
+    ini = f"[VERSION]\nVersion=1.0.8.1102\nFileListURL={list_url}\n".encode()
+    assert nte_file_list_url(ini) == list_url
+    for bad in (ini + f"FileListURL={list_url}\n".encode(),
+                ini.replace(b"ntecdn1.perfectworld.com", b"ntecdn1.perfectworld.com.attacker.invalid"),
+                ini.replace(b"https://", b"http://"), ini.replace(b"AllFiles.xml", b"../AllFiles.xml"),
+                ini.replace(b"AllFiles.xml", b"AllFiles.xml?token=bad"), b"\xff"):
+        assert nte_file_list_url(bad) is None
+    xml = (b'<AllFiles><ProductVersion Version="1.0.8.1102_4"/>'
+           b'<File Path="/ResFilesM/3000001/bgimgs/bg_0.png"/>'
+           b'<File Path="/ResFilesM/3000001/bgimgs/bg.mp4"/>'
+           b'<File Path="/ResFilesM/1289/bgimgs/other.dat"/></AllFiles>')
+    assert nte_background_inventory(xml) == ["bg.mp4", "bg_0.png"]
+    for bad in (b'<!DOCTYPE x [<!ENTITY y "bad">]><AllFiles/>', b"<bad>",
+                xml.replace(b"bg.mp4", b"../evil"), xml.replace(b"bg.mp4", b"bg_0.png"),
+                b"<AllFiles></AllFiles>", b"x" * (NTE_METADATA_LIMIT + 1)):
+        assert nte_background_inventory(bad) is None
+
+    class Response:
+        def __init__(self, body):
+            self.status = 200
+            self.body = body
+            self.content = self
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def iter_chunked(self, _size):
+            yield self.body
+
+    class Session:
+        def __init__(self, first=ini):
+            self.calls = []
+            self.first = first
+        def get(self, url, **kw):
+            self.calls.append((url, kw))
+            return Response(self.first if url == NTE_GLOBAL_VERSION else xml)
+
+    session = Session()
+    result = asyncio.run(nte_global_background_probe(session))
+    assert "entries=2" in result and "mp4=1" in result and "not direct" in result
+    assert [call[0] for call in session.calls] == [NTE_GLOBAL_VERSION, list_url]
+    assert all(call[1]["allow_redirects"] is False for call in session.calls)
+    session = Session(ini.replace(b"ntecdn1.perfectworld.com", b"evil.invalid"))
+    assert "unsafe" in asyncio.run(nte_global_background_probe(session)) and len(session.calls) == 1
+
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"
         with patch.dict("os.environ", {"FORCE_WEBHOOK": "https://example.invalid/secret",
