@@ -28834,6 +28834,44 @@ def test_code_only_unknown_deadline_does_not_expire_posted_record():
         assert "expired_at" not in rec and not ctx.webhook.sent
 
 
+def test_guarded_unknown_expiry_seeds_and_posts_without_inventing_a_deadline():
+    # No deadline is different from an explicit but unparseable one, and from permanence.
+    for key, baseline_spec, baseline_src, account in (
+        ("nte", "gachafeed:nte", "gachafeed", "NTE_GL"),
+        ("endfield", "ogc-case:endfield", "ogc", "AKEndfield"),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True})
+            table = {baseline_spec: [CodeHit("Baseline123", baseline_src)]}
+            ctx = make_ctx(Path(tmp) / "state.json", codes_table=table,
+                           **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
+            ctx.games, ctx.code_games = [], [game]
+            asyncio.run(codeposter.run(ctx))
+            assert not ctx.webhook.sent and ctx.state.is_bootstrapped("codes", key)
+            assert ctx.state.code_records(key)["Baseline123"]["status"] == "seeded"
+            assert "valid_until" not in ctx.state.code_records(key)["Baseline123"]
+            social = Item("x", key, "123", f"https://x.com/{account}/status/123", "",
+                          "New code: Synthetic456", ctx.now)
+            ctx.items = {key: [social]}
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["Synthetic456"]
+            assert rec["status"] == "posted" and "valid_until" not in rec
+            assert len(ctx.webhook.sent) == 1
+            assert "permanent" not in json.dumps(ctx.webhook.sent[0]["payload"]).lower()
+            ctx.items = {}
+            ctx.code_sources.table = {spec: None for spec in game.codes["sources"] if spec != "x"}
+            ctx.now += 366 * 86400
+            asyncio.run(codeposter.run(ctx))
+            assert "expired_at" not in rec and len(ctx.webhook.sent) == 1
+            # An explicit expired-source claim still takes effect even if no date is known.
+            ctx.code_sources.table[baseline_spec] = [CodeHit("Synthetic456", baseline_src, expired=True)]
+            asyncio.run(codeposter.run(ctx))
+            assert rec.get("expired_at") == ctx.now
+            assert [event["method"] for event in ctx.webhook.sent] == ["POST", "PATCH"]
+            uncertain = replace(social, text="New code: Unclear789\nExpires sometime soon")
+            assert codeposter.official_hits_from_items([uncertain], preserve_case=True, now=ctx.now) == []
+
+
 def test_code_only_official_social_silent_seed_then_send_once():
     with tempfile.TemporaryDirectory() as tmp:
         game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})

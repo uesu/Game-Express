@@ -2,6 +2,12 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Exercise the real Feature 4 planner and media selection in a separately locked, one-shot private
+  rehearsal with synthetic timing and disposable state; the three confirmed sends and replay do not
+  establish Discord playback or future automatic version/phase association. Add explicit NTE and
+  Endfield regressions demonstrating undated active codes can seed and post without an invented
+  expiry, while an explicit expiry witness still updates the posted card. The readiness gates and
+  corroboration requirements remain unchanged.
 - Connect the operator-confirmed, privately played NTE 1.5 Peebify MP4 as an exact-version video
   override. The runtime checks the complete response against the reviewed SHA-256 under a 48 MiB
   cap before selecting it; a changed or unavailable video falls back. The path remains mutable

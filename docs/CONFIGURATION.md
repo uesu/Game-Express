@@ -254,6 +254,14 @@ disagree on a code without a passed explicit expiry date. For a passed explicit 
 existing expiry rule wins: the draft records that
 code as rejected, even if another source still calls it active, and does not resurrect it when the
 dated source is unavailable. An actually reissued code with the same token needs operator review.
+An active code with **no stated expiry date** may be silently seeded, and a subsequently discovered
+code may be posted with no invented deadline when it independently satisfies the normal evidence
+and route gates. Unknown expiry does not mean permanent or proven redeemable. Official social/news
+text with an explicitly stated but unparseable expiry is not accepted as undated active evidence;
+a passed deadline still takes precedence. Pending candidates older than 14 days
+are rejected rather than posted belatedly, regardless of whether their expiry is known. The disabled
+readiness gate, source availability, seed completeness and corroboration still apply.
+
 Existing active codes are intentionally seeded silently. A guarded candidate with simultaneous active and undated expired claims stays pending,
 including when the active claim is official. While pending, the disagreeing configured source
 must answer again without an expired claim before the hold clears; an outage, removed source or

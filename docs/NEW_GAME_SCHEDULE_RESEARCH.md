@@ -260,6 +260,19 @@ The publisher lists [NTE's YouTube and Twitch channels](https://store.steampower
 and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no
 unverified Endfield Twitch link is configured.
 
+## Feature 4 private automation rehearsal
+
+Run [46455088788](https://github.com/uesu/Game-Express/actions/runs/46455088788) used a new,
+permanently claimed lock and the dedicated private test webhook. The real maintenance runner,
+planner and media selection selected the reviewed NTE 1.5 and Endfield 1.6 phase-one clips, then
+sent a separate no-ping Endfield phase-two clip; replay sent nothing. The clock, schedule and
+phase-two observation time were synthetic and the state disposable; the video preflights were live.
+Three Discord successes confirm delivery responses, not playback. The test did not use production
+routes or state, test automatic future-version identification, or exercise a private edit. Existing
+offline tests cover simultaneous known phase videos and silent higher-tier edits. The previous
+phase-two rehearsal's playback was independently confirmed by the operator. Never reset or reuse
+the newly claimed private lock.
+
 ## Feature 4 launch-video verification limits
 
 Feature 4 can use a matching-version launch video from supported structured HoYoPlay/Kuro sources
