@@ -529,6 +529,35 @@ are not rewritten by that guard. The exact GRYPHLINE media
 CDN host is now permitted through the existing bounded, redirect-checked media preflight, allowing
 reviewed Endfield overrides to be checked. It does not itself bind those assets to versions.
 
+#### Reviewed Endfield media catalogue
+
+`config/overrides.json` now records the operator's visual identification of the **publisher-hosted**
+1.6 phase-one and phase-two clips and 1.7 phase-one clip. The channel-6 archive's immutable
+[1.6 observation](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/95fd562163cf1152d2101698fbd1da6a8fed43f7/output/akEndfield/launcher/web/6/main_bg_image/en-us/all.json)
+and [1.7 observation](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/6c2193683ef8eb10d814d9da1d472ecead6cfeaf/output/akEndfield/launcher/web/6/main_bg_image/en-us/all.json)
+record 1.6 phase one at 2026-10-14 22:06:50.957 UTC, phase two at 2026-11-05
+04:02:36.423 UTC, and 1.7 phase one at 2026-11-24 22:13:50.659 UTC. The configured
+thresholds round **up** to the next second. These are archive observations, not proof of first
+availability or of the numeric/phase labels, which are the user's visual identification. Their
+1.4 and 1.5 labels remain research only until exact named-patch bindings are reviewed.
+
+The maintenance planner consults this bounded manual catalogue only for an existing exact
+`name:` identity, or an already-reviewed `program:` binding to that exact name; conflicting
+bindings hold. It never creates a version, timing, rollout, or launch event. A direct
+per-identity override wins, including explicit empty values. The normal tier-1 URL/signature
+preflight, lock, fallback and 24-hour higher-tier edit rules still apply. The phase-two record
+uses the existing inclusion or later silent-card path, with the same first-observation boundary,
+12-hour recency, seed and ambiguous-send holds. It cannot backfill a historical phase-two card
+on a new installation. The records are manual reviewed associations, **not** automatic
+classification of the live GRYPHLINE API. No publisher claim is made that the clips were
+available during preload, nor does a bounded preflight prove playback or immutability.
+
+The read-only new-game probe additionally checks three fixed publisher MP4s with the normal
+bounded format preflight, with no Discord requests or production state. A passing check is not a
+full download, independent visual identification or proof of availability on earlier dates.
+Peebify's useful operator-verified samples remain excluded from durable binding: the versioned
+query string and reported hash do not guarantee that mutable paths continue serving those bytes.
+
 The live fallback depends on official
 account verification and availability. Current evidence does not justify predicting pre-loads,
 claiming exact preload opening from an “already available” article, or inferring servers live

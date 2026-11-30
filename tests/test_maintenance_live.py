@@ -1317,6 +1317,50 @@ def test_zzz_34_automatic_program_cache_to_preload_fallback():
         assert _gallery_urls(card) == [image] and not validate_payload(card)
 
 
+def test_endfield_catalogue_later_phase2_is_silent_and_never_historical_backfill():
+    from gamexpress.config import load_overrides
+
+    game = GAMES["endfield"]
+    overrides = load_overrides()["endfield"]
+    version = "name:Sanctuary of Ink"
+    item = overrides["_reviewed_launch_media"]["Sanctuary of Ink"]
+    observed = schedule._to_ts(item["phase2_media"]["observed_at"])
+    records = {version: {"data": {"version": version}}}
+    plan = maintenance.resolve_version_plans(game, records, [], {}, overrides, observed)[version]
+    first_video = item["launch_video"]
+    second_video = item["phase2_media"]["video"]
+    card = maintenance_payload(game, version, "preload", start_ts=observed,
+                               media_url=first_video, additional_media_url=second_video)
+    assert _gallery_urls(card) == [first_video, second_video] and not validate_payload(card)
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _phase2_ctx(Path(tmp) / "state.json", observed + 60, observed)
+        ctx.fetcher = _Fetcher(available={second_video})
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-msg")])
+        record = {"preload": {"status": "posted", "posted_at": observed - 100,
+                              "media_url": first_video}}
+        async def run():
+            await maintenance._send_reviewed_phase2(ctx, game, version, plan, record, HOOK,
+                                                    seeded_at=observed - 3600, ephemeral=True, verified_cache={})
+            assert len(ctx.webhook.sends) == 1
+            payload = ctx.webhook.sends[0]
+            assert "AKE - 1.6" in _flat(payload) and "Phase 2 Dynamic Background" in _flat(payload)
+            assert payload["allowed_mentions"] == {"parse": []}
+            assert _gallery_urls(payload) == [second_video] and not validate_payload(payload)
+            assert record["phase2"]["status"] == "posted"
+            await maintenance._send_reviewed_phase2(ctx, game, version, plan, record, HOOK,
+                                                    seeded_at=observed - 3600, ephemeral=True, verified_cache={})
+            assert len(ctx.webhook.sends) == 1
+            seeded = {"preload": {"status": "posted", "posted_at": observed - 100}}
+            await maintenance._send_reviewed_phase2(ctx, game, version, plan, seeded, HOOK,
+                                                    seeded_at=observed, ephemeral=True, verified_cache={})
+            assert "phase2" not in seeded and len(ctx.webhook.sends) == 1
+            ctx.now = observed + maintenance.ACTIVE_WINDOW_S + 1
+            await maintenance._send_reviewed_phase2(ctx, game, version, plan, seeded, HOOK,
+                                                    seeded_at=observed - 3600, ephemeral=True, verified_cache={})
+            assert "phase2" not in seeded and len(ctx.webhook.sends) == 1
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

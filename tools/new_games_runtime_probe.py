@@ -21,8 +21,8 @@ import aiohttp
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gamexpress import runner  # noqa: E402
-from gamexpress.config import load_games, load_settings  # noqa: E402
+from gamexpress import maintenance, runner  # noqa: E402
+from gamexpress.config import load_games, load_overrides, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.sources import endfield, nte_candidate  # noqa: E402
 
@@ -32,6 +32,21 @@ NTE_GLOBAL_HOSTS = {"ntecdn1.perfectworld.com", "ntecdn2.perfectworld.com"}
 NTE_METADATA_LIMIT = 4 * 1024 * 1024
 NTE_LIST_PATH = re.compile(r"/hd/publish_PC/launcher/[0-9][0-9A-Za-z._-]{0,79}/AllFiles\.xml")
 NTE_BACKGROUND_PATH = re.compile(r"/ResFilesM/3000001/bgimgs/[A-Za-z0-9._-]{1,100}")
+ENDFIELD_CLIP_BASE = ("https://gl-utils-public.hg-cdn.com/hg-utils/prod/"
+                      "eppcsuwqpaueijqk/YDUTE5gscDZ229CW/")
+ENDFIELD_CLIPS = {
+    "1.6 phase one": ENDFIELD_CLIP_BASE + "96/b5/96b543cae04aaf6fe69e795c86602536.mp4",
+    "1.6 phase two": ENDFIELD_CLIP_BASE + "3e/78/3e785e7fd09b13750d20b4c2e2f1fda0.mp4",
+    "1.7 phase one": ENDFIELD_CLIP_BASE + "1a/ac/1aaccbf685888149b299a1a854d68546.mp4",
+}
+
+
+async def endfield_reviewed_clip_probe(fetcher, now):
+    """Three fixed user-identified clips; 64-byte format checks, no media download or Discord."""
+    results = await asyncio.gather(*(maintenance._verify_launch_video(fetcher, url, now, cache={})
+                                     for url in ENDFIELD_CLIPS.values()))
+    return "; ".join(f"{name}={'pass' if ok else 'unavailable'}"
+                     for name, ok in zip(ENDFIELD_CLIPS, results))
 
 
 def nte_file_list_url(raw):
@@ -187,15 +202,20 @@ async def observe():
         games, settings = setup(path)
         started = time.monotonic()
         async with aiohttp.ClientSession() as session:
+            # Exercise only the reviewed media catalogue, not any unrelated live overrides.
+            catalogue = load_overrides().get("endfield", {}).get("_reviewed_launch_media", {})
+            overrides = {"endfield": {"_reviewed_launch_media": catalogue}}
             with patch.object(runner, "WebhookClient", NoNetworkWebhook):
-                ctx = await runner.run_once(settings, games_all=games, overrides={}, session=session)
+                ctx = await runner.run_once(settings, games_all=games, overrides=overrides, session=session)
             elapsed_runner = time.monotonic() - started
             snapshot_start = time.monotonic()
-            nte_rows, endfield_rows, nte_launcher = await asyncio.gather(
+            nte_rows, endfield_rows, nte_launcher, endfield_clips = await asyncio.gather(
                 nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
-                nte_global_background_probe(session))
+                nte_global_background_probe(session), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now))
             snapshots = (nte_rows, endfield_rows)
             print("::notice title=NTE global launcher research::" + nte_launcher)
+            print("::notice title=Endfield user-identified publisher clips::" + endfield_clips
+                  + "; bounded format preflight only, not full decode or evidence of preload availability")
             print(f"::notice title=New-game combined runtime::runner={elapsed_runner:.1f}s; "
                   f"additional candidate snapshots and NTE launcher probe={time.monotonic() - snapshot_start:.1f}s; "
                   f"total={time.monotonic() - started:.1f}s")
@@ -215,6 +235,11 @@ async def observe():
 
 
 def self_test():
+    class ClipFetcher:
+        async def verify_media(self, url):
+            return url != ENDFIELD_CLIPS["1.6 phase two"]
+    clips = asyncio.run(endfield_reviewed_clip_probe(ClipFetcher(), 1800000000))
+    assert clips == "1.6 phase one=pass; 1.6 phase two=unavailable; 1.7 phase one=pass"
     list_url = "https://ntecdn1.perfectworld.com/hd/publish_PC/launcher/1.0.8.1102_4/AllFiles.xml"
     ini = f"[VERSION]\nVersion=1.0.8.1102\nFileListURL={list_url}\n".encode()
     assert nte_file_list_url(ini) == list_url

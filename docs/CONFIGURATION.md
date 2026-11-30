@@ -382,6 +382,20 @@ installation does not backfill historical cards. There is no automatic phase-two
 late backfill, phase-two URL renewal or guarantee of playback. The controls do not replace the
 existing production writer and ambiguous-outcome procedures. No game is enabled by this setting.
 
+### Endfield reviewed launcher media catalogue
+
+`endfield._reviewed_launch_media` in `config/overrides.json` maps an exact reviewed patch **name**
+to publisher-hosted media and an actual `observed_at` boundary. The maintenance planner applies
+it only to an existing `name:` identity or a `program:` identity already bound to that exact
+name; conflicting bindings hold. No catalogue entry creates a version, event or timing. A direct
+per-identity override takes precedence, even if empty. Videos still require the normal allowlisted
+bounded preflight; this is not a playback or immutable-byte guarantee. A reviewed `phase2_media`
+entry uses the same inclusion, silent later-card, recency, seed and ambiguous-send guards described
+above, with no historical backfill. Add entries only after independently reviewing patch and phase
+identity and observation time; URL changes alone are not evidence. See the
+[research notes](NEW_GAME_SCHEDULE_RESEARCH.md#reviewed-endfield-media-catalogue) for the existing
+operator identifications and archive evidence. This does not enable Endfield.
+
 ### Endfield reviewed display numbers
 
 `config/games.json` has an Endfield-only `reviewed_display_versions` mapping from **exact** named

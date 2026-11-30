@@ -2294,6 +2294,106 @@ def test_anonymous_prelaunch_rejects_ambiguous_or_unofficial_sources():
                 assert schedule.version_extracts(ctx, game) == {}
 
 
+def test_reviewed_endfield_catalog_uses_exact_identity_and_real_observation_boundary():
+    from gamexpress.config import load_overrides
+
+    game = GAMES["endfield"]
+    overrides = load_overrides()["endfield"]
+    catalog = overrides["_reviewed_launch_media"]
+    for name, number in (("Sanctuary of Ink", "1.6"), ("Meeting You in the World o'Shrooms", "1.7")):
+        entry = catalog[name]
+        observed = schedule._to_ts(entry["observed_at"])
+        version = "name:" + name
+        records = {version: {"data": {"version": version}}}
+        early = maintenance.resolve_version_plans(game, records, [], {}, overrides, observed - 1)
+        assert "launch_video" not in early[version]["override"]
+        plan = maintenance.resolve_version_plans(game, records, [], {}, overrides, observed)[version]
+        assert plan["override"]["launch_video"] == entry["launch_video"]
+        assert cards._display_version(game, version) == number
+        assert set(maintenance.resolve_version_plans(game, {}, [], {}, overrides, observed)) == set()
+        assert "phase2_media" not in plan["override"]  # not yet observed at first clip's boundary
+        explicit = {**overrides, version: {"launch_video": ""}}
+        plan = maintenance.resolve_version_plans(game, records, [], {}, explicit, observed)[version]
+        assert plan["override"]["launch_video"] == ""  # explicit opt-out wins
+
+    phase2 = catalog["Sanctuary of Ink"]["phase2_media"]
+    phase_time = schedule._to_ts(phase2["observed_at"])
+    identity = "name:Sanctuary of Ink"
+    records = {identity: {"data": {"version": identity}}}
+    before = maintenance.resolve_version_plans(game, records, [], {}, overrides, phase_time - 1)[identity]
+    assert "phase2_media" not in before["override"]
+    after = maintenance.resolve_version_plans(game, records, [], {}, overrides, phase_time)[identity]
+    assert maintenance._reviewed_phase2(after, phase_time) == (phase2["video"], phase_time)
+    no_phase2 = {**overrides, identity: {"phase2_media": {}}}
+    assert maintenance.resolve_version_plans(game, records, [], {}, no_phase2, phase_time)[identity]["override"]["phase2_media"] == {}
+    for bad_video in (phase2["video"] + "?v=123", phase2["video"].replace("gl-utils-public.hg-cdn.com", "peebify.net"),
+                      phase2["video"] + "#x", "https://gl-utils-public.hg-cdn.com/bad.mp4"):
+        bad_entry = {**catalog["Sanctuary of Ink"], "launch_video": bad_video,
+                     "phase2_media": {**phase2, "video": bad_video}}
+        bad_catalog = {"_reviewed_launch_media": {"Sanctuary of Ink": bad_entry}}
+        bad_plan = maintenance.resolve_version_plans(game, records, [], {}, bad_catalog, phase_time)[identity]
+        assert "launch_video" not in bad_plan["override"] and "phase2_media" not in bad_plan["override"]
+
+    name = "Sanctuary of Ink"
+    ver = "program:1800000000"
+    when = 1800000001
+    bound = {ver: {"data": {"version": ver, "endfield_bound_name": name}}}
+    plan = maintenance.resolve_version_plans(game, bound, [], {}, overrides, when)
+    assert set(plan) == {ver} and plan[ver]["override"]["launch_video"] == catalog[name]["launch_video"]
+    unbound = {ver: {"data": {"version": ver}}}
+    assert "launch_video" not in maintenance.resolve_version_plans(game, unbound, [], {}, overrides, when)[ver]["override"]
+    conflicting = {ver: {"endfield_bound_name": "Meeting You in the World o'Shrooms", "observed_preinstall_ts": when}}
+    result = maintenance.resolve_version_plans(game, bound, [], {}, overrides, when, maintenance_versions=conflicting)
+    assert "launch_video" not in result[ver]["override"]
+    unknown = {"name:Unknown Update": {"data": {"version": "name:Unknown Update"}}}
+    assert "launch_video" not in maintenance.resolve_version_plans(game, unknown, [], {}, overrides, when)["name:Unknown Update"]["override"]
+
+
+def test_reviewed_endfield_catalog_selects_video_and_falls_back_without_network():
+    from gamexpress.config import load_overrides
+    from gamexpress.http import Fetcher
+
+    game = GAMES["endfield"]
+    overrides = load_overrides()["endfield"]
+    version = "name:Sanctuary of Ink"
+    video = overrides["_reviewed_launch_media"]["Sanctuary of Ink"]["launch_video"]
+    fallback = "https://pbs.twimg.com/media/example.jpg?name=orig"
+    observed = schedule._to_ts(overrides["_reviewed_launch_media"]["Sanctuary of Ink"]["observed_at"])
+    records = {version: {"data": {"version": version}}}
+    plan = maintenance.resolve_version_plans(game, records, [], {}, overrides, observed)[version]
+    plan["schedule_images"] = [fallback]
+    fetcher = Fetcher(session=None)
+    available = {video, fallback}
+    calls = []
+    async def prefix(url, **kwargs):
+        calls.append(url)
+        if url not in available:
+            return None
+        if url == video:
+            return b"\x00\x00\x00\x18ftypisom" + bytes(20), "video/mp4"
+        return b"\xff\xd8\xff" + bytes(20), "image/jpeg"
+    fetcher._news_media_prefix = prefix
+    ctx = type("Ctx", (), {"fetcher": fetcher, "now": observed, "versions": {"endfield": {}}})()
+    async def run():
+        state = {}
+        tier, selected = await maintenance.resolve_launch_media(ctx, game, version, plan, state,
+                           basic_info={}, program_pins={})
+        assert (tier, selected) == (1, video) and state["launch_media"]["version"] == version
+        payload = cards.maintenance_payload(game, version, "maintenance", start_ts=observed, media_url=selected)
+        assert "[AKE - 1.6]" in json.dumps(payload) and video in json.dumps(payload)
+        assert not cards.validate_payload(payload) and calls == [video]
+        available.remove(video)
+        tier, selected = await maintenance.resolve_launch_media(ctx, game, version, plan, {},
+                           basic_info={}, program_pins={})
+        assert (tier, selected) == (4, fallback)
+        for bad in (False, None, "not-a-date"):
+            altered = {"_reviewed_launch_media": {"Sanctuary of Ink": {
+                "reviewed": True, "launch_video": video, "observed_at": bad}}}
+            bad_plan = maintenance.resolve_version_plans(game, records, [], {}, altered, observed)[version]
+            assert "launch_video" not in bad_plan["override"]
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

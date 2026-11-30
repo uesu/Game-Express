@@ -2,6 +2,13 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Connect a bounded, manually reviewed Endfield patch-name media catalogue to maintenance planning:
+  user-identified publisher-hosted 1.6 phase-one/phase-two and 1.7 phase-one clips apply only after
+  their archived observation times and to existing exact named or previously bound identities.
+  Direct overrides win; normal media verification, phase-two recency/seed and delivery holds remain.
+  No historical backfill or game enablement is added. The development read-only probe checks the
+  three fixed clips' bounded format responses; neither it nor the offline tests proves playback,
+  preload availability or automatic future version association. See the research notes for evidence.
 - Extend the read-only combined runtime probe with bounded NTE global launcher manifest inventory,
   following a newly identified global CDN lead. Restrict URLs, redirects, metadata size and XML;
   at most six media/ZIP HEAD checks download no archive or video bytes and touch no Discord or

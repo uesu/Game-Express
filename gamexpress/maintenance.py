@@ -511,6 +511,55 @@ def _repost_matches(repost: str, game_key: str, version: str, kind: str) -> bool
     )
 
 
+_ENDFIELD_REVIEWED_VIDEO = re.compile(
+    r"https://gl-utils-public\.hg-cdn\.com/hg-utils/prod/eppcsuwqpaueijqk/"
+    r"YDUTE5gscDZ229CW/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{32}\.mp4"
+)
+
+
+def _endfield_reviewed_launch_media(game: Game, version: str, merged: dict, previous: dict,
+                                    saved: dict, overrides: dict, explicit: dict, now: int) -> dict:
+    """Apply reviewed patch-name media without creating or changing a delivery identity.
+
+    A program identity may use the catalogue only when its persisted or freshly
+    reviewed binding identifies one exact name. Conflicting bindings fail closed.
+    A direct per-identity override always takes precedence, including an explicit
+    empty value. The catalogue supplies media only; existing phase-two guards
+    determine whether it may appear on a milestone or on a later silent card.
+    """
+    result = dict(explicit) if isinstance(explicit, dict) else {}
+    catalog = overrides.get("_reviewed_launch_media") if isinstance(overrides, dict) else None
+    if game.key != "endfield" or not isinstance(catalog, dict) or len(catalog) > 64:
+        return result
+    if version.startswith("name:"):
+        names = {version[5:]}
+    elif version.startswith("program:"):
+        names = {data.get("endfield_bound_name") for data in (merged, previous, saved)
+                 if isinstance(data, dict) and isinstance(data.get("endfield_bound_name"), str)
+                 and data.get("endfield_bound_name")}
+    else:
+        return result
+    if len(names) != 1:
+        return result
+    record = catalog.get(next(iter(names)))
+    if not isinstance(record, dict) or record.get("reviewed") is not True:
+        return result
+    video = record.get("launch_video")
+    observed = record.get("observed_at")
+    try:
+        at = schedule._to_ts(observed) if not isinstance(observed, bool) else None
+    except (TypeError, ValueError, OverflowError):
+        at = None
+    if at and 0 < at <= now and isinstance(video, str) and _ENDFIELD_REVIEWED_VIDEO.fullmatch(video):
+        result.setdefault("launch_video", video)
+    phase2 = record.get("phase2_media")
+    phase_video = phase2.get("video") if isinstance(phase2, dict) else None
+    if (isinstance(phase_video, str) and _ENDFIELD_REVIEWED_VIDEO.fullmatch(phase_video)
+            and _reviewed_phase2({"override": {"phase2_media": phase2}}, now)):
+        result.setdefault("phase2_media", dict(phase2))
+    return result
+
+
 def resolve_version_plans(
     game: Game,
     schedule_records: dict,
@@ -633,6 +682,8 @@ def resolve_version_plans(
         merged_official = schedule.merge(
             game, ver, ver_extracts, official_rec, {}, {}, now, [], lead_h=lead_h
         )
+        ov = _endfield_reviewed_launch_media(game, ver, merged_official, raw_prev_data,
+                                             persisted_vstate, game_overrides or {}, ov, now)
         est_fields = set(merged_official.get("estimated") or [])
         prov = official_rec.get("prov") or {}
         is_postponed = bool(merged_official.get("maint_postponed"))

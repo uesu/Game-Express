@@ -20,6 +20,29 @@
     }
   },
 
+  "endfield": {
+    "_reviewed_launch_media": {
+      "Sanctuary of Ink": {
+        "reviewed": true,
+        "launch_video": "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/96/b5/96b543cae04aaf6fe69e795c86602536.mp4",
+        "observed_at": "2026-10-14T22:06:51Z",
+        "_why": "Operator visually identified this archived global launcher clip as 1.6 phase one; the archive first recorded it 2026-10-14 22:06 UTC, after maintenance started. This does not establish preload availability.",
+        "phase2_media": {
+          "reviewed": true,
+          "video": "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/3e/78/3e785e7fd09b13750d20b4c2e2f1fda0.mp4",
+          "observed_at": "2026-11-05T04:02:37Z",
+          "_why": "Operator visually identified this archived clip as 1.6 phase two; archive observation was 2026-11-05 04:02 UTC. Earlier preload availability is not established."
+        }
+      },
+      "Meeting You in the World o'Shrooms": {
+        "reviewed": true,
+        "launch_video": "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/1a/ac/1aaccbf685888149b299a1a854d68546.mp4",
+        "observed_at": "2026-11-24T22:13:51Z",
+        "_why": "Operator visually identified this archived global launcher clip as 1.7 phase one; the archive first recorded it 2026-11-24 22:13 UTC, after maintenance started. This does not establish preload availability."
+      }
+    }
+  },
+
   "zzz": {
     "3.3": {
       "_why": "2026-10-09: the card's link and key art had switched to ZZZ_EN's 05:00 UTC 'Share to Win Master Tape x10' giveaway (2108422202974499088), which repeats the air time. Pinned back to the Special Program announcement itself on X (ZZZ_EN 2106957553435312559, posted 2026-10-05 04:00 UTC), because X is the preferred source for the lock. Its key art is that post's own photo. HoYoLAB article 46972907 is the fallback announcement and was the card's source before this pin.",
