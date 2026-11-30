@@ -1350,6 +1350,7 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
         assert "https://www.youtube.com/@NTE_Official" in nte_mirror
         assert "https://www.twitch.tv/nte_global" in nte_mirror
         assert "https://www.youtube.com/@arknightsendfieldEN" in end_mirror
+        assert "Version 1.6" in end_mirror and "Version Sanctuary of Ink" not in end_mirror
         assert "twitch.tv" not in end_mirror  # no publisher-verified Endfield Twitch link
         articles = asyncio.run(step(2, pub + 3600))
         assert len(articles.webhook.edits) == 4 and len(articles.webhook.sends) == 1
@@ -1360,6 +1361,7 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
         # Feature 4 reused Feature 1 inputs; it did not walk the publishers a second time.
         assert {u for u, _, _ in articles.webhook.edits} == {HOOK, nte_hook, end_hook}
         assert articles.webhook.sends[0][0] == end_hook and "Pre-Load Started" in json.dumps(articles.webhook.sends[0][1])
+        assert "[AKE - 1.6]" in json.dumps(articles.webhook.sends[0][1])
         for _, _, ncard in (x for x in articles.webhook.edits if "Neverness" in json.dumps(x[2])):
             assert "Pre-Install" not in json.dumps(ncard)
         began = asyncio.run(step(3, start + 60))
@@ -1367,6 +1369,8 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
         for key, ver in (("nte", "1.5"), ("endfield", "name:Sanctuary of Ink")):
             sent = next(p for url, p in began.webhook.sends if url == (nte_hook if key == "nte" else end_hook))
             assert f"https://pbs.twimg.com/media/{key}.jpg?name=orig" in json.dumps(sent)
+            if key == "endfield":
+                assert "[AKE - 1.6] Maintenance Started" in json.dumps(sent)
             assert began.state.maintenance_record(key)["versions"][ver]["maintenance"]["media_tier"] == 4
         reopened = asyncio.run(step(4, done + 60))
         assert len(reopened.webhook.sends) == 2 and all("Servers Live" in json.dumps(p) for _, p in reopened.webhook.sends)
@@ -1667,11 +1671,43 @@ def test_endfield_time_collision_does_not_join_conflicting_names():
     assert e.version is None
 
 
-if __name__ == "__main__":
-    for name, fn in sorted(globals().copy().items()):
-        if name.startswith("test_") and callable(fn):
-            fn()
-            print(f"PASS {name}")
+def test_endfield_reviewed_numeric_labels_are_display_only_and_exact():
+    game = GAMES["endfield"]
+    assert game.short == "ENDFIELD" and not game.enabled and not game.codes["ready"]
+    for name, number in (("Old Deep Water Dies, by Rising Tide It is Denied", "1.1"),
+                         ("At the Wake of Spring", "1.2"), ("Sketches of Lost Heirlooms", "1.3"),
+                         ("Homecoming", "1.4"), ("Dreamscape of Wind and Snow", "1.5"),
+                         ("Sanctuary of Ink", "1.6"), ("Meeting You in the World o'Shrooms", "1.7")):
+        identity = "name:" + name
+        for kind in ("preload", "maintenance", "live", "phase2"):
+            card = cards.maintenance_payload(game, identity, kind, start_ts=1800000000)
+            assert f"[AKE - {number}]" in json.dumps(card) and not cards.validate_payload(card)
+        assert f"Version {number}" in cards.program_title(game, {"version": identity})
+        assert cards._schedule_display_version(game, {"version": "program:1800000000",
+                                                       "endfield_bound_name": name}) == number
+        assert maintenance._display_identity(game, "program:1800000000", {"endfield_bound_name": name}, {}) == identity
+    assert cards._display_version(game, "name:Unknown Update") == "Unknown Update"
+    assert cards._display_version(game, "name:sanctuary of ink") == "sanctuary of ink"
+    assert cards._display_version(game, "program:1800000000") == "Upcoming"
+    assert cards._display_version(game, "2.0") == "2.0"
+    assert cards._display_version(GAMES["nte"], "1.6") == "1.6"
+
+
+def test_endfield_display_mapping_rejects_invalid_and_non_endfield_config():
+    original = json.loads((ROOT / "config/games.json").read_text())
+    original["games"]["endfield"]["reviewed_display_versions"] = {
+        "Good": "1.6", "\nunsafe": "1.7", "Bad version": "1.7 @everyone",
+        "Not a number": 1.7, "Brackets [x]": "1.9"}
+    original["games"]["nte"]["reviewed_display_versions"] = {"Good": "9.9"}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "games.json"
+        path.write_text(json.dumps(original))
+        games = load_games(path)
+        assert games["endfield"].reviewed_display_versions == {"Good": "1.6"}
+        assert games["nte"].reviewed_display_versions == {}
+        original["games"]["endfield"]["reviewed_display_versions"] = {f"Name {i}": "1.6" for i in range(33)}
+        path.write_text(json.dumps(original))
+        assert load_games(path)["endfield"].reviewed_display_versions == {}
 
 
 def test_silver_palace_launch_preview_post_mirror_edit_and_no_version_guess():
@@ -2216,3 +2252,10 @@ def test_anonymous_prelaunch_rejects_ambiguous_or_unofficial_sources():
             with tempfile.TemporaryDirectory() as tmp:
                 ctx = make_ctx(Path(tmp) / "state.json", items={key: [candidate]}, now=ts("2027-01-01T01:00:00"))
                 assert schedule.version_extracts(ctx, game) == {}
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().copy().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
+            print(f"PASS {name}")

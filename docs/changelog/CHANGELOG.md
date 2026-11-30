@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Display Endfield maintenance cards as `AKE` without changing routing aliases, and use explicitly reviewed exact patch-name-to-number labels for
+  historical 1.1–1.7; unknown names stay named and stable ledger keys are unchanged. Record the
+  operator's successful private sample playback and separately label cadence extrapolations as estimates.
+  Move the schedule research file's direct runner to the end so its later Silver/HNA/ANANTA tests
+  actually run in CI rather than only in pytest.
 - Prepare an authorized, separately locked four-card private phase-two rendering rehearsal with
   synthetic timing/state, no mentions and fail-closed delivery; it is not production routing or
   publisher verification. The previous private locks are untouched.
@@ -11,8 +16,8 @@
   with replay, peer and ambiguous-send holds. No automatic feed attribution or Peebify production
   integration is claimed. Permit the exact GRYPHLINE launcher CDN through bounded media preflight
   for reviewed overrides. Offline tests cover ZZZ 3.1–3.3 user-labelled assets and synthetic phase-two
-  delivery, not real historical source capture or Discord playback. No new private webhook or
-  production delivery was performed. Treat HTTP 5xx as ambiguous for explicitly guarded Discord
+  delivery, not real historical source capture. The later separately locked rehearsal was private,
+  not production delivery. Treat HTTP 5xx as ambiguous for explicitly guarded Discord
   POSTs, rather than retrying a potentially accepted message; default POST and PATCH retries remain.
 - Document the scoped NTE delivery evidence in Monitor #7835 and the newly identified GRYPHLINE
   launcher-background archive and Perfect World ZIP-based launcher research. Add a tested parser for

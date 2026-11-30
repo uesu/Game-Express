@@ -60,6 +60,25 @@ real-source verification and a reviewed decision before its game-level experimen
   Kay's Chartered banner from Gilberta and Rossi RE-Factors. Availability in `server time`
   is not a single global instant.
 
+### Cadence research, not an announcement
+
+The [community Endfield version history](https://yuanaruru.com/endfield-wiki/) lists launch dates
+January 22, March 12, April 17, June 5, July 16, September 2, October 15 and November 25, 2026:
+intervals of 49, 36, 49, 41, 48, 43 and 41 days. The most recent two do not establish a fixed
+cycle. A 41–43 day extrapolation from November 25 gives January 5–7, 2027, **only a planning
+estimate**, not proof of a maintenance time, a program date, or the next version number.
+The 2.0 reveal is not proof the next update is 2.0. The publisher's named notices and actual
+completion signals remain authoritative; even a published maintenance end is not proof of reopening.
+
+For NTE, [a community history](https://senseos.gg/guides/neverness-to-everness/next-version/)
+lists April 29, June 3, July 8, August 19, September 30 and November 11, 2026, with intervals
+35, 35, 42, 42 and 42 days. A further 42 days suggests December 23, 2026; this is **only an
+estimate**, not an official 1.6 announcement. The cited history reports the 1.3 preview 11 days
+before release and 1.4/1.5 previews 14 days before; these samples do not justify a fixed program
+date. Both games have unnumbered mid-patch or independent event timing: do not turn these simple
+extrapolations into production cadence configuration, version associations, or automatic pings.
+Review the publisher's new notices and regional times first.
+
 ## Routes and controls
 
 Feature 1's primary destination is `DISCORD_WEBHOOK_SCHEDULE`; its silent, independently edited
@@ -350,6 +369,16 @@ separate runtime observation do not contradict a parser rejecting a response as 
 results remain snapshots, not independent provenance, a verified complete baseline or actual
 production relay and route evidence.
 
+Endfield maintenance cards use `AKE` as their short label without changing route aliases, which
+continue to use `ENDFIELD`. The checked-in `reviewed_display_versions` table maps
+exact publisher patch names for 1.1–1.7 to community numbering for **display only**; it does not
+change the stable `name:` / `program:` ledger keys or link separate records. The operator identified
+Sanctuary of Ink as 1.6 and World o'Shrooms as 1.7; [this community version history](https://yuanaruru.com/endfield-wiki/)
+corroborates those labels and lists 1.1–1.5. The publisher notices cited above themselves do not
+necessarily state the numeric label. Exact unknown names continue to display as names, and unbound
+programs as “Upcoming”; new names and numbers must be reviewed, not extrapolated. This table is
+not evidence for launcher media or an automatic future name/number association.
+
 Endfield named program and update notices can share the publisher's exact patch name. An unnamed
 program instead has a stable air-time identity and is displayed as “Upcoming”; it is **not**
 joined to a later named patch merely because their dates are close. Consequently its schedule card
@@ -376,6 +405,13 @@ deduplication and media selection. They do not establish live coverage, runtime 
 publisher formats or activation readiness.
 
 ### Private phase-two media rehearsal
+
+[Private run 46385624503](https://github.com/uesu/Game-Express/actions/runs/46385624503)
+confirmed four sends and no replay send; its separate lock is permanently claimed. The operator's
+Discord screenshots and playback report show both ZZZ gallery slots, the two Endfield cards and
+NTE's video rendered, with playback reported successful. This is sample-specific Discord evidence,
+not automatic version binding, publisher preflight, or a promise of future playback. These screenshots
+precede the correction from `ENDFIELD`/patch name to the preferred `AKE`/reviewed number label.
 
 The operator authorized a distinct, bounded four-card rehearsal using the existing
 `FEATURE3_TEST_WEBHOOK`: one ZZZ preload with two user-identified videos, one Endfield preload,

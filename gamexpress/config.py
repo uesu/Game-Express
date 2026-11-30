@@ -1061,6 +1061,7 @@ class Game:
     # `Profile Reveal` posts the twitter/X pipeline already delivers as a card, and that pipeline
     # has no reveal ping yet, so the mention does not belong on Feature 3.
     reveal_ping: bool = True
+    reviewed_display_versions: dict[str, str] = field(default_factory=dict)  # display only, never identity
 
     @property
     def redeem_url(self) -> str:
@@ -1079,6 +1080,15 @@ def load_games(path: Path | None = None) -> dict[str, Game]:
         card = CardStyle(**{k: v for k, v in card_raw.items() if k in CardStyle.__dataclass_fields__})
         hl = g.get("hoyolab") or {}
         rd = g.get("reddit") or {}
+        raw_display = g.get("reviewed_display_versions")
+        # Explicit reviewed exact name→number labels only; never infer a future number.
+        # Malformed or excessive config fails closed to the publisher's name.
+        display = {}
+        if key == "endfield" and isinstance(raw_display, dict) and len(raw_display) <= 32:
+            display = {name: number for name, number in raw_display.items()
+                       if isinstance(name, str) and 2 <= len(name) <= 80 and name == name.strip()
+                       and not any(ch in name for ch in "\r\n[]") and isinstance(number, str)
+                       and re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}(?:\.[0-9]{1,3})?", number)}
         games[key] = Game(
             key=key,
             name=g["name"],
@@ -1086,6 +1096,7 @@ def load_games(path: Path | None = None) -> dict[str, Game]:
             enabled=bool(g.get("enabled", True)),
             released=bool(g.get("released", True)),
             prelaunch_program_identity=g.get("prelaunch_program_identity") is True,
+            reviewed_display_versions=display,
             color=int(g.get("color", defaults.get("color", DEFAULT_COLOR))),
             icon=g.get("icon", ""),
             hoyolab_gid=hl.get("gid"),

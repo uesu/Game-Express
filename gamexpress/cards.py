@@ -300,7 +300,8 @@ def _emoji_of(value) -> dict | None:
 # --------------------------------------------------------------------------- schedule card
 def _display_version(game: Game, version: str) -> str:
     if game.key == "endfield" and version.startswith("name:"):
-        return version[5:]
+        name = version[5:]
+        return game.reviewed_display_versions.get(name, name)
     if game.key in ("endfield", "hna", "ananta") and version.startswith("program:"):
         return "Upcoming"
     return version
@@ -309,7 +310,7 @@ def _display_version(game: Game, version: str) -> str:
 def _schedule_display_version(game: Game, data: dict) -> str:
     version = str(data.get("version") or TBA)
     if game.key == "endfield" and version.startswith("program:") and data.get("endfield_bound_name"):
-        return str(data["endfield_bound_name"])
+        return _display_version(game, "name:" + str(data["endfield_bound_name"]))
     return _display_version(game, version)
 
 
@@ -726,7 +727,9 @@ def maintenance_payload(
     ping_obj = Ping() if kind in ("live", "phase2") else (ping or Ping())
     label = {"preload": "Pre-Load Started", "maintenance": "Maintenance Started",
              "live": "Servers Live", "phase2": "Phase 2 Dynamic Background"}[kind]
-    headline = f"## [{game.short} - {ver}] {label} {MAINT_HEADING_EMOJIS}"
+    # The preferred card abbreviation must not change routing aliases derived from game.short.
+    short = "AKE" if game.key == "endfield" else game.short
+    headline = f"## [{short} - {ver}] {label} {MAINT_HEADING_EMOJIS}"
     if ping_obj:
         headline += f"\n{ping_obj.text}"
     if kind == "phase2":

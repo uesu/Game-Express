@@ -374,6 +374,15 @@ installation does not backfill historical cards. There is no automatic phase-two
 late backfill, phase-two URL renewal or guarantee of playback. The controls do not replace the
 existing production writer and ambiguous-outcome procedures. No game is enabled by this setting.
 
+### Endfield reviewed display numbers
+
+`config/games.json` has an Endfield-only `reviewed_display_versions` mapping from **exact** named
+updates to reviewed numeric labels. These labels render in schedule and maintenance cards (short
+label `AKE`) but do not alter persistent `name:` / `program:` identities, join records, associate
+media, infer future version numbers or activate the disabled game. Unknown names remain names and
+unbound programs remain “Upcoming”. Review evidence before adding a mapping; malformed entries or
+an oversized table are ignored. See [research and provenance](NEW_GAME_SCHEDULE_RESEARCH.md).
+
 ### Reviewed Endfield program association
 
 An unnamed Endfield program uses `program:<air-time Unix seconds>` as its permanent identity.

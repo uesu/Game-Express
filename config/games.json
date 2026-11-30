@@ -184,6 +184,15 @@
       "name": "Arknights: Endfield",
       "short": "ENDFIELD",
       "enabled": false,
+      "reviewed_display_versions": {
+        "Old Deep Water Dies, by Rising Tide It is Denied": "1.1",
+        "At the Wake of Spring": "1.2",
+        "Sketches of Lost Heirlooms": "1.3",
+        "Homecoming": "1.4",
+        "Dreamscape of Wind and Snow": "1.5",
+        "Sanctuary of Ink": "1.6",
+        "Meeting You in the World o'Shrooms": "1.7"
+      },
       "program_patterns": ["special program", "version preview program"],
       "banner_patterns": ["chartered headhunting", "re-factor headhunting"],
       "x_accounts": ["AKEndfield"],
