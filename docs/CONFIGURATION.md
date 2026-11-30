@@ -270,10 +270,17 @@ ambiguous answer cannot clear it. The initial seed also retains this disagreemen
 outage; once resolved, a token observed during the deferred seed is seeded silently, not backfilled.
 Pending holds are carried across guarded peer-state merges. This deliberately favors avoiding stale
 code posts over prompt delivery; a stale tracker can delay a valid code. A source omitting a code is
-not an expiry vote. None of this proves the baseline is complete or independently validates each code, so inspect
+not an expiry vote. Gachafeed also states that it may label a code expired when a source stops listing
+it. Its undated expired label therefore holds a disputed candidate but is not sufficient to strike an
+already-posted card; a passed explicit date or another supported expiry witness still can. None of
+this proves the baseline is complete or independently validates each code, so inspect
 it before activation. Trackers with unverified
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
-case is retained; known explicit expiry dates can update a posted card even during an outage.
+case is retained. When a future explicit deadline is learned after posting, the guarded card is
+silently edited to replace `Expiry: TBA` (or a later displayed deadline); edits for the same message
+are combined. The confirmed rendered deadline is retained, so a failed edit can be retried even
+if the source goes offline. Previously posted records with a known deadline and no render marker
+receive one reconciliation edit. This is an idempotent card edit, not an expiry or reissue check.
 For guarded games, pending, seeded and posted records retain the earliest observed explicit
 deadline; later evidence cannot silently extend it. Explicit passed deadlines are also retained
 for codes observed only as expired, including while an initial seed is deferred; such a record

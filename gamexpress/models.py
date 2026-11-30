@@ -170,3 +170,4 @@ class CodeHit:
     expired: bool = False            # the source explicitly lists this code as EXPIRED / invalid
     expires_at: int | None = None    # explicit "valid until" time given by the source (unix seconds)
     origin: str = ""                 # known upstream family for copied or explicitly attributed evidence
+    expiry_unconfirmed: bool = False # source's expired label may mean disappearance, not confirmed expiry

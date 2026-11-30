@@ -28896,6 +28896,128 @@ def test_guarded_expiry_edit_keeps_other_unknown_expiries_tba():
         assert edited.count("Expiry: TBA") == 1
 
 
+def test_guarded_posted_deadline_updates_retry_and_keep_other_rows():
+    for key, spec, source, account in (("nte", "gachafeed:nte", "gachafeed", "NTE_GL"),
+                                       ("endfield", "ogc-case:endfield", "ogc", "AKEndfield")):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True})
+            ctx = make_ctx(path, codes_table={spec: [CodeHit("Baseline1", source)]},
+                           **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
+            ctx.games, ctx.code_games = [], [game]
+            asyncio.run(codeposter.run(ctx))
+            ctx.items = {key: [Item("x", key, str(i), f"https://x.com/{account}/status/{i}", "",
+                                    f"New code: {code}", ctx.now)
+                               for i, code in ((1, "Synthetic111"), (2, "Synthetic222"))]}
+            asyncio.run(codeposter.run(ctx))
+            original = ctx.webhook.sent[0]
+            assert original["method"] == "POST" and json.dumps(original["payload"]).count("Expiry: TBA") == 2
+            rec = ctx.state.code_records(key)["Synthetic111"]
+            deadline = ctx.now + 10000
+            ctx.items = {}
+            ctx.code_sources.table[spec] = [CodeHit("Synthetic111", source, expires_at=deadline)]
+            failing = ScriptedWebhook([SendResult(False, 503, error="unavailable")])
+            ctx.webhook = failing
+            asyncio.run(codeposter.run(ctx))
+            assert len(failing.edits) == 1 and rec["valid_until"] == deadline
+            assert "card_valid_until" not in rec and "expired_at" not in rec
+            ctx.state.save()
+            ctx.state = State.load(path)
+            rec = ctx.state.code_records(key)["Synthetic111"]
+            ctx.code_sources.table = {s: None for s in game.codes["sources"] if s != "x"}
+            ctx.webhook = WebhookClient(None, dry_run=True)
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 1 and ctx.webhook.sent[0]["method"] == "PATCH"
+            payload = json.dumps(ctx.webhook.sent[0]["payload"])
+            assert f"Expiry: <t:{deadline}:f>" in payload and payload.count("Expiry: TBA") == 1
+            assert "Synthetic111" in payload and "Synthetic222" in payload
+            assert rec["card_valid_until"] == deadline
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 1
+            earlier = deadline - 1000
+            ctx.code_sources.table[spec] = [CodeHit("Synthetic111", source, expires_at=earlier)]
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 2 and rec["card_valid_until"] == earlier
+            assert f"Expiry: <t:{earlier}:f>" in json.dumps(ctx.webhook.sent[-1]["payload"])
+            ctx.code_sources.table[spec] = [CodeHit("Synthetic111", source, expires_at=deadline)]
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 2 and rec["valid_until"] == earlier
+            ctx.now = earlier + 1
+            ctx.code_sources.table[spec] = None
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 3 and rec["expired_at"] == ctx.now
+            assert "~~Synthetic111~~" in json.dumps(ctx.webhook.sent[-1]["payload"])
+
+
+def test_guarded_deadline_update_respects_route_and_coalesces_expiry():
+    with tempfile.TemporaryDirectory() as tmp:
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        ctx = make_ctx(Path(tmp) / "state.json", codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
+                       DISCORD_WEBHOOK_CODES_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        ctx.items = {"nte": [Item("x", "nte", str(i), f"https://x.com/NTE_GL/status/{i}", "",
+                                 f"New code: {code}", ctx.now)
+                             for i, code in ((1, "Synthetic111"), (2, "Synthetic222"))]}
+        asyncio.run(codeposter.run(ctx))
+        records = ctx.state.code_records("nte")
+        rec = records["Synthetic111"]
+        deadline = ctx.now + 10000
+        ctx.items = {}
+        ctx.code_sources.table["gachafeed:nte"] = [CodeHit("Synthetic111", "gachafeed", expires_at=deadline),
+                                                  CodeHit("Synthetic222", "gachafeed", expired=True)]
+        original_fp = rec["webhook_fp"]
+        rec["webhook_fp"] = "different-route"
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1 and "card_valid_until" not in rec
+        assert "expired_at" not in records["Synthetic222"]
+        rec["webhook_fp"] = original_fp
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 2 and ctx.webhook.sent[-1]["method"] == "PATCH"
+        payload = json.dumps(ctx.webhook.sent[-1]["payload"])
+        assert f"Expiry: <t:{deadline}:f>" in payload and "~~Synthetic222~~" in payload
+        assert rec["card_valid_until"] == deadline and records["Synthetic222"]["expired_at"] == ctx.now
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 2
+
+
+def test_gachafeed_undated_expiry_is_a_hold_not_confirmed_card_expiry():
+    now = int(datetime(2026, 11, 11, tzinfo=timezone.utc).timestamp())
+    def feed(status, reason=None, until=None):
+        row = {"game": "nte", "code": "Synthetic111", "status": status,
+               "lastSeenAt": "2026-11-10T23:00:00Z", "expiredReason": reason, "expiresAt": until}
+        page = '<section data-codes="nte"><script type="application/json">' + json.dumps([row]) + '</script></section>'
+        return csrc.parse_gachafeed(page, "nte", now)
+
+    uncertain = feed("expired")
+    assert len(uncertain) == 1 and uncertain[0].expired and uncertain[0].expiry_unconfirmed
+    info = codeposter.group_hits(uncertain + [CodeHit("Synthetic111", "reddit")], now, codes_only=True)["Synthetic111"]
+    assert info["expired_by"] == {"gachafeed"} and not info["confirmed_expired_by"]
+    assert not codeposter.gate(info, 2, guarded=True)[0]  # a disputed candidate cannot post
+    dated = feed("expired", "date", "2026-11-01T15:59:00Z")
+    assert dated[0].expired and not dated[0].expiry_unconfirmed
+    with tempfile.TemporaryDirectory() as tmp:
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        ctx = make_ctx(Path(tmp) / "state.json", now=now,
+                       codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
+                       DISCORD_WEBHOOK_CODES_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        ctx.items = {"nte": [Item("x", "nte", "1", "https://x.com/NTE_GL/status/1", "",
+                                 "New code: Synthetic111", now)]}
+        asyncio.run(codeposter.run(ctx))
+        rec = ctx.state.code_records("nte")["Synthetic111"]
+        assert rec["status"] == "posted" and len(ctx.webhook.sent) == 1
+        ctx.items = {}
+        ctx.code_sources.table["gachafeed:nte"] = uncertain
+        asyncio.run(codeposter.run(ctx))
+        assert "expired_at" not in rec and len(ctx.webhook.sent) == 1
+        ctx.code_sources.table["gachafeed:nte"] = dated
+        asyncio.run(codeposter.run(ctx))
+        assert rec["expired_at"] == now and len(ctx.webhook.sent) == 2
+        assert "~~Synthetic111~~" in json.dumps(ctx.webhook.sent[-1]["payload"])
+
+
 def test_code_only_official_social_silent_seed_then_send_once():
     with tempfile.TemporaryDirectory() as tmp:
         game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})

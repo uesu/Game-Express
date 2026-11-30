@@ -2,6 +2,12 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Gachafeed can label a code expired when it merely drops off a source list. Treat its undated
+  expired labels as a candidate dispute, not confirmed expiry of a posted card; a passed explicit
+  deadline or another supported expiry witness still marks it. No source or readiness gate is added.
+- Silently refresh a posted guarded-code card when a future expiry deadline is learned or shortened.
+  Rebuild all rows together, retain the confirmed rendered deadline and retry failed edits during
+  source outages. This does not validate redemption or change the new games' readiness gates.
 - For opted-in NTE maintenance, observe the Peebify feed's single consistent video hash and
   cautiously associate a fresh change with a unique officially timed numeric launch. Check the full
   MP4 digest before selection and label the association unconfirmed. This is not proof that future

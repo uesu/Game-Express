@@ -941,8 +941,12 @@ def parse_gachafeed(page: str, game: str, now: float | None = None) -> list[Code
         reward = row.get("rewards")
         if not isinstance(reward, str) or len(reward) > 1000:
             reward = None
+        # Gachafeed says a code can be marked expired merely because it dropped
+        # off its source list. An undated label can hold a candidate but does not
+        # establish expiry on an already posted card.
         hits.append(CodeHit(code, "gachafeed", reward, url=GACHAFEED.format(game),
-                            expired=expired, expires_at=hard_until))
+                            expired=expired, expires_at=hard_until,
+                            expiry_unconfirmed=expired and not (hard_until and hard_until <= now)))
     return hits
 
 

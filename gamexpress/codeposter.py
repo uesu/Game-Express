@@ -102,11 +102,15 @@ def group_hits(hits: list[CodeHit], now: float | None = None, *, codes_only: boo
     grouped: dict[str, dict] = {}
     for h in hits:
         g = grouped.setdefault(h.code, {"sources": set(), "families": set(), "expired_by": set(),
-                                        "hard_expired_by": set(), "expired_until": None, "valid_until": None,
+                                        "confirmed_expired_by": set(), "hard_expired_by": set(),
+                                        "expired_until": None, "valid_until": None,
                                         "verified": False, "rewards": {}, "urls": []})
         if h.expired or (codes_only and type(h.expires_at) is int and h.expires_at > 0 and h.expires_at <= now):
             g["expired_by"].add(h.source)
-            if h.expires_at and h.expires_at <= now:         # an explicit valid-until date has passed
+            if not codes_only or not h.expiry_unconfirmed:
+                g["confirmed_expired_by"].add(h.source)
+            if h.expires_at and h.expires_at <= now and (not codes_only or not h.expiry_unconfirmed):
+                # An explicit valid-until date has passed.
                 g["hard_expired_by"].add(h.source)
                 g["expired_until"] = min(filter(None, (g["expired_until"], h.expires_at)))
             continue
@@ -360,8 +364,8 @@ async def run(ctx) -> None:
                 continue
             if not info["sources"]:
                 # nobody lists it as active any more — only expiry bookkeeping for posted codes
-                if (rec and rec.get("status") == "posted" and info["expired_by"] and not rec.get("expired_at")
-                        and s.codes_mark_expired):
+                if (rec and rec.get("status") == "posted" and info["confirmed_expired_by"]
+                        and not rec.get("expired_at") and s.codes_mark_expired):
                     rec["expired_at"] = now
                     newly_expired.add(code)
                 continue
@@ -479,8 +483,16 @@ async def run(ctx) -> None:
             if silent_seed:
                 seeded = sum(1 for r in records.values() if r.get("status") == "seeded")
                 ctx.report.append(f"🌱 {game.short}: seeded {seeded} existing codes silently (first run)")
-        if newly_expired:
-            await _mark_expired(ctx, game, records, newly_expired)
+        deadline_updates = set()
+        if strict:
+            # A newly learned future deadline should replace TBA on an existing card.
+            # The confirmed-render marker survives outages and permits a failed PATCH to retry.
+            deadline_updates = {code for code, rec in records.items()
+                                if rec.get("status") == "posted" and not rec.get("expired_at")
+                                and type(rec.get("valid_until")) is int and rec["valid_until"] > now
+                                and rec.get("card_valid_until") != rec["valid_until"]}
+        if newly_expired or deadline_updates:
+            await _mark_expired(ctx, game, records, newly_expired, deadline_updates)
         if to_post:
             await _post(ctx, game, to_post, records)
 
@@ -523,6 +535,8 @@ async def _post(ctx, game: Game, codes: list[dict], records: dict) -> None:
                 rec.update({"status": "posted", "posted_at": ctx.now, "message_id": res.message_id,
                             "webhook_fp": webhook_fingerprint(webhook),
                             "msg_codes": [x["code"] for x in chunk], "msg_part": [i + 1, len(payloads)]})
+                if guarded_codes(game) and c.get("valid_until"):
+                    rec["card_valid_until"] = c["valid_until"]
             elif uncertain:
                 rec["status"] = "ambiguous"  # manual reconciliation, never blind replay
             else:
@@ -535,29 +549,32 @@ async def _post(ctx, game: Game, codes: list[dict], records: dict) -> None:
                 break
 
 
-async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str]) -> None:
-    """Silently edit each posted message that contains a newly expired code."""
+async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str],
+                        deadline_updates: set[str] | None = None) -> None:
+    """Silently rebuild affected messages for expiry and newly learned deadlines."""
     s = ctx.settings
     webhook = s.webhook("codes", game.key)
     by_msg: dict[str, list[str]] = {}
-    for code in sorted(newly_expired):
+    for code in sorted(newly_expired | (deadline_updates or set())):
         rec = records[code]
-        if guarded_codes(game):
+        if guarded_codes(game) and code in newly_expired:
             # Retain even undated expiry evidence if the edit cannot be confirmed.
             rec.setdefault("expiry_observed_at", ctx.now)
         mid = rec.get("message_id")
         if mid:
             by_msg.setdefault(str(mid), []).append(code)
         elif guarded_codes(game):
-            rec.pop("expired_at", None)
-            ctx.warnings.append(f"{game.short}: cannot mark {code} expired — posted message ID is missing; review required")
-    for mid, dead in by_msg.items():
-        first = records[dead[0]]
+            if code in newly_expired:
+                rec.pop("expired_at", None)
+            ctx.warnings.append(f"{game.short}: cannot update {code} — posted message ID is missing; review required")
+    for mid, affected in by_msg.items():
+        dead = [code for code in affected if code in newly_expired]
+        first = records[affected[0]]
         if not webhook or webhook_fingerprint(webhook) != first.get("webhook_fp"):
             if guarded_codes(game):
                 for code in dead:
                     records[code].pop("expired_at", None)
-            ctx.report.append(f"ℹ️ {game.short}: {', '.join(dead)} expired — the card was posted through another "
+            ctx.report.append(f"ℹ️ {game.short}: {', '.join(affected)} — the card was posted through another "
                               "webhook, so it can't be edited from here")
             continue
         order = first.get("msg_codes") or sorted(c for c, r in records.items() if str(r.get("message_id")) == mid)
@@ -573,7 +590,18 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str])
         payload = codes_card(game, chunk, s, s.ping("codes", game.key), int(first.get("posted_at") or ctx.now), part)
         res = await ctx.webhook.edit(webhook, mid, payload)
         if res.ok:
-            ctx.report.append(f"🧊 {game.short}: marked expired on the posted card: {', '.join(dead)}")
+            if guarded_codes(game):
+                # This PATCH renders every row, including peers not individually changed this run.
+                for code in order:
+                    r = records.get(code) or {}
+                    until = r.get("valid_until")
+                    if type(until) is int and until > 0:
+                        r["card_valid_until"] = until
+            if dead:
+                ctx.report.append(f"🧊 {game.short}: marked expired on the posted card: {', '.join(dead)}")
+            updated = [code for code in affected if code not in newly_expired]
+            if updated:
+                ctx.report.append(f"ℹ️ {game.short}: updated expiry on the posted card: {', '.join(updated)}")
         else:
             if guarded_codes(game):
                 for code in dead:

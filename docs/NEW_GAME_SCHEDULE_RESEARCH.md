@@ -362,6 +362,23 @@ still unverified. The previously completed synthetic private rehearsal did not s
 
 ## Remaining integration work and limits
 
+A follow-up GitHub search examined [Game Codes API at `83b4f62`](https://github.com/fx-rw/game-codes/tree/83b4f627603dc3f1a27c54f242bdb019be0e6e79).
+Its [configured sources](https://github.com/fx-rw/game-codes/blob/83b4f627603dc3f1a27c54f242bdb019be0e6e79/api/codes/sources.py)
+are NTEGame for NTE and GamesRadar/Game8 for Endfield; its
+[scraper](https://github.com/fx-rw/game-codes/blob/83b4f627603dc3f1a27c54f242bdb019be0e6e79/api/core/scraper.py)
+uppercases codes and treats failed source reads as empty. It is not evidence of independent
+redemption validation or a reliable case-sensitive baseline, so it was not added as a vote.
+[Endfield Tracker](https://github.com/mentalplatypus/EndfieldTracker/tree/1a45d9a37af6216ff7bbbbc4aaaeefc098a377dc)
+is a fan project stating it reads official update notes; it is not independent evidence that the
+unversioned launcher background belongs to a particular phase. These are repository observations,
+not a live API probe, and do not establish complete source coverage.
+
+[Gachafeed's Endfield page](https://gachafeed.moe/endfield/codes/) says an expired label may
+follow a code dropping off its source list, as well as an end date or source-marked expiry. Its
+undated expired label is therefore insufficient by itself to strike a posted card: it remains a
+candidate-dispute hold, while a passed explicit date or a separate supported expiry witness can
+still mark the card. This does not certify other trackers' provenance or establish redemption.
+
 The opt-in development paths reuse the validated candidate readers and turn their `article_blocks`
 into separate schedule items. Each complete listing is walked twice; the adapter reads at most
 24 relevant details with concurrency 3 and returns unavailable rather than a partial result. NTE's
