@@ -16,7 +16,10 @@ coverage but are **not complete or release-ready**.
   [1.4 notes](https://nte.perfectworld.com/en/article/news/gamenews/20260929/264409.html) use
   `Ver.` and name Blackbird and Lacrimosa; the [October 21 notice](https://nte.perfectworld.com/en/article/news/gamenews/20261019/264675.html)
   is a separate mid-version maintenance and starts Akane Rin's board after Blackbird's ends.
-  The latter must not overwrite 1.4's original launch window.
+  The latter must not overwrite 1.4's original launch window. The [June 24 server notice](https://nte.perfectworld.com/en/article/news/gamebroad/20260623/262810.html)
+  is another mid-version maintenance and does not name a version. An unnumbered NTE timing notice
+  only joins a launch with a unique independently identified matching start/preload time; generic
+  `live + 1` or three-day date proximity must not fabricate a version identity.
 - [Endfield 1.7 update notice](https://endfield.gryphline.com/en-us/news/3835) says pre-download
   is already available without giving its start time. Asia maintenance is November 25,
   06:00–12:00 UTC+8; Americas/Europe is November 24, 17:00–23:00 UTC−5 (the same interval).
@@ -32,6 +35,26 @@ coverage but are **not complete or release-ready**.
   Kay's Chartered banner from Gilberta and Rossi RE-Factors. Availability in `server time`
   is not a single global instant.
 
+## Routes and controls
+
+Feature 1's primary destination is `DISCORD_WEBHOOK_SCHEDULE`; its silent, independently edited
+copies use `DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE` and `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD`.
+Feature 4's preload, maintenance and confirmed-live cards use the separate
+`DISCORD_WEBHOOK_MAINTENANCE_NTE` and `DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD` secrets in the
+corresponding `#neverness-news` and `#endfield-news` channels. These purpose-specific secrets may
+contain the same channel webhook as the corresponding `DISCORD_WEBHOOK_NEWS_*` secret, but the
+runtime does not infer mirror or maintenance destinations from a news secret. Feature 4 also
+requires explicit `MAINTENANCE_GAMES` entries; `all` retains the six established games and does
+not opt these draft games in. `FORCE_WEBHOOK` disables schedule mirrors and does not redirect
+maintenance. The supplied settings inventory lists NTE/Endfield news names and these games in
+`MAINTENANCE_GAMES`, but does not list their mirror or maintenance secret names; an inventory of
+names is not a check that a webhook is valid or points to a particular channel. Do not provision or
+change production settings before review and separate authorization.
+
+The publisher lists [NTE's YouTube and Twitch channels](https://store.steampowered.com/news/app/4508340/view/677387230220653924)
+and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no
+unverified Endfield Twitch link is configured.
+
 ## Remaining integration work and limits
 
 The opt-in development paths reuse the validated candidate readers and turn their `article_blocks`
@@ -45,6 +68,19 @@ dated authoritative timing notice resolves it. A day-only NTE completion notice 
 dated completion clock cannot establish a reopening time; a properly timestamped official X/Reddit
 post or explicit dated clock is needed. Real-world runtime cost and completeness under pagination
 drift or article-title changes have not been established.
+
+On a successful complete scan with `P` listing pages and `D` selected details, schedule/maintenance
+use `2(P + 1) + D` NTE requests (`P ≤ 100`, `D ≤ 24`) and `2P + D` Endfield requests (`P ≤ 20`,
+`D ≤ 24`); HTTP retries can increase actual attempts. Feature 4 reuses schedule inputs in the same
+run, but Endfield code intake and candidate news currently perform separate independent scans.
+When both code intake and candidate news are enabled, Endfield can therefore read another `2P + 24`
+requests for code intake and `2P` for candidate discovery, plus candidate article/media reads. NTE
+candidate discovery can add `2(P + 1)`, plus article/media reads. These are structural ceilings,
+not latency measurements; media, social, Reddit, other games, retries, Discord pacing and Git
+checkpoints add work. The candidate deadline is checked between actions, not a hard cancellation
+of an in-flight scan. Large archives or slow sources can consume the workflow's time budget; measure
+on a suitably authorized read-only runner before any rollout, and do not weaken the independently
+validated candidate-news snapshot or reuse it without reviewing freshness and delivery safety.
 
 Endfield named program and update notices can share the publisher's exact patch name. An unnamed
 program instead has a stable air-time identity and is displayed as “Upcoming”; it is **not**

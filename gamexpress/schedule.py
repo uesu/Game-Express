@@ -1216,6 +1216,34 @@ def infer_versions(extracts: list[Extract], live: str | None, records: dict,
     for e in clean:
         if e.version or e.item.game == "endfield":
             continue
+        if e.item.game == "nte" and e.kind == "maintenance":
+            # The publisher also runs unnumbered server maintenance halfway
+            # through a version (e.g. June 24, 2026). Do not turn that into a
+            # new version via `pre`/`live`, or match it to a launch three days
+            # away. A precise shared start/preload time can corroborate a
+            # separately identified launch notice; ambiguity remains unjoined.
+            matches = set()
+            for key in ("maint_start_ts", "preinstall_ts"):
+                value = e.fields.get(key)
+                if not value:
+                    continue
+                for other in known_maint:
+                    other_time = other.fields.get(key)
+                    if other.item.official and other_time and abs(int(other_time) - int(value)) <= 3 * 3600:
+                        matches.add(other.version)
+                for ver, rec in safe_records.items():
+                    data = rec.get("data") if isinstance(rec, dict) else None
+                    prov = rec.get("prov") if isinstance(rec, dict) else None
+                    other_time = data.get(key) if isinstance(data, dict) else None
+                    rank = prov.get(key) if isinstance(prov, dict) else None
+                    if (isinstance(other_time, (int, float)) and isinstance(rank, (list, tuple)) and rank
+                            and isinstance(rank[0], (int, float)) and rank[0] >= PRIORITY["reddit"]
+                            and key not in (data.get("estimated") or [])
+                            and abs(int(other_time) - int(value)) <= 3 * 3600):
+                        matches.add(ver)
+            if len(matches) == 1:
+                e.version = matches.pop()
+            continue
         pts = e.fields.get("program_ts")
         if e.kind == "program" and pts:
             match = next((k for k in known_prog if abs((k.fields.get("program_ts") or 0) - pts) <= 3 * 3600), None)

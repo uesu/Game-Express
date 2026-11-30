@@ -866,10 +866,14 @@ Nexus Anima a **Spring 2027** launch window and says the exact date will be anno
 [Final Closed Beta notice](https://www.hoyolab.com/article/47557745) gives November 25, 2026
 10:00 through January 6, 2027 18:00 (UTC+8), with limited access and a data wipe; it is not a
 public launch. No guessed date or automatic enablement is added.
-The supplied production configuration inventory has no dedicated news/code/maintenance webhook
-secrets for these three games and no new game entries in the feature selection variables. The
-schedule mirror is optional; the primary schedule webhook is shared. Do not change secrets or
-production switches until reviewed and configured by the operator.
+The earlier production configuration inventory did not list the new destinations or feature
+selections. The later user-supplied settings inventory lists news secret **names** for NTE,
+Endfield and Silver Palace and includes these keys in `MAINTENANCE_GAMES`; it does not list
+NTE/Endfield schedule-mirror or maintenance-specific secret names. It does not verify secret
+values, channel destinations or current live configuration. The primary schedule webhook is
+shared and mirror/maintenance routes are purpose-specific, as documented in
+[the draft schedule research](NEW_GAME_SCHEDULE_RESEARCH.md#routes-and-controls). Do not change
+secrets or production switches until reviewed and configured by the operator.
 
 The manual `Source research probe (manual, read-only)` workflow runs fixed target groups from
 `tools/source_research_probe.py` and `tools/live_candidate_probe.py`; `--self-test` is offline.

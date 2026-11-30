@@ -854,7 +854,7 @@ webhook secret, and `MAINTENANCE_ENABLED=0` turns the whole feature off:
 |---|---|---|---|
 | `MAINTENANCE_ENABLED` | Variable | `1` | Master switch; on unless explicitly `0` (and overridden by `ENABLED_FEATURES=none/off/standby/0`) |
 | `MAINTENANCE_GAMES` | Variable | *(empty)* | Required explicit per-game opt-in list (e.g. `all` or `genshin,starrail,zzz,wuwa,hna,ananta`); empty activates nothing |
-| `DISCORD_WEBHOOK_MAINTENANCE_<GAME>` | Secret | *(unset)* | Dedicated per-game channel webhook (`GENSHIN`, `STARRAIL`, `HNA`, `ZZZ`, `WUWA`, `ANANTA` + aliases); no generic/catch-all/mirror/`FORCE_WEBHOOK` fallback |
+| `DISCORD_WEBHOOK_MAINTENANCE_<GAME>` | Secret | *(unset)* | Dedicated per-game channel webhook (`GENSHIN`, `STARRAIL`, `HNA`, `ZZZ`, `WUWA`, `ANANTA` + aliases; draft `NTE`, `ENDFIELD` require separate review); no generic/catch-all/mirror/`FORCE_WEBHOOK` fallback |
 | `PING_MAINTENANCE_<GAME>` / `PING_MAINTENANCE` | Variable | `none` | Optional per-game or feature role ping on **Pre-Load Started** and **Maintenance Started** (`<@&ROLE>`); **Servers Live is always silent** |
 
 Behavior and safety invariants (`gamexpress/maintenance.py`):

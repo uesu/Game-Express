@@ -554,6 +554,34 @@ def test_real_reader_contract_through_schedule_adapter_with_bounded_requests():
     asyncio.run(run())
 
 
+def test_new_games_routes_require_explicit_mirror_and_maintenance_secrets():
+    from test_smoke import HOOK
+
+    from gamexpress.config import load_settings
+
+    for key in ("nte", "endfield"):
+        name = key.upper()
+        news = HOOK.replace("123456789012345678", "223456789012345678")
+        opts = {"DISCORD_WEBHOOK_SCHEDULE": HOOK, f"DISCORD_WEBHOOK_NEWS_{name}": news,
+                "MAINTENANCE_GAMES": "nte,endfield"}
+        settings = load_settings(opts)
+        assert settings.webhook_source("schedule", key) == ("DISCORD_WEBHOOK_SCHEDULE", HOOK)
+        assert settings.mirror_webhook_source("schedule", key) == ("", None)
+        assert settings.webhook_source("maintenance", key) == ("", None)
+        assert key in settings.maintenance_games
+        # Like the existing games, each purpose needs its own route name. The
+        # secrets may point to the same news channel, but this isn't inferred.
+        opts[f"DISCORD_WEBHOOK_SCHEDULE_MIRROR_{name}"] = news
+        opts[f"DISCORD_WEBHOOK_MAINTENANCE_{name}"] = news
+        settings = load_settings(opts)
+        assert settings.mirror_webhook_source("schedule", key) == (f"DISCORD_WEBHOOK_SCHEDULE_MIRROR_{name}", news)
+        assert settings.webhook_source("maintenance", key) == (f"DISCORD_WEBHOOK_MAINTENANCE_{name}", news)
+        opts["FORCE_WEBHOOK"] = HOOK
+        settings = load_settings(opts)
+        assert settings.mirror_webhook_source("schedule", key) == ("", None)
+        assert settings.webhook_source("maintenance", key) == (f"DISCORD_WEBHOOK_MAINTENANCE_{name}", news)
+
+
 def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
     from test_nte_candidate import article, listing
     from test_smoke import HOOK
@@ -562,6 +590,8 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
     from gamexpress.config import load_settings
     from gamexpress.discord import SendResult
 
+    nte_hook = HOOK.replace("123456789012345678", "223456789012345678")
+    end_hook = HOOK.replace("123456789012345678", "323456789012345678")
     npath = "/en/article/news/gamenews/20261109/264948.html"
     ntitle = "Version 1.5 [Once Upon a Glitched Call] Patch Notes"
     etitle = "[Sanctuary of Ink] Version Pre-Download & Update Notice"
@@ -637,7 +667,10 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
     with tempfile.TemporaryDirectory() as tmp:
         opts = {"STATE_PATH": str(Path(tmp) / "state.json"), "ONLY": "schedule,maintenance", "NEWS_ENABLED": "0",
                 "MAINTENANCE_GAMES": "nte,endfield", "DISCORD_WEBHOOK_SCHEDULE": HOOK,
-                "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK + "-nte", "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": HOOK + "-end",
+                "DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE": nte_hook,
+                "DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD": end_hook,
+                "DISCORD_WEBHOOK_MAINTENANCE_NTE": nte_hook, "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": end_hook,
+                "PING_SCHEDULE": "123456789012345678", "PING_MAINTENANCE": "123456789012345678",
                 "REDDIT_ENABLED": "0", "COUNTDOWN_ESTIMATES": "0", "PROGRAM_MEDIA": "0", "BANNER_FEED": "0",
                 "BANNER_SEARCH": "0", "BANNER_CALENDAR": "0", "GACHA_WIKI": "0"}
         settings = load_settings(opts)
@@ -652,24 +685,87 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
         seed = asyncio.run(step(0, ts("2026-11-01T00:00:00")))
         assert not seed.webhook.sends and all(seed.state.is_bootstrapped("schedule", k) for k in games)
         programs = asyncio.run(step(1, ts("2026-11-02T01:00:00")))
-        assert len(programs.webhook.sends) == 2 and all(u == HOOK for u, _ in programs.webhook.sends)
+        assert len(programs.webhook.sends) == 4
+        primary = [p for u, p in programs.webhook.sends if u == HOOK]
+        mirrors = [(u, p) for u, p in programs.webhook.sends if u != HOOK]
+        assert len(primary) == len(mirrors) == 2
+        assert {u for u, _ in mirrors} == {nte_hook, end_hook}
+        assert all(p["allowed_mentions"] == {"parse": [], "roles": ["123456789012345678"]} for p in primary)
+        assert all(p["allowed_mentions"] == {"parse": []} for _, p in mirrors)
+        for game_name, destination in (("Neverness", nte_hook), ("Endfield", end_hook)):
+            assert game_name in json.dumps(next(p for u, p in mirrors if u == destination))
+        nte_mirror = json.dumps(next(p for u, p in mirrors if u == nte_hook))
+        end_mirror = json.dumps(next(p for u, p in mirrors if u == end_hook))
+        assert "https://www.youtube.com/@NTE_Official" in nte_mirror
+        assert "https://www.twitch.tv/nte_global" in nte_mirror
+        assert "https://www.youtube.com/@arknightsendfieldEN" in end_mirror
+        assert "twitch.tv" not in end_mirror  # no publisher-verified Endfield Twitch link
         articles = asyncio.run(step(2, pub + 3600))
-        assert len(articles.webhook.edits) == 2 and len(articles.webhook.sends) == 1
-        assert articles.webhook.sends[0][0].endswith("-end") and "Pre-Load Started" in json.dumps(articles.webhook.sends[0][1])
-        ncard = next(p for _, _, p in articles.webhook.edits if "Neverness" in json.dumps(p))
-        assert "Pre-Install" not in json.dumps(ncard)
+        assert len(articles.webhook.edits) == 4 and len(articles.webhook.sends) == 1
+        assert articles.fetcher.calls.count(nte_candidate.BASE + "index.html") == 4
+        assert articles.fetcher.calls.count(endfield.BASE) == 2
+        assert sum(url.endswith(npath) for url in articles.fetcher.calls) == 1
+        assert articles.fetcher.calls.count(endfield.BASE + "/1234") == 1
+        # Feature 4 reused Feature 1 inputs; it did not walk the publishers a second time.
+        assert {u for u, _, _ in articles.webhook.edits} == {HOOK, nte_hook, end_hook}
+        assert articles.webhook.sends[0][0] == end_hook and "Pre-Load Started" in json.dumps(articles.webhook.sends[0][1])
+        for _, _, ncard in (x for x in articles.webhook.edits if "Neverness" in json.dumps(x[2])):
+            assert "Pre-Install" not in json.dumps(ncard)
         began = asyncio.run(step(3, start + 60))
         assert len(began.webhook.sends) == 2 and all("Maintenance Started" in json.dumps(p) for _, p in began.webhook.sends)
         for key, ver in (("nte", "1.5"), ("endfield", "name:Sanctuary of Ink")):
-            sent = next(p for url, p in began.webhook.sends if url.endswith("-nte" if key == "nte" else "-end"))
+            sent = next(p for url, p in began.webhook.sends if url == (nte_hook if key == "nte" else end_hook))
             assert f"https://pbs.twimg.com/media/{key}.jpg?name=orig" in json.dumps(sent)
             assert began.state.maintenance_record(key)["versions"][ver]["maintenance"]["media_tier"] == 4
         reopened = asyncio.run(step(4, done + 60))
         assert len(reopened.webhook.sends) == 2 and all("Servers Live" in json.dumps(p) for _, p in reopened.webhook.sends)
         assert all(p["allowed_mentions"] == {"parse": []} for _, p in reopened.webhook.sends)
-        assert len(reopened.webhook.edits) == 2
+        assert len(reopened.webhook.edits) == 2  # corrections to the two game-channel maintenance cards
+        assert {u for u, _, _ in reopened.webhook.edits} == {nte_hook, end_hook}
         again = asyncio.run(step(4, done + 120))
         assert not again.webhook.sends and not again.webhook.edits
+
+
+def test_nte_unnumbered_midversion_maintenance_is_not_a_launch():
+    g = GAMES["nte"]
+    title = "Server Maintenance Notice: June 24, 2026 (UTC+8)"
+    body = ("To improve your gameplay experience, NTE will undergo server maintenance on June 24, "
+            "06:00 – 11:00 (UTC+8).\n[Maintenance & Compensation]\n"
+            "● Duration: June 24, 2026, 06:00 – 11:00 (UTC+8)\n"
+            "● Compensation: Annulith x300")
+    post = item("nte", title, body, source="nte", published="2026-06-23T00:00:00")
+    start = ts("2026-06-23T22:00:00")
+    e = schedule.extract(g, post)
+    assert e and e.version is None and e.fields["maint_start_ts"] == start
+    old = {"1.1": {"data": {"maint_start_ts": ts("2026-06-02T22:00:00")},
+                   "prov": {"maint_start_ts": [schedule.PRIORITY["nte"], ts("2026-06-02T00:00:00")]}}}
+    schedule.infer_versions([e], live="1.1", records=old, pre="1.2")
+    assert e.version is None
+    plans = maintenance.resolve_version_plans(g, old, [post], {"live": "1.1", "pre": "1.2"}, {}, start)
+    assert plans["1.1"]["maint_start_ts"] == ts("2026-06-02T22:00:00")
+    assert not plans.get("1.2", {}).get("maint_start_ts")
+
+    # A separately identified launch notice at the same instant may anchor it.
+    launch = item("nte", "Version 1.2 Patch Notes", body, source="nte", published="2026-06-23T00:00:00")
+    launch_e = schedule.extract(g, launch)
+    assert launch_e and launch_e.version == "1.2"
+    e = schedule.extract(g, post)
+    schedule.infer_versions([e, launch_e], live="1.1", records=old)
+    assert e.version == "1.2"
+    # Two competing identities are ambiguous, even if a generic heuristic would pick one.
+    other = replace(launch_e, version="1.3")
+    e = schedule.extract(g, post)
+    schedule.infer_versions([e, launch_e, other], live="1.1", records=old)
+    assert e.version is None
+    unofficial = replace(launch_e, item=replace(launch_e.item, official=False))
+    e = schedule.extract(g, post)
+    schedule.infer_versions([e, unofficial], live="1.1", records=old)
+    assert e.version is None
+    estimated = {"1.2": {"data": {"maint_start_ts": start, "estimated": ["maint_start_ts"]},
+                         "prov": {"maint_start_ts": [schedule.PRIORITY["countdown"], start]}}}
+    e = schedule.extract(g, post)
+    schedule.infer_versions([e], live="1.1", records=estimated)
+    assert e.version is None
 
 
 def test_nte_real_ver_patch_and_mid_version_maintenance_guard():

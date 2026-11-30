@@ -187,6 +187,7 @@
       "banner_patterns": ["chartered headhunting", "re-factor headhunting"],
       "x_accounts": ["AKEndfield"],
       "reddit": {"subreddits": ["Endfield"], "official": []},
+      "youtube": "https://www.youtube.com/@arknightsendfieldEN",
       "card": {"show_banners": true, "four_star_label": "5-Star Operators"},
       "codes": {
         "codes_only": true,
@@ -208,6 +209,8 @@
       "banner_patterns": ["limited board"],
       "x_accounts": ["NTE_GL"],
       "reddit": {"subreddits": ["NevernessToEverness"], "official": []},
+      "youtube": "https://www.youtube.com/@NTE_Official",
+      "twitch": "https://www.twitch.tv/nte_global",
       "card": {"show_banners": true, "four_star_label": "A-Class Characters"},
       "four_star_count": 3,
       "codes": {
