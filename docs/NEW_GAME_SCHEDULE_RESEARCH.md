@@ -51,10 +51,31 @@ mirrors also do not fall back to `DISCORD_WEBHOOK_SCHEDULE_MIRROR`; a missing pe
 means no copy, rather than sending to a potentially unrelated shared channel. Feature 4 also
 requires explicit `MAINTENANCE_GAMES` entries; `all` retains the six established games and does
 not opt these draft games in. `FORCE_WEBHOOK` disables schedule mirrors and does not redirect
-maintenance. The supplied settings inventory lists NTE/Endfield news names and these games in
-`MAINTENANCE_GAMES`, but does not list their mirror or maintenance secret names; an inventory of
-names is not a check that a webhook is valid or points to a particular channel. Do not provision or
-change production settings before review and separate authorization.
+maintenance. An earlier settings inventory listed NTE/Endfield news names and these games in
+`MAINTENANCE_GAMES`, but did not list the new mirror or maintenance secret names. The operator's
+subsequent screenshots show all four names in the Actions secret lists of both the development
+repository and the production repository. Screenshots show names only: they do not verify webhook
+values, channel destinations, permissions, or delivery. Do not change production settings or
+send test messages before review and separate authorization.
+
+Both new games still need a reviewed configuration change to join the full-game pipeline; adding
+secrets alone does not enable them. With the normal default silent schedule bootstrap, even a
+future program already present on the first run is seeded rather than posted. Only a newly
+observed program after bootstrap opens the normal card, unless the operator deliberately chooses
+a reviewed bootstrap/repost operation. Do not switch the global `BOOTSTRAP_POST` on casually:
+it affects other games too. Preserve existing state and inspect the schedule channel for an
+already-posted card before any attended backfill.
+
+### Silver Palace observation (separate from the two-game integration)
+
+The operator supplied a screenshot of a Silver Palace news card. The
+[publisher's X announcement](https://x.com/SilverPalace_EN/status/2126511416332943639) and
+[YouTube post](https://www.youtube.com/post/UgkxvYsMGxgMCAMbJchJ--_LLWWv_XvJBJVj) state a
+launch preview for December 5, 2026 at 19:00 UTC+8, and a December 14 global launch without a
+launch hour. Silver Palace has candidate-news support, but it is not configured as a schedule game;
+its absence from Feature 1 is not simply because it is unreleased. Onboarding it for schedule is a
+separate change requiring game identity, official-source intake, tests and routing review. The
+announcement itself does not establish a numbered version or an exact launch time.
 
 The separate `new-games-private` manual research scope is a **one-shot** synthetic rehearsal,
 not a route verification. It claims `tools/new_games_private_delivery_lock.json` on the development

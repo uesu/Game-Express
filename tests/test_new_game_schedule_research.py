@@ -999,6 +999,33 @@ def test_gather_uses_real_relay_records_and_legacy_fallback_for_both_games():
     asyncio.run(run())
 
 
+def test_new_games_upcoming_program_is_silent_on_default_first_schedule_seed():
+    from test_smoke import HOOK, make_ctx
+
+    cases = (
+        ("nte", "1.5", "NTE Version 1.5 Preview Special Program airs November 5, 2026 at 19:30 (UTC+8)."),
+        ("endfield", "name:Sanctuary of Ink", "Arknights: Endfield [Sanctuary of Ink] Version Preview "
+         "Special Program goes live on November 5, 2026 at 19:30 (UTC+8)."),
+    )
+    for key, version, text in cases:
+        announcement = item(key, "", text, published="2026-11-02T00:00:00")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            ctx = make_ctx(path, items={key: [announcement]}, now=ts("2026-11-02T01:00:00"),
+                           DISCORD_WEBHOOK_SCHEDULE=HOOK)
+            ctx.games = [GAMES[key]]
+            ctx.reachable[key] = True
+            asyncio.run(schedule.run(ctx))
+            assert ctx.state.is_bootstrapped("schedule", key) and not ctx.webhook.sent
+            assert ctx.state.schedule_records(key)[version]["status"] == "seeded"
+            assert ctx.state.save()
+            ctx = make_ctx(path, items={key: [announcement]}, now=ts("2026-11-02T01:10:00"),
+                           DISCORD_WEBHOOK_SCHEDULE=HOOK)
+            ctx.games = [GAMES[key]]
+            asyncio.run(schedule.run(ctx))
+            assert ctx.state.schedule_records(key)[version]["status"] == "seeded" and not ctx.webhook.sent
+
+
 def test_schedule_nte_seed_post_edit_and_deduplicate():
     from test_smoke import ScriptedWebhook, make_ctx
 
