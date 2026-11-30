@@ -546,6 +546,74 @@ def test_guarded_posted_expiry_and_bounded_durable_code_ledger():
         assert "Durable1" in state.code_records("other") and "OldCode1" not in state.code_records("genshin")
 
 
+def test_guarded_deferred_seed_retains_expiry_and_cannot_use_rejected_baseline():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True,
+                                            "sources": ["ogc-case:endfield", "gachafeed:endfield"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, now=1_800_000_000, DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK,
+                       codes_table={"ogc-case:endfield": [CodeHit("OldCode12", "ogc")],
+                                    "gachafeed:endfield": [CodeHit("OldCode12", "gachafeed", expired=True,
+                                                                 expires_at=1_799_999_900)]})
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "endfield")
+        assert ctx.state.code_records("endfield")["OldCode12"]["valid_until"] == 1_799_999_900
+        assert ctx.state.save()
+        ctx.state = State.load(path)
+        ctx.code_sources.table["gachafeed:endfield"] = None
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "endfield")  # stale code is not a usable seed
+        ctx.code_sources.table["ogc-case:endfield"].append(CodeHit("Baseline1", "ogc"))
+        asyncio.run(codeposter.run(ctx))
+        records = ctx.state.code_records("endfield")
+        assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert records["Baseline1"]["status"] == "seeded"
+        assert records["OldCode12"]["status"] == "rejected" and records["OldCode12"]["valid_until"] == 1_799_999_900
+
+
+def test_guarded_post_bootstrap_expired_only_evidence_prevents_resurrection():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    for key, seed, tracker, official in (("nte", "gachafeed:nte", "gachafeed", "nte_official"),
+                                         ("endfield", "ogc-case:endfield", "ogc", "endfield_official")):
+        game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True, "sources": [seed, "official:test"]})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            ctx = make_ctx(path, now=1_800_000_000, codes_table={seed: [CodeHit("Baseline1", tracker)]},
+                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+            ctx.games, ctx.code_games = [], [game]
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.state.is_bootstrapped("codes", key)
+            # A code first appears only as expired on an otherwise healthy, post-seed run.
+            ctx.code_sources.table["official:test"] = [CodeHit("OldCode12", official, expired=True,
+                                                              expires_at=ctx.now - 100)]
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["OldCode12"]
+            assert rec["status"] == "rejected" and rec["durable"] is True
+            assert rec["valid_until"] == ctx.now - 100 and not ctx.webhook.sent
+            assert ctx.state.save()
+            ctx.state = State.load(path)
+            ctx.now += 60
+            # The dated source disappears and an unexpired official claim arrives; no re-post.
+            ctx.code_sources.table["official:test"] = [CodeHit("OldCode12", official, verified=True,
+                                                              expires_at=ctx.now + 1000)]
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["OldCode12"]
+            assert rec["status"] == "rejected" and rec["valid_until"] == 1_799_999_900
+            assert not ctx.webhook.sent
+
+
 def test_guarded_undated_expiry_edit_retries_after_failure_and_outage():
     from test_smoke import HOOK, make_ctx
 

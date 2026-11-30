@@ -164,6 +164,14 @@ def remember_guarded_deadline(record: dict, info: dict) -> None:
         record["valid_until"] = min(deadlines)
 
 
+def usable_guarded_seed(hit: CodeHit, grouped: dict, records: dict, now: int) -> bool:
+    rec = records.get(hit.code) or {}
+    until = rec.get("valid_until")
+    retained_expired = type(until) is int and 0 < until <= now
+    return (not hit.expired and not grouped[hit.code]["hard_expired_by"]
+            and not retained_expired and rec.get("status") not in ("rejected", "ambiguous"))
+
+
 async def run(ctx) -> None:
     s, now = ctx.settings, ctx.now
     table = await prefetch(ctx)
@@ -207,6 +215,20 @@ async def run(ctx) -> None:
         if strict and not bootstrapped and len(records) + new_count > MAX_GUARDED_CODE_RECORDS:
             ctx.warnings.append(f"{game.short}: code seed deferred — durable code ledger capacity exceeded; review required")
             continue
+        if strict and not bootstrapped:
+            # A deferred seed must not discard explicit expiry evidence that may disappear
+            # before a healthy baseline becomes available. This does not mark the seed complete.
+            for code, info in grouped.items():
+                if not info["hard_expired_by"]:
+                    continue
+                rec = records.get(code)
+                if not rec:
+                    _, why = gate(info, int(game.codes.get("min_sources") or s.codes_min_sources))
+                    records[code] = {"status": "rejected", "first_seen": now, "last_seen": now,
+                                     "sources": sorted(info["sources"]), "rewards": info["best_rewards"],
+                                     "gate": why, "durable": True}
+                    rec = records[code]
+                remember_guarded_deadline(rec, info)
         seed_source = game.codes.get("seed_source")
         if not bootstrapped and seed_source:
             if not s.webhook("codes", game.key):
@@ -217,8 +239,7 @@ async def run(ctx) -> None:
                 ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} is empty or unreachable")
                 continue
             if guarded_codes(game):
-                if not any(not h.expired and not grouped[h.code]["hard_expired_by"]
-                           for h in results.get(seed_source) or []):
+                if not any(usable_guarded_seed(h, grouped, records, now) for h in results.get(seed_source) or []):
                     ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} has no "
                                       "active code without a passed deadline")
                     continue
@@ -252,11 +273,10 @@ async def run(ctx) -> None:
                     elif rec.get("status") in ("pending", "posting"):
                         rec.update(status="rejected", gate="previously observed explicit deadline passed")
                     continue
-            if (not rec and not bootstrapped and silent_seed and guarded_codes(game)
-                    and info["hard_expired_by"]):
-                # Persist explicit past deadlines even if another source still calls the code
-                # active, or no active source mentions it. A stale source cannot resurrect it
-                # on the next run merely because the dated witness becomes unavailable.
+            if strict and not rec and info["hard_expired_by"]:
+                # Preserve dated expiry evidence both during the seed and on later runs, even
+                # when no source currently calls the code active. A stale source cannot
+                # resurrect it merely because the dated witness becomes unavailable.
                 _, why = gate(info, min_sources)
                 records[code] = {"status": "rejected", "first_seen": now, "last_seen": now,
                                  "sources": sorted(info["sources"]), "rewards": info["best_rewards"],

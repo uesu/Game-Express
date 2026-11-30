@@ -248,8 +248,10 @@ it before activation. Trackers with unverified
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
 case is retained; known explicit expiry dates can update a posted card even during an outage.
 For guarded games, pending, seeded and posted records retain the earliest observed explicit
-deadline; later evidence cannot silently extend it. Once that time passes, pending codes are
-rejected even during outages and posted cards are marked expired when `CODES_MARK_EXPIRED` is on.
+deadline; later evidence cannot silently extend it. Explicit passed deadlines are also retained
+for codes observed only as expired, including while an initial seed is deferred; such a record
+cannot serve as a usable seed later. Once a retained deadline passes, pending codes are rejected
+even during outages and posted cards are marked expired when `CODES_MARK_EXPIRED` is on.
 For posted cards, observed expiry without a date is retained if an edit fails, so the same card
 can be retried during a source outage. A missing message ID or different webhook prevents the edit
 and requires review; it is not recorded as a successful edit. A genuine extension or same-token
