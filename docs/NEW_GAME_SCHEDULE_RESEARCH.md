@@ -126,6 +126,20 @@ candidate details and delivery, production relay credentials, other games, a mat
 Git checkpoints and Discord pacing; successful calls and empty results do not establish coverage,
 source independence or a complete active-code baseline.
 
+A second approved read-only observation at `47a98cedfdfb614638b4912521390341e4e36419`
+measured [12.5 seconds for the runner plus 3.9 seconds for listing snapshots](https://github.com/uesu/Game-Express/actions/runs/46347913268).
+The snapshots contained 103 NTE and 143 Endfield rows; schedule intake found two NTE items and no
+Endfield item, and validated X-code intake found zero items for both. It reported zero errors,
+warnings or simulated webhook calls and no state file; the boundary exclusions above still apply.
+The parallel [public code-source probe](https://github.com/uesu/Game-Express/actions/runs/46347912892)
+found the historical publisher examples and their deadlines, but no current official Endfield
+text hits or validated X code items. Reddit was unreachable for both target communities; the NTE
+NTEBuild and Fandom responses were unusable (unreachable, malformed or stale). Endfield OGC still
+listed `ENDFIELDSTEAM` active while Gachafeed listed it expired. HTTP success counts from the
+separate runtime observation do not contradict a parser rejecting a response as unusable. These
+results remain snapshots, not independent provenance, a verified complete baseline or actual
+production relay and route evidence.
+
 Endfield named program and update notices can share the publisher's exact patch name. An unnamed
 program instead has a stable air-time identity and is displayed as “Upcoming”; it is **not**
 joined to a later named patch merely because their dates are close. Consequently its schedule card
