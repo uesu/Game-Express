@@ -1358,11 +1358,16 @@ async def _send_reviewed_phase2(ctx, game: Game, ver: str, plan: dict, vstate: d
         return
     video, observed_at = pair
     posted_at = int(first.get("posted_at") or 0)
-    # No historical backfill or accidental duplicate of the launch clip.
+    # No historical backfill or duplicate of media already posted (or possibly
+    # posted) on either milestone, including a later media upgrade.
+    shown_or_uncertain = any(
+        entry.get("status") in ("posted", "ambiguous")
+        and video in (entry.get("media_url"), entry.get("additional_media_url"))
+        for entry in (vstate.get("preload") or {}, vstate.get("maintenance") or {})
+    )
     if (not posted_at or observed_at <= seeded_at
-            or ctx.now - observed_at > ACTIVE_WINDOW_S
-            or video == first.get("media_url") or not await _verify_launch_video(
-                ctx.fetcher, video, ctx.now, cache=verified_cache)):
+            or ctx.now - observed_at > ACTIVE_WINDOW_S or shown_or_uncertain
+            or not await _verify_launch_video(ctx.fetcher, video, ctx.now, cache=verified_cache)):
         return
     payload = maintenance_payload(game, _display_identity(game, ver, plan, vstate), "phase2",
                                   start_ts=observed_at, media_url=video)

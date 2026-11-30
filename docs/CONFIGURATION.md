@@ -285,7 +285,9 @@ The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine a
 It performs two complete listing walks (up to 20 pages each) and at most 24 detail reads, with
 three detail requests in flight. Mismatched walks, too many recent articles, an invalid lookback
 (outside 1–168 hours), or a missing/mismatched detail make this source unavailable for the run.
-The resulting official text codes can satisfy the official gate without a second community vote;
+Future-dated articles within the one-hour listing tolerance are deferred until their timestamp;
+a larger future discrepancy makes the snapshot unavailable. The resulting official text codes can
+satisfy the official gate without a second community vote;
 they do not prove a complete initial baseline. It does not use or alter the Feature 3 ledger.
 Per the operator's
 current decision and News-Express #163, unofficial `ArknightsEndfield` is not configured; any
@@ -372,8 +374,10 @@ launch media (video or fallback image). Without a valid primary media URL it is 
 card also retains them, and timing/media edits preserve the second gallery. If phase two is
 first observed after the first posted milestone, it posts a separate **silent** phase-two card
 within 12 hours of observation. A recently observed clip that could not pass verification at
-first can likewise post separately once verified. A failed definite send retries within that window; ambiguous
-outcomes are held. Replays and peer imports preserve included/posted/ambiguous state; a new
+first can likewise post separately once verified. A separate card is suppressed if that exact URL
+was already posted, or may have been posted, as either milestone's primary or additional media.
+A failed definite send retries within that window; ambiguous outcomes are held. Replays and peer
+imports preserve included/posted/ambiguous state; a new
 installation does not backfill historical cards. There is no automatic phase-two discovery,
 late backfill, phase-two URL renewal or guarantee of playback. The controls do not replace the
 existing production writer and ambiguous-outcome procedures. No game is enabled by this setting.

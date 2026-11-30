@@ -689,7 +689,9 @@ with one body image and unchanged production state; the test is locked against r
   provide a concrete historical code and two matching regional windows. The bounded reader double-walks
   all advertised listing pages (up to 20 per walk), then reads at most 24 recent details with three
   in flight. It fails closed on listing drift, overflow and unreadable/mismatched details; an empty
-  result does not prove there are no codes in images or other official channels. ID/time-matched,
+  result does not prove there are no codes in images or other official channels. Within the tolerated
+  one-hour listing clock skew, future-dated articles are deferred rather than read as current evidence;
+  larger future discrepancies make the snapshot unavailable. ID/time-matched,
   explicit supported codes become `endfield_official` evidence; unsupported restrictions and
   ambiguous dates are skipped. Offline tests reconstruct the published article shape and cover
   discovery, identity, deadline, budget, card, and deduplication. In [read-only runner probe

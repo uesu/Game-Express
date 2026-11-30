@@ -29111,7 +29111,7 @@ def test_endfield_official_news_reader_to_code_card_and_dedup():
     from gamexpress.sources.codes import CodeSources
     from gamexpress.sources.endfield import BASE, PARAMS
 
-    now = int(datetime(2026, 10, 7, tzinfo=timezone.utc).timestamp())
+    now = int(datetime(2026, 10, 7, 2, tzinfo=timezone.utc).timestamp())  # after publisher displayTime
     published = 1791334800
     title = "Steam Wishlist Milestone Reached: 300,000 and Counting!"
     content = ('<p><strong>▼// Redemption Code</strong></p><p>ENDFIELDSTEAM</p>'

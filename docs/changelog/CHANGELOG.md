@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Defer future-dated Endfield bulletin articles even within the allowed listing clock skew; retain
+  whole-snapshot failure for larger discrepancies. Prevent a later reviewed phase-two card from
+  repeating the same URL already posted or ambiguously attempted on either launch milestone.
+  Offline tests cover the timestamp boundary, two-milestone duplicate suppression and distinct
+  silent delivery; these are synthetic, not proof of live automatic media association.
 - Correct guarded NTE/Endfield official news code attribution, and hold unknown, cross-game,
   undated or future-dated gathered code items. NTE day-only schedule items lack a publication
   instant and remain unavailable as code evidence. Synthetic source-to-card tests do not establish

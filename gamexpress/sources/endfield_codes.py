@@ -45,7 +45,9 @@ async def fetch_codes(fetcher, *, lookback_hours: int = 72, now: float | None = 
     rows = await endfield.snapshot(fetcher, game)
     if rows is None or any(row["ts"] > now + 3600 for row in rows):
         return None
-    rows = [row for row in rows if row["ts"] >= int(now - lookback_hours * 3600)]
+    # A small clock-skew tolerance above keeps the listing usable, but a future-dated
+    # article cannot yet provide code evidence. Reconsider it once its timestamp arrives.
+    rows = [row for row in rows if int(now - lookback_hours * 3600) <= row["ts"] <= now]
     if len(rows) > MAX_RECENT_ARTICLES:
         return None
     sem = asyncio.Semaphore(3)

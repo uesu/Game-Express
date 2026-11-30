@@ -881,6 +881,34 @@ def test_phase2_http_5xx_stops_and_persists_hold():
         assert session.calls == 1 and _vstate(retry)["phase2"]["status"] == "ambiguous"
 
 
+def test_later_phase2_never_duplicates_either_milestone_media():
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            for key in ("zzz", "genshin", "starrail", "wuwa", "nte", "endfield"):
+                ctx = _gi_ctx(Path(tmp) / f"{key}.json", now=GI_PRE + 60)
+                ctx.fetcher = _Fetcher(available={PHASE2_VIDEO})
+                ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-msg")])
+                plan = {"override": {"phase2_media": {"reviewed": True, "video": PHASE2_VIDEO,
+                                                     "observed_at": GI_PRE}}}
+                for status in ("posted", "ambiguous"):
+                    for field in ("media_url", "additional_media_url"):
+                        record = {"preload": {"status": "posted", "posted_at": GI_PRE - 1,
+                                              "media_url": GI_VIDEO},
+                                  "maintenance": {"status": status, field: PHASE2_VIDEO}}
+                        await maintenance._send_reviewed_phase2(ctx, GAMES[key], "1.0", plan, record, HOOK,
+                            seeded_at=GI_PRE - 100, ephemeral=True, verified_cache={})
+                        assert not ctx.webhook.sends and "phase2" not in record
+                # An unrelated earlier image must not prevent the distinct later clip.
+                record = {"preload": {"status": "posted", "posted_at": GI_PRE - 1, "media_url": GI_VIDEO},
+                          "maintenance": {"status": "posted", "media_url": GI_VIDEO}}
+                await maintenance._send_reviewed_phase2(ctx, GAMES[key], "1.0", plan, record, HOOK,
+                    seeded_at=GI_PRE - 100, ephemeral=True, verified_cache={})
+                assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == [PHASE2_VIDEO]
+                assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+                assert record["phase2"]["status"] == "posted"
+    asyncio.run(run())
+
+
 def test_phase2_fail_retry_and_peer_merge_are_safe_across_games():
     from gamexpress.state import State
 

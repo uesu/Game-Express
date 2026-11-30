@@ -154,7 +154,7 @@ def check_feature2_official_endfield_code_reader_uses_existing_validated_api():
     from gamexpress.sources.endfield_codes import fetch_codes
 
     published = 1791334800  # publisher's observed 3838 displayTime
-    now = int(datetime(2026, 10, 7, tzinfo=timezone.utc).timestamp())
+    now = int(datetime(2026, 10, 7, 2, tzinfo=timezone.utc).timestamp())  # after publisher displayTime
     expiry = int(datetime(2026, 11, 25, 15, 59, 59, tzinfo=timezone.utc).timestamp())
     title = "Steam Wishlist Milestone Reached: 300,000 and Counting!"
     content = (
@@ -214,6 +214,36 @@ def check_feature2_official_endfield_reader_budget_and_unavailable_detail():
     assert len(drift.calls) == 2  # disagreeing listing walks never fetch a detail
 
 
+def check_official_code_reader_does_not_process_future_dated_articles():
+    from gamexpress.sources.endfield_codes import fetch_codes
+
+    now = 1_800_000_000
+    rows = [row("100", now - 1), row("101", now + 1)]
+
+    class DetailsFetcher(Fetcher):
+        async def get_json(self, url, **kwargs):
+            if url == endfield.BASE:
+                return await super().get_json(url, **kwargs)
+            self.calls.append((url, kwargs))
+            cid = url.rsplit("/", 1)[-1]
+            record = next(r for r in rows if r["cid"] == cid)
+            token = "Current123" if cid == "100" else "Future123"
+            return {"code": 0, "data": {**record, "data": f"<p>Redeem Code: {token}</p>"}}
+
+    fetcher = DetailsFetcher({1: page(1, rows, 2)})
+    hits = run(fetch_codes(fetcher, now=now))
+    assert [h.code for h in hits] == ["Current123"]
+    assert len(fetcher.calls) == 3 and fetcher.calls[-1][0].endswith("/100")
+    fetcher = DetailsFetcher({1: page(1, rows, 2)})
+    hits = run(fetch_codes(fetcher, now=now + 1))
+    assert {h.code for h in hits} == {"Current123", "Future123"}
+    assert len(fetcher.calls) == 4
+    # A larger clock discrepancy still invalidates the whole snapshot.
+    rows[1]["displayTime"] = now + 3601
+    fetcher = DetailsFetcher({1: page(1, rows, 2)})
+    assert run(fetch_codes(fetcher, now=now)) is None and len(fetcher.calls) == 2
+
+
 class EndfieldFeature2Tests(unittest.TestCase):
     def test_unmatched_source_brackets_are_literal_but_links_remain_valid(self):
         check_unmatched_source_brackets_are_literal_but_links_remain_valid()
@@ -223,6 +253,9 @@ class EndfieldFeature2Tests(unittest.TestCase):
 
     def test_official_code_reader_budget_and_unavailable_detail(self):
         check_feature2_official_endfield_reader_budget_and_unavailable_detail()
+
+    def test_official_code_reader_holds_future_articles_until_their_timestamp(self):
+        check_official_code_reader_does_not_process_future_dated_articles()
 
 
 if __name__ == "__main__":
