@@ -452,9 +452,11 @@ async def codes_runtime():
                 hits = await asyncio.wait_for(sources.fetch("endfield-news"), 70)
                 if hits is None:
                     return "current Endfield official reader: unavailable or incomplete"
+                historical = [h for h in hits if h.code == "ENDFIELDSTEAM" and h.source == "endfield_official"]
                 return (f"current Endfield official reader: active_hits={sum(not h.expired for h in hits)} "
                         f"expired_hits={sum(h.expired for h in hits)} "
-                        "(recent text only; not a complete baseline)")
+                        f"reviewed_historical_expired={int(any(h.expired and h.expires_at == 1795622399 for h in historical))} "
+                        "(recent text plus one reviewed historical expiry; not a complete baseline)")
             except TimeoutError:
                 return "current Endfield official reader: timed out"
 

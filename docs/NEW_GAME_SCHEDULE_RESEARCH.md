@@ -358,8 +358,9 @@ On a successful complete scan with `P` listing pages and `D` selected details, s
 use `2(P + 1) + D` NTE requests (`P ≤ 100`, `D ≤ 24`) and `2P + D` Endfield requests (`P ≤ 20`,
 `D ≤ 24`); HTTP retries can increase actual attempts. Feature 4 reuses schedule inputs in the same
 run, but Endfield code intake and candidate news currently perform separate independent scans.
-When both code intake and candidate news are enabled, Endfield can therefore read another `2P + 24`
-requests for code intake and `2P` for candidate discovery, plus candidate article/media reads. NTE
+When both code intake and candidate news are enabled, Endfield can therefore read another `2P + 25`
+requests for code intake (24 recent details plus one reviewed historical expiry detail) and `2P` for
+candidate discovery, plus candidate article/media reads. NTE
 candidate discovery can add `2(P + 1)`, plus article/media reads. These are structural ceilings,
 not latency measurements; media, social, Reddit, other games, retries, Discord pacing and Git
 checkpoints add work. When full-feature guarded codes are ready, official X code discovery also

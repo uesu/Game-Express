@@ -687,8 +687,12 @@ with one body image and unchanged production state; the test is locked against r
   adapter, independently of Feature 3 delivery/state. The publisher's [article 3838](https://endfield.gryphline.com/en-us/news/3838)
   and its public [bulletin detail](https://web-news.gryphline.com/api/bulletin/3838?lang=en-us&code=arknights_endfield_official)
   provide a concrete historical code and two matching regional windows. The bounded reader double-walks
-  all advertised listing pages (up to 20 per walk), then reads at most 24 recent details with three
-  in flight. It fails closed on listing drift, overflow and unreadable/mismatched details; an empty
+  all advertised listing pages (up to 20 per walk), then reads at most 24 recent details plus one
+  reviewed historical detail with three in flight. If article 3838 is still listed and its detail
+  identity matches, the older-than-lookback path accepts only a passed explicit publisher deadline
+  for `ENDFIELDSTEAM`, never an active old code or unrelated token. This finite reference addresses
+  that known stale-tracker disagreement, not a complete historical baseline. It fails closed on listing
+  drift, overflow and unreadable/mismatched details; an empty
   result does not prove there are no codes in images or other official channels. Within the tolerated
   one-hour listing clock skew, future-dated articles are deferred rather than read as current evidence;
   larger future discrepancies make the snapshot unavailable. ID/time-matched,

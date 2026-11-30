@@ -2,6 +2,10 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Revalidate one reviewed historical Endfield bulletin in the existing code reader to obtain the
+  publisher's passed `ENDFIELDSTEAM` deadline, without posting an old active code or inventing a
+  deadline if unavailable. This can settle that documented tracker disagreement; it is not a
+  complete baseline. Offline tests cover actual adapter-to-silent-seed behavior and failure cases.
 - Expand the NTE read-only probe to inspect the listed global launcher `config.json.zip`, with
   strict single-entry and size bounds and no disk extraction or media download; the config itself
   does not establish a game version or phase.

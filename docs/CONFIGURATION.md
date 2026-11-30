@@ -288,8 +288,12 @@ retrying. These controls do not prove initial baseline completeness.
 The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine and
 `NevernessToEverness` / `Endfield` via the existing Reddit/Devvit reader. Endfield also has an
 `endfield-news` source that uses the validated official bulletin reader for recent text articles.
-It performs two complete listing walks (up to 20 pages each) and at most 24 detail reads, with
-three detail requests in flight. Mismatched walks, too many recent articles, an invalid lookback
+It performs two complete listing walks (up to 20 pages each), at most 24 recent detail reads
+and at most one additional reviewed historical detail, with three detail requests in flight. That
+historical article (3838) can supply only an explicit passed deadline for `ENDFIELDSTEAM` after
+its ID, timestamp and detail are revalidated; it never backfills an old active announcement. If
+the article is missing, unavailable or its contents change, the old deadline is not invented.
+Mismatched walks, too many recent articles, an invalid lookback
 (outside 1–168 hours), or a missing/mismatched detail make this source unavailable for the run.
 Future-dated articles within the one-hour listing tolerance are deferred until their timestamp;
 a larger future discrepancy makes the snapshot unavailable. The resulting official text codes can

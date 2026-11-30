@@ -2596,6 +2596,83 @@ def test_seed_explicit_deadline_resolves_prior_undated_disagreement():
         assert "seed_expiry_conflict" not in rec and "expiry_conflict_specs" not in rec
 
 
+def test_endfield_historical_official_expiry_settles_seed_without_posting():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.sources import endfield_codes
+
+    published = ts("2026-10-07T01:00:00")
+    deadline = ts("2026-11-25T15:59:59")
+    title = "Steam Wishlist Milestone Reached: 300,000 and Counting!"
+    content = ('<p><strong>▼// Redemption Code</strong></p><p>ENDFIELDSTEAM</p>'
+               '<p><strong>▼// Redemption Time</strong></p>'
+               '<p>Asia Server: Oct. 6, 2026 at 19:30 – Nov. 25, 2026 at 23:59 (UTC+8)</p>'
+               '<p>Americas / Europe Server: Oct. 6, 2026 at 06:30 – Nov. 25, 2026 at 10:59 (UTC-5)</p>')
+
+    class Fetcher:
+        def __init__(self):
+            self.calls = []
+            self.content = content
+            self.detail_id = "3838"
+            self.listed = True
+            self.list_time = published
+
+        async def get_json(self, url, **kw):
+            self.calls.append(url)
+            if url == endfield.BASE:
+                rows = ([{"cid": "3838", "title": title, "displayTime": self.list_time}]
+                        if self.listed else [])
+                return {"code": 0, "data": {"current": 1, "pageSize": 20,
+                                            "total": len(rows), "list": rows}}
+            assert url == endfield.BASE + "/3838"
+            return {"code": 0, "data": {"cid": self.detail_id, "title": title,
+                                        "displayTime": self.list_time, "data": self.content}}
+
+    fetcher = Fetcher()
+    # An old-but-still-active official article must never be re-announced.
+    assert asyncio.run(endfield_codes.fetch_codes(fetcher, now=deadline - 3600)) == []
+    assert fetcher.calls == [endfield.BASE, endfield.BASE, endfield.BASE + "/3838"]
+    fetcher.calls.clear()
+    hits = asyncio.run(endfield_codes.fetch_codes(fetcher, now=deadline + 60))
+    assert len(hits) == 1 and hits[0].code == "ENDFIELDSTEAM"
+    assert hits[0].expired and hits[0].expires_at == deadline and hits[0].source == "endfield_official"
+    assert fetcher.calls == [endfield.BASE, endfield.BASE, endfield.BASE + "/3838"]
+
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True,
+        "sources": ["ogc-case:endfield", "gachafeed:endfield", "endfield-news"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=deadline + 60, codes_table={
+            "ogc-case:endfield": [CodeHit("Baseline1", "ogc"), CodeHit("ENDFIELDSTEAM", "ogc")],
+            "gachafeed:endfield": [CodeHit("ENDFIELDSTEAM", "gachafeed", expired=True)],
+            "endfield-news": hits}, DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        rec = ctx.state.code_records("endfield")["ENDFIELDSTEAM"]
+        assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert rec["status"] == "rejected" and rec["valid_until"] == deadline
+        assert "seed_expiry_conflict" not in rec
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.webhook.sent and ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "rejected"
+
+    fetcher.detail_id = "9999"
+    assert asyncio.run(endfield_codes.fetch_codes(fetcher, now=deadline + 60)) is None
+    fetcher.detail_id = "3838"
+    fetcher.content = content.replace("ENDFIELDSTEAM", "OTHEREXAMPLE")
+    assert asyncio.run(endfield_codes.fetch_codes(fetcher, now=deadline + 60)) == []
+    fetcher.content = content.replace("Redemption Time", "Reward Time")
+    assert asyncio.run(endfield_codes.fetch_codes(fetcher, now=deadline + 60)) == []
+    fetcher.listed = False
+    fetcher.calls.clear()
+    assert asyncio.run(endfield_codes.fetch_codes(fetcher, now=deadline + 60)) == []
+    assert fetcher.calls == [endfield.BASE, endfield.BASE]
+    fetcher.listed, fetcher.list_time = True, deadline + 120
+    fetcher.calls.clear()
+    assert asyncio.run(endfield_codes.fetch_codes(fetcher, now=deadline + 60)) == []
+    assert fetcher.calls == [endfield.BASE, endfield.BASE]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
