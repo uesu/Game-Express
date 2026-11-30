@@ -326,10 +326,11 @@ contents. This is a launcher software version, not proof of game version or phas
 read-only inventory has been added to the existing combined runtime probe to inspect that global
 manifest on the runner. It performs up to six HEAD requests for the first three listed video files
 and their ZIP paths, and fetches the listed `config.json.zip` with a 256 KiB archive cap and
-64 KiB single-entry extraction limit in memory. For research it also fetches at most one listed,
-config-selected MP4 ZIP, with 48 MiB limits on the archive and its single in-memory entry, and
-compares its SHA-256 to the user-identified Peebify sample. It writes no media to disk and touches
-no webhook or state. Matching bytes would corroborate the sample's relationship to that launcher
+64 KiB single-entry extraction limit in memory. An optional research comparison can fetch at most
+one listed, config-selected MP4 ZIP, with 48 MiB limits on the archive and its single in-memory
+entry, and compare its SHA-256 to the user-identified Peebify sample. The regular probe and runtime
+no longer need that media ZIP to use the confirmed direct video. Neither writes media to disk or
+touches a webhook or state. Matching bytes would corroborate the sample's relationship to that launcher
 snapshot; it would not prove a version/phase or that the ZIP is directly embeddable. In
 [read-only probe 46444914701](https://github.com/uesu/Game-Express/actions/runs/46444914701),
 the official config-selected ZIP entry was 8,033,029 bytes and differed from the user-identified

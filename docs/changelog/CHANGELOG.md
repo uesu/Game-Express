@@ -12,10 +12,11 @@
   unverified tracker family, with Prydwen-citing Reddit posts counted there too. Stale or changed
   layouts fail closed, and no missing entry is treated as expired. This does not validate redemption
   or establish a complete baseline.
-- Extend the development-only NTE launcher probe to compare a single official config-selected,
+- Add an optional development-only NTE research comparison of a single official config-selected,
   manifest-listed MP4 ZIP entry's SHA-256 with the user-identified Peebify sample; archive and
-  extracted entry are bounded in memory and never written to disk. This research comparison
-  does not establish phase/version identity or make a ZIP directly embeddable.
+  extracted entry are bounded in memory and never written to disk. The regular probe no longer
+  downloads that ZIP. This comparison does not establish phase/version identity or make a ZIP
+  directly embeddable.
 - Revalidate one reviewed historical Endfield bulletin in the existing code reader to obtain the
   publisher's passed `ENDFIELDSTEAM` deadline, without posting an old active code or inventing a
   deadline if unavailable. This can settle that documented tracker disagreement; it is not a

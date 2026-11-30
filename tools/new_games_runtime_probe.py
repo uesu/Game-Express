@@ -360,7 +360,7 @@ async def observe():
             snapshot_start = time.monotonic()
             nte_rows, endfield_rows, nte_launcher, endfield_clips, nte_video, nte_image, endfield_art = await asyncio.gather(
                 nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
-                nte_global_background_probe(session, compare_video=True), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
+                nte_global_background_probe(session), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
                 ctx.fetcher.verify_reviewed_nte_video(PEEBIFY_NTE["video"][0]),
                 peebify_nte_sample_digest(session, "image", PEEBIFY_NTE["image"][1]),
                 endfield_launcher_art_probe(ctx.fetcher, ctx.now))
