@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Extend Feature 4's post-delivery media refresh window from six to 24 hours. Detach it from the
+  unchanged 12-hour normal timing-correction gate and preserve posted timing/provenance on a media-only
+  edit. Existing edit/retry caps and attribution checks remain; older posted cards can become eligible
+  again after rollout, and increased polling and heuristic media attribution remain operational risks.
+  Offline coverage checks both boundaries and the separate timing and edit budgets.
 - Fix direct CI coverage: run the two beta source tests previously defined after their runner, and
   collect three Endfield candidate/code and two candidate-news function tests with `unittest`.
   Add a tested AST guard for late tests and module-level functions missed by `unittest.main()`.

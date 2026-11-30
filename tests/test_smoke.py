@@ -10914,7 +10914,7 @@ def test_followup_1_deterministic_media_refresh_request_and_edit_bounds():
     from gamexpress.sources import kuro as kuro_mod
     from gamexpress.sources import launcher as launcher_mod
 
-    assert maintenance.LATE_MEDIA_EDIT_WINDOW_S == 6 * 3600
+    assert maintenance.LATE_MEDIA_EDIT_WINDOW_S == 24 * 3600
     assert maintenance.MAX_LATE_MEDIA_ATTEMPTS == 3
     assert maintenance.MAX_LATE_EDITS == 6
 
@@ -11123,7 +11123,7 @@ def test_followup_1_deterministic_media_refresh_request_and_edit_bounds():
             asyncio.run(maintenance.run(ctx))
         assert ww_entry["edit_count"] == maintenance.MAX_LATE_EDITS
 
-        # Once `edit_count == MAX_LATE_EDITS` (still inside 6h window!), 3 further polls perform 0 verifies and 0 edits!
+        # Once `edit_count == MAX_LATE_EDITS` (still inside the media window), 3 further polls perform 0 verifies and 0 edits!
         ww_verifies.clear()
         ctx.webhook = ScriptedWebhook([], [])
         for extra in range(3):
@@ -25577,7 +25577,7 @@ def test_maintenance_mid_patch_7h_extension_tba_postponement_and_kuro_bg_hash_re
     """Verify:
     1) Standalone maintenance extension notice at +6.5h into a 7h WuWa maintenance updates `maint_end_ts`
        to the extended timestamp (`13:00`, never the cited original `11:00`) and silently PATCHes the
-       posted `Maintenance Started` card inside `ACTIVE_WINDOW_S` without unlocking media past `6h`.
+       posted `Maintenance Started` card inside `ACTIVE_WINDOW_S` even when the separate media edit budget is exhausted.
     2) Official TBA postponement notice suppresses unconfirmed `"estimated"` cadence predictions until
        a rescheduled official date or override arrives.
     3) Kuro launcher `bg_hash` corroborates expiring `?auth_key=` Tier-1 video renewal when identical
@@ -25647,7 +25647,7 @@ def test_maintenance_mid_patch_7h_extension_tba_postponement_and_kuro_bg_hash_re
         m_entry["edit_attempts"] = maintenance.MAX_LATE_MEDIA_ATTEMPTS
         m_entry["edit_count"] = maintenance.MAX_LATE_EDITS
 
-        # At `10:31` (`+6.5h` > `LATE_MEDIA_EDIT_WINDOW_S`), extension notice arrives AND a Tier-1 video appears:
+        # At `10:30` (+6.5h), an extension and a Tier-1 video appear after the media budget was exhausted:
         # `End Time` MUST silently PATCH to `end_13`, while `media_url` MUST stay locked to `art_launch`!
         wh2 = ScriptedWebhook([SendResult(True, 200, "ww-38-maint-msg")], [])
         ctx2 = make_ctx(

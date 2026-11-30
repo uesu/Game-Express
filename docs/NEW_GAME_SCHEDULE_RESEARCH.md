@@ -420,7 +420,7 @@ lacked new 3.4 art. No production state, messages or locks were changed for this
 
 Offline regression models that same program image/timing, a deliberately synthetic stale Phase II
 image, and a deliberately synthetic version-labelled launch image: the fallback posts immediately,
-then the launch art silently upgrades the same card inside the six-hour window. A separate regression
+then the launch art silently upgrades the same card inside the post-delivery window. A separate regression
 checks that a broken program pin does not prevent trying the existing program lookup, and that
 nonnumeric Endfield identities remain guarded. These mocks do not prove any of those synthetic
 launcher assets existed, when actual assets first appeared, or production delivery behavior. Current

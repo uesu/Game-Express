@@ -1064,7 +1064,7 @@ def test_zzz_34_sample_fallback_stale_background_and_silent_art_upgrade():
         assert entry["media_tier"] == 4 and entry["media_url"] == program
 
         # A verified, version-labelled launch image becomes available inside the
-        # six-hour window: edit the same message silently, preserving its mention.
+        # post-delivery window: edit the same message silently, preserving its mention.
         ctx.now += 600
         ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
         new_info = {"U5hbdsT9W7": [{"id": "new", "background": new, "video": "",
@@ -1075,6 +1075,108 @@ def test_zzz_34_sample_fallback_stale_background_and_silent_art_upgrade():
         assert _gallery_urls(ctx.webhook.edits[0][1]) == [new]
         assert ctx.webhook.edits[0][1]["allowed_mentions"] == {"parse": [], "roles": [PING]}
         assert entry["media_tier"] == 2 and entry["media_url"] == new
+
+
+def test_media_window_24_hours_is_independent_of_timing_window_and_keeps_posted_metadata():
+    program = "https://pbs.twimg.com/media/window-test.jpg?name=orig"
+    video = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/03/window-test.mp4"
+    binfo = {"gopR6Cufr3": [{"id": "launch-72", "video": video, "background": "",
+                             "links": ["https://hoyo.link/v7.2"]}]}
+    assert maintenance.ACTIVE_WINDOW_S == 12 * 3600
+    assert maintenance.LATE_MEDIA_EDIT_WINDOW_S == 24 * 3600
+    # Every case is a separately posted card with a fixed posted_at; +24h is inclusive.
+    for offset in (6 * 3600 + 1, 12 * 3600 + 1, 24 * 3600, 24 * 3600 + 1):
+        with tempfile.TemporaryDirectory() as directory:
+            ctx = _gi_ctx(Path(directory) / "state.json", GI_PRE + offset)
+            ctx.fetcher = _Fetcher(available=[program, video])
+            rec = ctx.state.maintenance_record("genshin")
+            rec["seeded_at"] = GI_PRE - 3600
+            # The posted observed time intentionally differs from the new official time.
+            entry = {"status": "posted", "ts": GI_PRE - 300, "posted_at": GI_PRE,
+                     "message_id": "preload", "provenance": "observed", "media_tier": 4,
+                     "media_url": program, "edit_attempts": 0, "edit_count": 0}
+            rec["versions"] = {"7.2": {"preload": entry}}
+            ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
+            with patch.object(launcher_mod, "hoyoplay_basic_info", new=AsyncMock(return_value=binfo)) as basic:
+                asyncio.run(maintenance.run(ctx))
+            assert not ctx.webhook.sends
+            if offset <= maintenance.LATE_MEDIA_EDIT_WINDOW_S:
+                assert len(ctx.webhook.edits) == 1 and basic.await_count == 1
+                payload = ctx.webhook.edits[0][1]
+                assert _gallery_urls(payload) == [video]
+                assert payload["allowed_mentions"] == {"parse": [], "roles": [PING]}
+                if offset > maintenance.ACTIVE_WINDOW_S:
+                    assert entry["ts"] == GI_PRE - 300 and entry["provenance"] == "observed"
+                    assert "Observed available" in _flat(payload)
+                    assert f"<t:{GI_PRE - 300}:f>" in _flat(payload)
+                    assert entry["edit_count"] == 1 and not entry.get("timing_edit_count")
+            else:
+                assert not ctx.webhook.edits and basic.await_count == 0
+                assert entry["media_tier"] == 4 and entry["media_url"] == program
+
+    # A media-only update after 12 hours must not silently apply a newly changed
+    # maintenance end time, even though the new plan has an official value.
+    with tempfile.TemporaryDirectory() as directory:
+        ctx = _gi_ctx(Path(directory) / "state.json", GI_START + 13 * 3600)
+        ctx.fetcher = _Fetcher(available=[program, video])
+        rec = ctx.state.maintenance_record("genshin")
+        rec["seeded_at"] = GI_PRE - 3600
+        old_end = GI_END + 3600
+        entry = {"status": "posted", "ts": GI_START, "end_ts": old_end, "posted_at": GI_START,
+                 "message_id": "maintenance", "provenance": "official", "media_tier": 4,
+                 "media_url": program, "edit_attempts": 0, "edit_count": 0}
+        rec["versions"] = {"7.2": {"preload": {"status": "seeded", "ts": GI_PRE}, "maintenance": entry}}
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
+        _run(ctx, binfo)
+        assert not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        payload = ctx.webhook.edits[0][1]
+        assert _gallery_urls(payload) == [video]
+        assert f"<t:{old_end}:t>" in _flat(payload) and f"<t:{GI_END}:t>" not in _flat(payload)
+        assert entry["end_ts"] == old_end and entry["edit_count"] == 1
+        assert not entry.get("timing_edit_count")
+
+
+def test_media_window_after_twelve_hours_still_respects_failure_and_edit_caps():
+    video = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/03/window-test.mp4"
+    binfo = {"gopR6Cufr3": [{"id": "launch-72", "video": video, "background": "",
+                             "links": ["https://hoyo.link/v7.2"]}]}
+    for attempts, edits in ((maintenance.MAX_LATE_MEDIA_ATTEMPTS, 0), (0, maintenance.MAX_LATE_EDITS)):
+        with tempfile.TemporaryDirectory() as directory:
+            ctx = _gi_ctx(Path(directory) / "state.json", GI_PRE + 13 * 3600)
+            ctx.fetcher = _Fetcher(available=[video])
+            rec = ctx.state.maintenance_record("genshin")
+            rec["seeded_at"] = GI_PRE - 3600
+            entry = {"status": "posted", "ts": GI_PRE, "posted_at": GI_PRE,
+                     "message_id": "preload", "provenance": "official", "media_tier": 5,
+                     "media_url": "", "edit_attempts": attempts, "edit_count": edits}
+            rec["versions"] = {"7.2": {"preload": entry}}
+            ctx.webhook = ScriptedWebhook([], [])
+            with patch.object(launcher_mod, "hoyoplay_basic_info", new=AsyncMock(return_value=binfo)) as basic:
+                asyncio.run(maintenance.run(ctx))
+            assert not ctx.webhook.sends and not ctx.webhook.edits and basic.await_count == 0
+            assert entry["edit_attempts"] == attempts and entry["edit_count"] == edits
+
+    # A failed edit must not lock in the candidate or change the displayed
+    # provenance; a later successful retry uses the separate media budget.
+    with tempfile.TemporaryDirectory() as directory:
+        ctx = _gi_ctx(Path(directory) / "state.json", GI_PRE + 13 * 3600)
+        ctx.fetcher = _Fetcher(available=[video])
+        rec = ctx.state.maintenance_record("genshin")
+        rec["seeded_at"] = GI_PRE - 3600
+        entry = {"status": "posted", "ts": GI_PRE - 600, "posted_at": GI_PRE,
+                 "message_id": "preload", "provenance": "estimated", "estimate_source": "test estimate",
+                 "media_tier": 5, "media_url": "", "edit_attempts": 0, "edit_count": 0}
+        rec["versions"] = {"7.2": {"preload": entry}}
+        ctx.webhook = ScriptedWebhook([SendResult(False, 500, error="upstream"), SendResult(True, 200)], [])
+        _run(ctx, binfo)
+        assert entry["edit_attempts"] == 1 and entry["edit_count"] == 0
+        assert entry["media_tier"] == 5 and not rec["versions"]["7.2"].get("launch_media", {}).get("locked")
+        _run(ctx, binfo)
+        assert len(ctx.webhook.edits) == 2 and not ctx.webhook.sends
+        assert entry["edit_attempts"] == 0 and entry["edit_count"] == 1 and entry["media_tier"] == 1
+        assert entry["provenance"] == "estimated" and entry["ts"] == GI_PRE - 600
+        assert "Estimated (test estimate)" in _flat(ctx.webhook.edits[1][1])
+        assert not entry.get("timing_edit_count")
 
 
 if __name__ == "__main__":

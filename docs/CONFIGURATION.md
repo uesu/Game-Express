@@ -1032,10 +1032,12 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   the version's launch window), then the legacy slot; the carousel is fetched only inside that
   existing window gate. CN is deliberately unused. Launch version identity is
   separated from selected tier so prompt initial artwork posts can silently `PATCH` to
-  matching-version launch video inside `LATE_MEDIA_EDIT_WINDOW_S` (`6 h` / `21,600 s`) while
-  rejecting Phase II swaps. Signed Kuro `?auth_key=…` URLs keep query parameters intact and expire.
+  qualifying launch video inside `LATE_MEDIA_EDIT_WINDOW_S` (`24 h` / `86,400 s`), subject to
+  version and launch-lock safeguards. Unlabelled launcher identity may still be heuristic, not proof
+  against every stale or Phase II asset. Signed Kuro `?auth_key=…` URLs keep query parameters intact and expire.
 - **Exact post-delivery refresh & retry bounds (`gamexpress/maintenance.py`):**
-  - *Time window:* strictly `0 <= now - posted_at <= LATE_MEDIA_EDIT_WINDOW_S` (`6 * 3600 = 21,600 s` / `6 h` from `posted_at`); polls after `6 h` perform `0` health checks, `0` candidate lookups, and `0` `PATCH` edits.
+  - *Time window:* `0 <= now - posted_at <= LATE_MEDIA_EDIT_WINDOW_S` (`24 * 3600 = 86,400 s` / `24 h` from `posted_at`, inclusive). Afterward that milestone gets no media health checks, candidate lookups or media `PATCH` edits. The normal official timing-correction window remains 12 hours; a media-only edit preserves the posted timing and provenance. Separate server-reopening handling remains unchanged.
+  - *Rollout and cost:* already-posted eligible cards younger than 24 hours can become eligible for media checks again on the first run after deployment, including cards whose old six-hour window had expired. No repost or new ping is needed. This extends the period of source requests and exposure to transient CDN failures and imperfect version attribution; the budgets and safeguards below still apply.
   - *Failed-edit limit (`MAX_LATE_MEDIA_ATTEMPTS = 3`):* counts only failed `ctx.webhook.edit(...)` calls (`not res.ok`), tracked in `entry["edit_attempts"]`; read-only checks do not increment it, and reaching `3` stops further checks/edits for that milestone.
   - *Counter reset:* only a succeeding `ctx.webhook.edit(...)` (`res.ok is True`) resets `entry["edit_attempts"] = 0` and commits the staged state.
   - *Check cadence:* evaluated at most once per scheduled `maintenance.run(ctx)` execution (operator-selected poll schedule — no in-run loops), memoized per run (`verified_cache`) so each distinct URL is checked at most once per poll (`0` HTTP checks on already-expired `auth_key=` timestamps), and skipping `hoyoplay_basic_info` completely when `cur_tier == 1` is healthy and no authoritative timestamp upgrade applies.

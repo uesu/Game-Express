@@ -27,10 +27,10 @@ Design guarantees:
       5. Omit gallery cleanly
   * Launch/version identity is separated from selected media tier:
       - Matching-version launch video upgrades an initial artwork/fallback post silently via
-        webhook `PATCH` inside `LATE_MEDIA_EDIT_WINDOW_S` (`6 h`) without reposting or re-pinging.
+        webhook `PATCH` inside `LATE_MEDIA_EDIT_WINDOW_S` (`24 h`) without reposting or re-pinging.
       - Expiring/unusable selected media supports corroborated same-asset signed URL renewal
         (never bare host/path equality alone) or safe fallback to matching-version artwork /
-        omitted media within `LATE_MEDIA_EDIT_WINDOW_S` (`6 h`), capped at `MAX_LATE_MEDIA_ATTEMPTS = 3`
+        omitted media within `LATE_MEDIA_EDIT_WINDOW_S` (`24 h`), capped at `MAX_LATE_MEDIA_ATTEMPTS = 3`
         consecutive failed `PATCH` attempts (reset on `res.ok`) and `MAX_LATE_EDITS = 6` total
         succeeded `PATCH` updates per posted milestone.
       - Failed edits never persist false replacement state or emit duplicate announcements.
@@ -59,7 +59,7 @@ from .textutil import find_version, version_key
 log = logging.getLogger("gamexpress.maintenance")
 
 ACTIVE_WINDOW_S = 12 * 3600           # deliver announcements within 12h of milestone start
-LATE_MEDIA_EDIT_WINDOW_S = 6 * 3600   # post-delivery check/edit window: 6h (21,600s) from posted_at
+LATE_MEDIA_EDIT_WINDOW_S = 24 * 3600  # post-delivery check/edit window: 24h (86,400s) from posted_at
 MAX_LATE_MEDIA_ATTEMPTS = 3           # max consecutive failed PATCH attempts (`edit_attempts`, reset on res.ok)
 MAX_LATE_EDITS = 6                    # hard cap on total succeeded silent PATCH updates (`edit_count`)
 LAUNCH_MEDIA_MAX_AFTER_S = 7 * 86400  # >7d after maintenance start belongs to mid-patch / Phase II
@@ -1686,7 +1686,7 @@ async def _run_game_maintenance(
                         edit_count = int(entry.get("edit_count") or 0)
                         in_media_window = 0 <= ctx.now - posted_at <= LATE_MEDIA_EDIT_WINDOW_S
                         in_timing_window = 0 <= ctx.now - posted_at <= ACTIVE_WINDOW_S
-                        if status == "posted" and msg_id and in_timing_window:
+                        if status == "posted" and msg_id and (in_timing_window or in_media_window):
                             expected_end = int(end_ts) if (kind == "maintenance" and end_ts) else None
                             end_ts_shifted = (
                                 kind == "maintenance"
@@ -1710,7 +1710,7 @@ async def _run_game_maintenance(
                             timing_edits = int(entry.get("timing_edit_count") or 0)
                             media_allowed = attempts < MAX_LATE_MEDIA_ATTEMPTS and edit_count < MAX_LATE_EDITS
                             timing_allowed = timing_attempts < MAX_LATE_MEDIA_ATTEMPTS and timing_edits < MAX_LATE_EDITS
-                            auth_ts_upgrade = auth_ts_upgrade and timing_allowed
+                            auth_ts_upgrade = auth_ts_upgrade and timing_allowed and in_timing_window
                             cur_url_unusable = False
                             if media_allowed and in_media_window and cur_tier in (1, 2, 3, 4) and cur_url:
                                 verify_current = _verify_launch_video if cur_tier == 1 else _verify_url
@@ -1764,15 +1764,17 @@ async def _run_game_maintenance(
                                         kind,
                                         start_ts=effective_ts,
                                         end_ts=(
-                                            (entry.get("end_ts") if entry.get("end_actual") else end_ts)
+                                            (end_ts if auth_ts_upgrade and not entry.get("end_actual")
+                                             else entry.get("end_ts"))
                                             if kind == "maintenance" else None
                                         ),
                                         ping=ping,
                                         media_url=new_url,
                                         additional_media_url=entry.get("additional_media_url") or None,
-                                        estimated=is_est,
-                                        estimate_source=est_src,
-                                        observed=is_obs and not auth_ts_upgrade,
+                                        estimated=is_est if auth_ts_upgrade else entry.get("provenance") == "estimated",
+                                        estimate_source=(est_src if auth_ts_upgrade else
+                                                         entry.get("estimate_source", est_src)),
+                                        observed=False if auth_ts_upgrade else entry.get("provenance") == "observed",
                                     )
                                     res = await ctx.webhook.edit(hook, msg_id, edit_card)
                                     if res.ok:
@@ -1782,6 +1784,7 @@ async def _run_game_maintenance(
                                         entry["ts"] = effective_ts
                                         if auth_ts_upgrade:
                                             entry["provenance"] = prov_tag
+                                            entry["estimate_source"] = est_src if is_est else ""
                                             if kind == "maintenance" and not entry.get("end_actual"):
                                                 entry["end_ts"] = expected_end
                                         entry["edited_at"] = ctx.now
@@ -1903,6 +1906,7 @@ async def _run_game_maintenance(
                     "ts": int(start_ts),
                     "end_ts": int(end_ts) if (kind == "maintenance" and end_ts) else None,
                     "provenance": prov_tag,
+                    "estimate_source": est_src if is_est else "",
                     "posted_at": ctx.now,
                     "message_id": result.message_id,
                     "media_tier": media_tier,
