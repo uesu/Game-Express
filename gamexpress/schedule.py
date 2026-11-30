@@ -1358,6 +1358,76 @@ def assign_silver_launch_identity(game: Game, extracts: list[Extract]) -> None:
             e.version = SILVER_LAUNCH_ID
 
 
+def assign_prelaunch_programs(game: Game, extracts: list[Extract], records: dict,
+                              live: str | None, pre: str | None, now: int, notes: list[str]) -> list[Extract]:
+    """Track strictly announced, unnumbered HNA/ANANTA programs without inventing 1.0.
+
+    Only the exact existing announcement URL identifies the same program;
+    a different post is ambiguous while that record exists, even at the same time.
+    Do not join maintenance, banners, or versioned records by launch proximity.
+    """
+    if game.key not in ("hna", "ananta"):
+        return extracts
+    records = records if isinstance(records, dict) else {}
+    anonymous = {k: r for k, r in records.items()
+                 if isinstance(k, str) and re.fullmatch(r"program:[0-9]{10}", k) and isinstance(r, dict)}
+    prelaunch = game.prelaunch_program_identity and not game.released and not live and not pre
+    if not prelaunch and not anonymous:
+        return extracts
+    def data(record):
+        return record.get("data") if isinstance(record.get("data"), dict) else {}
+    numeric_records = any(version_key(k) != (0, 0) for k in records if isinstance(k, str))
+    numbered = [e for e in extracts if e.kind == "program" and e.version and e.item.official]
+    prospective = [e for e in extracts if e.kind == "program" and not e.version and e.item.official
+                   and e.item.url and is_program_announcement(game, e.item.text, e.item.title)
+                   and type(e.fields.get("program_ts")) is int]
+    prospective_times = {e.fields["program_ts"] for e in prospective}
+    prospective_urls = {e.item.url for e in prospective}
+    accepted: list[Extract] = []
+    for e in extracts:
+        if e.kind != "program" or (e.version and not anonymous):
+            accepted.append(e)
+            continue
+        if not e.item.official or not is_program_announcement(game, e.item.text, e.item.title):
+            continue
+        air = e.fields.get("program_ts")
+        if (type(air) is not int or not TS_MIN <= air <= TS_MAX or not e.item.url
+                or type(e.item.published_ts) is not int or not 0 < e.item.published_ts <= now + 3600):
+            continue
+        same_url = {v for v, r in anonymous.items() if data(r).get("source_url") == e.item.url}
+        if len(same_url) > 1:
+            notes.append(f"⚠️ {game.short}: multiple program records share an announcement; held")
+            continue
+        if same_url:
+            identity = next(iter(same_url))
+            if e.version and e.version in records and e.version != identity:
+                notes.append(f"⚠️ {game.short}: numbered and unnumbered program records collide; held")
+                continue
+            e.version = identity
+            accepted.append(e)
+            continue
+        if e.version:
+            if anonymous:
+                notes.append(f"⚠️ {game.short}: numbered program may duplicate an unnumbered card; held")
+                continue
+            accepted.append(e)
+            continue
+        if prelaunch and not numeric_records and not numbered:
+            correction = _SILVER_PREVIEW_CORRECTION.search(e.item.full)
+            dates = {d.ts for d in find_datetimes(e.item.full, e.item.published_ts)}
+            if anonymous or correction or len(prospective_times) > 1 or len(prospective_urls) > 1 or dates != {air}:
+                notes.append(f"⚠️ {game.short}: unnumbered program may be a correction or another program; held")
+                continue
+            e.version = f"program:{air}"
+        else:
+            # Do not use generic 3-hour proximity against a numbered record or
+            # an unrelated anonymous card, even after its broadcast has aired.
+            notes.append(f"⚠️ {game.short}: unnumbered program has no exact existing identity; held")
+            continue
+        accepted.append(e)
+    return accepted
+
+
 def valid_version_identity(game: Game, version: str) -> bool:
     if game.key == "silverpalace" and version == SILVER_LAUNCH_ID:
         return True
@@ -2345,15 +2415,23 @@ def version_extracts(ctx, game: Game, log_missing: bool = False) -> dict[str, li
         maint_versions = maint.get("versions") if isinstance(maint, dict) else {}
         assign_endfield_identities(game, extracts, records, (ctx.overrides or {}).get(game.key), maint_versions)
     assign_silver_launch_identity(game, extracts)
+    if game.key in ("hna", "ananta"):
+        extracts = assign_prelaunch_programs(game, extracts, records, live, vinfo.get("pre"), ctx.now, ctx.report)
     infer_versions(extracts, live, records, pre=vinfo.get("pre"))
     by_version: dict[str, list[Extract]] = {}
     for e in extracts:
+        if (game.key in ("hna", "ananta") and e.kind != "program" and e.version
+                and e.version.startswith("program:")):
+            # The generic inference path can use name/date proximity, which is
+            # not enough to bind a maintenance or banner notice to this card.
+            continue
         if not e.version:
             if log_missing:
                 log.info("[%s] %s item %s has no version yet — waiting for another source",
                          game.key, e.kind, e.item.url)
             continue
-        if live and not (game.key in ("endfield", "silverpalace") and version_key(e.version) == (0, 0)) and version_key(e.version) < version_key(live):
+        if live and not (game.key in ("endfield", "silverpalace", "hna", "ananta")
+                         and version_key(e.version) == (0, 0)) and version_key(e.version) < version_key(live):
             continue
         by_version.setdefault(e.version, []).append(e)
     return by_version
@@ -2860,6 +2938,9 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
             if game.key == "silverpalace" and version == SILVER_LAUNCH_ID:
                 _silver_preview_correction(data, prov, program_items, now, put, notes)
             if pinned is not None:
+                if (game.key in ("hna", "ananta") and version.startswith("program:")
+                        and pinned.fields.get("program_ts") != data.get("program_ts") and notes is not None):
+                    notes.append(f"⚠️ {game.short}: same-post program time changed without ordered revision evidence; held")
                 for k in ("version_name", "youtube_video"):
                     put(k, pinned.fields.get(k), pinned.item.source, pinned.item.published_ts)
                 if not data.get("images") and pinned.fields.get("images"):
@@ -3091,6 +3172,8 @@ async def gather_banner_search(ctx, game: Game, records: dict, by_version: dict)
     live = (ctx.versions.get(game.key) or {}).get("live")
     due = []
     for ver, rec in records.items():
+        if game.key in ("hna", "ananta") and ver.startswith("program:"):
+            continue  # title search cannot prove which anonymous program owns a banner
         if live and version_key(ver) < version_key(live):
             continue                                  # older cards are frozen history
         data = rec.get("data")
@@ -3354,10 +3437,13 @@ async def _handle_version(ctx, game: Game, ver: str, extracts: list[Extract], re
     s, now = ctx.settings, ctx.now
     record = records.setdefault(ver, {"status": "new", "first_seen": now})
     notes: list[str] = []
-    wiki = await gather_wiki_lineup(ctx, game, ver, record)
-    data = merge(game, ver, extracts, record, override, live_info, now, notes, estimates, media,
-                 banner_feed, lead_h=observed_lead_h(records), records=records, wiki=wiki,
-                 calendar=(record.get("calendar") or {}).get("banners"))
+    anonymous_prelaunch = game.key in ("hna", "ananta") and ver.startswith("program:")
+    wiki = None if anonymous_prelaunch else await gather_wiki_lineup(ctx, game, ver, record)
+    data = merge(game, ver, extracts, record, override, live_info, now, notes,
+                 None if anonymous_prelaunch else estimates, media,
+                 None if anonymous_prelaunch else banner_feed, lead_h=observed_lead_h(records),
+                 records={} if anonymous_prelaunch else records, wiki=wiki,
+                 calendar=None if anonymous_prelaunch else (record.get("calendar") or {}).get("banners"))
     _persist_live_program_seed(ctx, game, ver, data, now)
     ctx.report.extend(notes)
     before = record.get("data") or {}      # merge() copies; record["data"] is reassigned below

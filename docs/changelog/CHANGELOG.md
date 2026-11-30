@@ -11,9 +11,13 @@
   rescheduling text is synthetic and actual publisher vocabulary remains unverified. No Silver
   codes, maintenance alerts or production switches are enabled; real source coverage and routes
   need review.
-- Preserve candidate-news opt-in validation when its game is registered for schedule. Record
-  HNA/ANANTA prelaunch configuration and relevant merged Game-Express / News-Express history;
-  existing configuration and historical tests do not prove actual per-game delivery.
+- Preserve candidate-news opt-in validation when its game is registered for schedule. Add a
+  default-off experimental nonnumeric HNA/ANANTA prelaunch program identity, same-card retention for the exact announcement,
+  and conservative holds for ambiguous times/collisions; no invented 1.0, date-proximity notice
+  binding, or unordered same-post correction. Keep nonnumeric announcement lookups from attaching
+  unrelated posts. Examples are hypothetical; actual source coverage and later-notice association
+  still need verification. Record relevant merged Game-Express / News-Express history; existing
+  configuration and historical tests do not prove actual per-game delivery.
 - Offline tests cover the publisher's preview wording/time, quiet bootstrap, primary/mirror sends,
   edits, replay, conservative notice association and routing isolation. Synthetic notices are not
   source evidence. The supplied ZZZ Monitor #7820/#7821 and screenshots document a preload post,

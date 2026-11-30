@@ -162,9 +162,11 @@ async def find_program(ctx, g: Game, ver: str) -> dict | None:
       4. feed mirror its RSS/Atom mirror (Kuro's site is a JS build the scraper cannot read).
 
     -> {'url','title','images','youtube','text','ts','program_ts','source'} or None."""
-    if g.key == "endfield" and ver.startswith(("name:", "program:")):
+    if ((g.key == "endfield" and ver.startswith(("name:", "program:")))
+            or (g.key in ("hna", "ananta") and ver.startswith("program:"))
+            or (g.key == "silverpalace" and ver == schedule.SILVER_LAUNCH_ID)):
         # Generic lookup matches version-less tweets by wording and could attach
-        # another named update's program to this identity.
+        # an unrelated announcement to this nonnumeric identity.
         return None
     now = ctx.now
     source_url = ""

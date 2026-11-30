@@ -119,14 +119,21 @@ or actual channel delivery. HNA's previously observed gid 9 returned zero parsed
 structured Feature 3 news remains inactive, not equivalent to the candidate-news path. HNA launcher
 and extra code sources are deliberately deferred in its config pending launch/source evidence; no
 launch clocks or cadence should be invented. The existing prelaunch maintenance fallback for HNA and
-ANANTA can use 1.0; that historical behavior is not proof a publisher has named that version. In
-contrast, **schedule** has no such fallback: offline hypothetical unnumbered timed programs for either
-game are parsed but are not grouped into a card when there is no live version or matching record.
-This is a concrete prelaunch readiness gap, not evidence either publisher has actually made such an
-announcement. Do not make up 1.0 to close it: a stable unnumbered identity, safe later association,
-real publisher examples and rollout review are still required. In #7820/#7821 the maintenance
-selection excludes both HNA and ANANTA, and their dedicated maintenance secret names do not appear
-in that run's masked bundle.
+ANANTA can use 1.0; that historical behavior is not proof a publisher has named that version.
+For **schedule**, an experimental `prelaunch_program_identity` game flag (shipped **false** for both
+HNA and ANANTA) enables a strictly identified official unnumbered prelaunch program to receive an
+internal `program:<air-time>` key rather than inventing 1.0. With the flag off, the original gap
+remains. It preserves the existing identity when the same announcement URL reappears (even if it
+later names a version). A changed time on the same URL is held without ordered revision evidence;
+a different announcement URL while an anonymous record exists, multiple prospective URLs or air
+times, or a numbered card collision is held for review rather than duplicated, even after it airs.
+Cross-platform copies and unrelated later programs may therefore require operator review. Maintenance and banner
+notices are **not** joined to that card by launch-date proximity, and the anonymous key is not a
+Feature 4 version. These are narrow, offline-tested protections using hypothetical announcements,
+not proof of actual publisher wording or complete later-notice association. A reviewed, evidenced
+association and real source and route checks are still needed; the first-run silent seed also applies.
+In #7820/#7821 the maintenance selection excludes both HNA and ANANTA, and their dedicated
+maintenance secret names do not appear in that run's masked bundle.
 
 Cross-repository review: News-Express [#160](https://github.com/uesu/News-Express/pull/160) added the
 three games' social/relay targets, [#161](https://github.com/uesu/News-Express/pull/161) split Devvit

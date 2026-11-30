@@ -301,7 +301,7 @@ def _emoji_of(value) -> dict | None:
 def _display_version(game: Game, version: str) -> str:
     if game.key == "endfield" and version.startswith("name:"):
         return version[5:]
-    if game.key == "endfield" and version.startswith("program:"):
+    if game.key in ("endfield", "hna", "ananta") and version.startswith("program:"):
         return "Upcoming"
     return version
 
@@ -317,6 +317,8 @@ def program_title(game: Game, d: dict) -> str:
     if game.key == "silverpalace" and d.get("version") == "launch:official-preview":
         return f"{game.name} Official Launch Special Preview"
     program = d.get("program_name") or game.program_label
+    if game.key in ("hna", "ananta") and str(d.get("version") or "").startswith("program:"):
+        return f"{game.name} {program}"
     return game.card.title.format(game=game.name, version=_schedule_display_version(game, d), program=program,
                                   version_name=d.get("version_name") or "").strip()
 

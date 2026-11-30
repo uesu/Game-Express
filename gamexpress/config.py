@@ -1030,6 +1030,7 @@ class Game:
     # monitored for announcements, it just has no real codes to fetch, so the test bench checks
     # its card with sample data (`test-card --unlaunched`, see __main__.sample_payloads).
     released: bool = True
+    prelaunch_program_identity: bool = False  # experimental unnumbered HNA/ANANTA program tracking
     icon: str = ""
     hoyolab_gid: int | None = None
     c3kay_feed: str = ""
@@ -1084,6 +1085,7 @@ def load_games(path: Path | None = None) -> dict[str, Game]:
             short=g.get("short", key.upper()),
             enabled=bool(g.get("enabled", True)),
             released=bool(g.get("released", True)),
+            prelaunch_program_identity=g.get("prelaunch_program_identity") is True,
             color=int(g.get("color", defaults.get("color", DEFAULT_COLOR))),
             icon=g.get("icon", ""),
             hoyolab_gid=hl.get("gid"),

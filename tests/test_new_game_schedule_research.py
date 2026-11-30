@@ -1919,19 +1919,300 @@ def test_zzz_observed_screenshot_preload_estimate_upgrades_from_official_notice(
             assert not ctx.errors and not ctx.webhook.sends and not ctx.webhook.edits
 
 
-def test_hna_ananta_unversioned_prelaunch_program_is_not_yet_trackable():
+def test_hna_ananta_unversioned_prelaunch_program_has_noninvented_identity():
     from test_smoke import make_ctx
 
-    # Prospective examples only. Without a version or matching existing record,
-    # schedule cannot safely join later notices to a newly invented 1.0.
+    # Prospective examples only, not real publisher announcements.
     cases = (("hna", "Honkai: Nexus Anima Special Program"), ("ananta", "ANANTA Livestream"))
     for key, headline in cases:
         post = item(key, "", f"{headline}\nThe {headline} will air on 2027/01/10 19:00 (UTC+8).",
                     published="2027-01-01T00:00:00")
-        extracted = schedule.extract(GAMES[key], post)
+        game = replace(GAMES[key], prelaunch_program_identity=True)
+        extracted = schedule.extract(game, post)
         assert extracted and extracted.kind == "program" and extracted.fields["program_ts"]
         assert extracted.version is None
         with tempfile.TemporaryDirectory() as tmp:
             ctx = make_ctx(Path(tmp) / "state.json", items={key: [post]}, now=ts("2027-01-01T01:00:00"))
-            ctx.games = [GAMES[key]]
-            assert schedule.version_extracts(ctx, GAMES[key]) == {}
+            ctx.games = [game]
+            identity = f"program:{ts('2027-01-10T11:00:00')}"
+            assert schedule.version_extracts(ctx, GAMES[key]) == {}  # shipped flag is off
+            assert set(schedule.version_extracts(ctx, game)) == {identity}
+            assert cards.program_title(GAMES[key], {"version": identity, "program_name": GAMES[key].program_label}) == f"{GAMES[key].name} {GAMES[key].program_label}"
+            assert not schedule.valid_version_identity(GAMES[key], identity)  # not a maintenance version
+
+
+def test_prelaunch_programs_post_mirror_edit_hold_and_deduplicate():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    cases = (("hna", "Honkai: Nexus Anima Special Program"), ("ananta", "ANANTA Livestream"))
+    for key, name in cases:
+        game = replace(GAMES[key], prelaunch_program_identity=True)
+        headline = f"{name}\nThe {name} will air on 2027/01/10 19:00 (UTC+8)."
+        post = replace(item(key, "", headline, published="2027-01-01T00:00:00"),
+                       url=f"https://x.com/example/status/{'2' * 19}")
+        identity = f"program:{ts('2027-01-10T11:00:00')}"
+        mirror = "https://discord.com/api/webhooks/222222222222222222/token"
+        opts = {"DISCORD_WEBHOOK_SCHEDULE": HOOK, f"DISCORD_WEBHOOK_SCHEDULE_MIRROR_{key.upper()}": mirror}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            ctx = make_ctx(path, items={key: []}, now=ts("2026-12-31T23:55:00"), **opts)
+            ctx.games = [game]
+            ctx.reachable[key] = True
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.webhook.sent
+            ctx.state.save()
+            ctx = make_ctx(path, items={key: [post]}, now=ts("2027-01-01T00:10:00"), **opts)
+            ctx.games = [game]
+            ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="primary"),
+                                               SendResult(True, 200, message_id="mirror")])
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.errors and len(ctx.webhook.sends) == 2
+            assert "1.0" not in json.dumps(ctx.webhook.sends)
+            assert game.name in json.dumps(ctx.webhook.sends)
+            assert ctx.webhook.sends[1]["allowed_mentions"] == {"parse": []}
+            assert set(ctx.state.schedule_records(key)) == {identity}
+            ctx.state.save()
+            # Same announcement gains artwork; both existing copies are edited once.
+            with_art = replace(post, images=["https://pbs.twimg.com/media/example.jpg"])
+            ctx = make_ctx(path, items={key: [with_art]}, now=ts("2027-01-01T00:20:00"), **opts)
+            ctx.games = [game]
+            ctx.webhook = ScriptedWebhook([SendResult(True, 200), SendResult(True, 200)])
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 2
+            assert "https://pbs.twimg.com/media/example.jpg" in json.dumps(ctx.webhook.edits)
+            ctx.state.save()
+            ctx = make_ctx(path, items={key: [with_art]}, now=ts("2027-01-01T00:30:00"), **opts)
+            ctx.games = [game]
+            ctx.webhook = ScriptedWebhook([])
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.webhook.edits and not ctx.webhook.sends and not ctx.errors
+            # Same-URL time edit is held because the mirror provides no ordered revision.
+            edited = replace(with_art, text=headline.replace("19:00", "20:00"))
+            ctx = make_ctx(path, items={key: [edited]}, now=ts("2027-01-01T00:40:00"), **opts)
+            ctx.games = [game]
+            ctx.webhook = ScriptedWebhook([])
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.webhook.edits and not ctx.webhook.sends
+            assert any("ordered revision evidence" in note for note in ctx.report)
+            assert ctx.state.schedule_records(key)[identity]["data"]["program_ts"] == ts("2027-01-10T11:00:00")
+            # A different, potentially rescheduled time cannot open a second card.
+            new_url = replace(edited, id="another", url=f"https://x.com/example/status/{'3' * 19}")
+            ctx = make_ctx(path, items={key: [new_url]}, now=ts("2027-01-01T00:50:00"), **opts)
+            ctx.games = [game]
+            ctx.webhook = ScriptedWebhook([])
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.webhook.edits and not ctx.webhook.sends
+            assert any("may be a correction" in note for note in ctx.report)
+            assert set(ctx.state.schedule_records(key)) == {identity}
+
+
+def test_prelaunch_identity_conflicts_seed_and_lookups_fail_closed():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import runner
+
+    for key, name in (("hna", "Honkai: Nexus Anima Special Program"), ("ananta", "ANANTA Livestream")):
+        game = replace(GAMES[key], prelaunch_program_identity=True)
+        post = item(key, "", f"{name}\nThe {name} will air on 2027/01/10 19:00 (UTC+8).",
+                    published="2027-01-01T00:00:00")
+        identity = f"program:{ts('2027-01-10T11:00:00')}"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            ctx = make_ctx(path, items={key: [post]}, now=ts("2027-01-01T01:00:00"), DISCORD_WEBHOOK_SCHEDULE=HOOK)
+            ctx.games = [game]
+            ctx.reachable[key] = True
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.webhook.sent and ctx.state.schedule_records(key)[identity]["status"] == "seeded"
+            ctx.state.save()
+            ctx = make_ctx(path, items={key: [post]}, now=ts("2027-01-01T01:10:00"), DISCORD_WEBHOOK_SCHEDULE=HOOK)
+            ctx.games = [game]
+            asyncio.run(schedule.run(ctx))
+            assert not ctx.webhook.sent
+            assert asyncio.run(runner.find_program(ctx, game, identity)) is None
+            # A numbered post for the same event, but a different URL, is held
+            # instead of making a second delivery or silently merging records.
+            numbered = replace(post, text=post.text.replace(name, name + " Version 1.0"),
+                               url="https://example.com/different")
+            ctx.items[key] = [numbered]
+            assert schedule.version_extracts(ctx, game) == {}
+            assert any("may duplicate" in note for note in ctx.report)
+        # Competing unnumbered times on first observation do not open two cards.
+        second = replace(post, id="other", url="https://example.com/other",
+                         text=post.text.replace("19:00", "20:00"))
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(Path(tmp) / "state.json", items={key: [post, second]}, now=ts("2027-01-01T01:00:00"))
+            ctx.games = [game]
+            assert schedule.version_extracts(ctx, game) == {}
+            assert any("may be a correction" in note for note in ctx.report)
+            ctx.items[key] = [post, replace(post, id="another", url="https://example.com/another")]
+            assert schedule.version_extracts(ctx, game) == {}  # matching times do not prove identity
+
+
+def test_prelaunch_identity_same_url_survives_numeric_and_live_without_automatic_notice_join():
+    from test_smoke import make_ctx
+
+    for key, headline in (("hna", "Honkai: Nexus Anima Special Program"), ("ananta", "ANANTA Livestream")):
+        game = replace(GAMES[key], prelaunch_program_identity=True)
+        post = item(key, "", f"{headline}\nThe {headline} will air on 2027/01/10 19:00 (UTC+8).",
+                    published="2027-01-01T00:00:00")
+        identity = f"program:{ts('2027-01-10T11:00:00')}"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            ctx = make_ctx(path, items={key: [post]}, now=ts("2027-01-01T01:00:00"))
+            ctx.games = [game]
+            asyncio.run(schedule.run(ctx))
+            recs = ctx.state.schedule_records(key)
+            assert identity in recs
+            # The exact announcement is later edited to mention a numeric version.
+            # Retain the existing delivery identity even after live data appears.
+            numeric = replace(post, text=post.text.replace(headline, headline + " Version 1.0"))
+            ctx.items[key] = [numeric]
+            ctx.versions[key] = {"live": "1.0"}
+            assert set(schedule.version_extracts(ctx, game)) == {identity}
+            recs["1.0"] = {"status": "posted", "data": {"version": "1.0"}}
+            assert schedule.version_extracts(ctx, game) == {}
+            assert any("records collide" in note for note in ctx.report)
+            # An unnumbered launch maintenance notice is never joined by date
+            # to an anonymous program or treated as that program's identity.
+            notice = item(key, "Maintenance Notice", "Maintenance begins 2027/01/11 06:00 (UTC+8).",
+                          published="2027-01-09T00:00:00")
+            plans = maintenance.resolve_version_plans(game, {identity: recs[identity]}, [notice], {}, {},
+                                                      ts("2027-01-09T01:00:00"))
+            assert identity not in plans
+
+
+def test_non_numeric_programs_skip_unsafe_generic_announcement_lookup():
+    from test_smoke import make_ctx
+
+    from gamexpress import runner
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json")
+        for key, identity in (("hna", "program:1799588400"), ("ananta", "program:1799588400"),
+                              ("silverpalace", schedule.SILVER_LAUNCH_ID)):
+            assert asyncio.run(runner.find_program(ctx, GAMES[key], identity)) is None
+
+
+def test_prelaunch_full_runner_real_x_adapter_primary_and_mirrors_offline():
+    from test_smoke import HOOK
+
+    from gamexpress import runner
+    from gamexpress.config import load_settings
+    from gamexpress.discord import SendResult
+    from gamexpress.sources.twitter import XClient
+
+    observed = {
+        "honkaina": "Honkai: Nexus Anima Special Program\nThe Special Program will air on 2027/01/10 19:00 (UTC+8).",
+        "ananta_en": "ANANTA Livestream\nThe ANANTA Livestream will air on 2027/01/10 20:00 (UTC+8).",
+        "silverpalace_en": "Silver Palace Official Launch Special Preview | Livestream Announcement\n"
+                           "The Silver Palace Official Launch Special Preview will air on 2027/01/10 21:00 (UTC+8).",
+    }
+    # HNA, ANANTA and this Silver date are hypothetical. Only the Silver wording
+    # is sourced from its real launch announcement. No network or Discord is used.
+    stage = {"value": 0}
+    now = ts("2027-01-01T00:00:00")
+    class Fetcher:
+        def __init__(self, *args, **kwargs):
+            pass
+        def summary(self):
+            return "offline"
+    class X(XClient):
+        async def timeline(self, account):
+            self.reachable.add(account.lower())
+            if not stage["value"]:
+                return []
+            return [{"id": str(2000000000000000000 + list(observed).index(account.lower())),
+                     "ts": now, "text": observed[account.lower()], "images": [], "links": []}]
+        async def tweet(self, ident, account=None):
+            return None  # real XClient.items uses the verified mocked timeline fallback
+        async def program_tweet(self, game, version):
+            raise AssertionError("generic lookup must not run for an already-seen program")
+    class Hook:
+        def __init__(self, *args, **kwargs):
+            self.sends, self.edits = [], []
+            self.unconfirmed_post = False
+        async def send(self, url, payload, **kwargs):
+            self.sends.append((url, payload))
+            return SendResult(True, 200, message_id=f"msg-{len(self.sends)}")
+        async def edit(self, url, mid, payload):
+            self.edits.append((url, mid, payload))
+            return SendResult(True, 200)
+    games = {key: replace(GAMES[key], enabled=True, prelaunch_program_identity=True)
+             for key in ("hna", "ananta", "silverpalace")}
+    hooks = {key: HOOK.replace("123456789012345678", f"{digit}23456789012345678")
+             for digit, key in enumerate(games, 2)}
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"STATE_PATH": str(Path(tmp) / "state.json"), "ONLY": "schedule", "REDDIT_ENABLED": "0",
+               "DISCORD_WEBHOOK_SCHEDULE": HOOK, "COUNTDOWN_ESTIMATES": "0", "BANNER_FEED": "0",
+               "BANNER_SEARCH": "0", "BANNER_CALENDAR": "0", "GACHA_WIKI": "0"}
+        env.update({f"DISCORD_WEBHOOK_SCHEDULE_MIRROR_{key.upper()}": url for key, url in hooks.items()})
+        settings = load_settings(env)
+        async def step(active, clock):
+            stage["value"] = active
+            with (patch.object(runner, "Fetcher", Fetcher), patch.object(runner, "XClient", X),
+                  patch.object(runner, "WebhookClient", Hook), patch.object(runner.time, "time", return_value=clock),
+                  patch.object(runner.hoyolab, "fetch_items", new=AsyncMock(return_value=[]))):
+                result = await runner.run_once(settings, games_all=games, overrides={}, session=object())
+            assert not result.errors, result.errors
+            return result
+        seeded = asyncio.run(step(0, now - 60))
+        assert not seeded.webhook.sends and all(seeded.state.is_bootstrapped("schedule", k) for k in games)
+        fresh = asyncio.run(step(1, now + 60))
+        assert len(fresh.webhook.sends) == 6
+        assert sum(url == HOOK for url, _ in fresh.webhook.sends) == 3
+        assert {url for url, _ in fresh.webhook.sends if url != HOOK} == set(hooks.values())
+        assert all(payload["allowed_mentions"] == {"parse": []}
+                   for url, payload in fresh.webhook.sends if url != HOOK)
+        assert all(fresh.state.schedule_records(k) for k in games)
+        repeated = asyncio.run(step(1, now + 120))
+        assert not repeated.webhook.sends and not repeated.webhook.edits
+
+
+def test_anonymous_prelaunch_never_joins_speculative_notice_or_lookups():
+    from test_smoke import make_ctx
+
+    for key, title in (("hna", "Honkai: Nexus Anima Special Program"), ("ananta", "ANANTA Livestream")):
+        game = replace(GAMES[key], prelaunch_program_identity=True)
+        post = item(key, "", f"{title}\nThe {title} will air on 2027/01/10 19:00 (UTC+8).",
+                    published="2027-01-01T00:00:00")
+        identity = f"program:{ts('2027-01-10T11:00:00')}"
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(Path(tmp) / "state.json", items={key: [post]}, now=ts("2027-01-01T01:00:00"))
+            ctx.games = [game]
+            ctx.estimates[key] = {"maint_start_ts": ts("2027-01-13T00:00:00")}
+            ctx.banners[key] = [{"name": "Unrelated"}]
+            with patch.object(schedule, "gather_wiki_lineup", new=AsyncMock(side_effect=AssertionError("unsafe wiki"))):
+                asyncio.run(schedule.run(ctx))
+            assert not ctx.errors
+            record = ctx.state.schedule_records(key)[identity]
+            assert not record["data"].get("maint_start_ts")
+            record["data"]["version_name"] = "Imaginary Update"
+            notice = item(key, "Imaginary Update Maintenance Notice",
+                          "Maintenance begins 2027/01/11 06:00 (UTC+8).",
+                          published="2027-01-09T00:00:00")
+            ctx.items[key] = [notice]
+            assert identity not in schedule.version_extracts(ctx, game)
+            with patch("gamexpress.sources.banner_search.find", new=AsyncMock(side_effect=AssertionError("unsafe search"))):
+                asyncio.run(schedule.gather_banner_search(ctx, game, {identity: record}, {}))
+            ctx.now = ts("2027-01-15T00:00:00")
+            other = replace(post, url="https://example.com/another", text=post.text.replace("01/10", "01/20"))
+            ctx.items[key] = [other]
+            assert schedule.version_extracts(ctx, game) == {}  # even after the first broadcast
+
+
+def test_anonymous_prelaunch_rejects_ambiguous_or_unofficial_sources():
+    from test_smoke import make_ctx
+
+    for key, title in (("hna", "Honkai: Nexus Anima Special Program"), ("ananta", "ANANTA Livestream")):
+        post = item(key, "", f"{title}\nThe {title} will air on 2027/01/10 19:00 (UTC+8).",
+                    published="2027-01-01T00:00:00")
+        game = replace(GAMES[key], prelaunch_program_identity=True)
+        bad = [replace(post, official=False), replace(post, url=""),
+               replace(post, published_ts=ts("2027-01-03T00:00:00")),
+               replace(post, text=post.text + " Another event begins 2027/01/11 19:00 (UTC+8).")]
+        for candidate in bad:
+            with tempfile.TemporaryDirectory() as tmp:
+                ctx = make_ctx(Path(tmp) / "state.json", items={key: [candidate]}, now=ts("2027-01-01T01:00:00"))
+                assert schedule.version_extracts(ctx, game) == {}
