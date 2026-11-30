@@ -84,24 +84,28 @@ async def nte_global_background_probe(session):
             async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=15),
                                    headers={"Referer": "https://nte.perfectworld.com/"}) as response:
                 if response.status != 200:
-                    return None
+                    return None, f"HTTP {response.status}"
                 body = bytearray()
                 async for chunk in response.content.iter_chunked(65536):
                     body.extend(chunk)
                     if len(body) > limit:
-                        return None
-                return bytes(body)
+                        return None, "size limit"
+                return bytes(body), "ok"
         except (aiohttp.ClientError, TimeoutError):
-            return None
+            return None, "network error or timeout"
 
-    version = await read(NTE_GLOBAL_VERSION, 65536)
+    version, reason = await read(NTE_GLOBAL_VERSION, 65536)
+    if version is None:
+        return f"global launcher version unavailable ({reason})"
     url = nte_file_list_url(version)
     if not url:
-        return "global launcher version unavailable or unsafe"
-    manifest = await read(url, NTE_METADATA_LIMIT)
+        return "global launcher version invalid or unsafe"
+    manifest, reason = await read(url, NTE_METADATA_LIMIT)
+    if manifest is None:
+        return f"global launcher manifest unavailable ({reason})"
     files = nte_background_inventory(manifest)
     if files is None:
-        return "global launcher manifest unavailable or invalid"
+        return "global launcher manifest invalid or unsupported XML"
     if not files:
         return "global launcher manifest: no app 3000001 background entries"
     kinds = {ext: sum(name.lower().endswith(ext) for name in files) for ext in (".mp4", ".webm", ".dat", ".json")}
@@ -224,6 +228,26 @@ def self_test():
     assert all(call[1]["allow_redirects"] is False for call in session.calls)
     session = Session(ini.replace(b"ntecdn1.perfectworld.com", b"evil.invalid"))
     assert "unsafe" in asyncio.run(nte_global_background_probe(session)) and len(session.calls) == 1
+
+    class ErrorSession(Session):
+        def get(self, url, **kw):
+            response = super().get(url, **kw)
+            if url == list_url:
+                response.status = 403
+            return response
+
+    session = ErrorSession()
+    assert asyncio.run(nte_global_background_probe(session)) == "global launcher manifest unavailable (HTTP 403)"
+    assert len(session.calls) == 2
+    session = Session()
+    original_get = session.get
+    def invalid_xml(url, **kw):
+        response = original_get(url, **kw)
+        if url == list_url:
+            response.body = b"<broken>"
+        return response
+    session.get = invalid_xml
+    assert asyncio.run(nte_global_background_probe(session)) == "global launcher manifest invalid or unsupported XML"
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"
