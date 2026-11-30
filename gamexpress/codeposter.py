@@ -333,11 +333,12 @@ async def run(ctx) -> None:
             # A retained deadline remains binding even if every source is offline.
             for code, rec in records.items():
                 until = rec.get("valid_until")
-                if type(until) is not int or until <= 0 or until > now:
-                    continue
-                if rec.get("status") in ("pending", "posting"):
+                deadline_passed = type(until) is int and 0 < until <= now
+                observed_expiry = type(rec.get("expiry_observed_at")) is int and rec["expiry_observed_at"] > 0
+                if deadline_passed and rec.get("status") in ("pending", "posting"):
                     rec.update(status="rejected", gate="previously observed explicit deadline passed")
-                elif rec.get("status") == "posted" and s.codes_mark_expired and not rec.get("expired_at"):
+                elif (rec.get("status") == "posted" and s.codes_mark_expired and not rec.get("expired_at")
+                      and (deadline_passed or observed_expiry)):
                     rec["expired_at"] = now
                     newly_expired.add(code)
             if capacity_skipped:
@@ -421,9 +422,16 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str])
     webhook = s.webhook("codes", game.key)
     by_msg: dict[str, list[str]] = {}
     for code in sorted(newly_expired):
-        mid = records[code].get("message_id")
+        rec = records[code]
+        if guarded_codes(game):
+            # Retain even undated expiry evidence if the edit cannot be confirmed.
+            rec.setdefault("expiry_observed_at", ctx.now)
+        mid = rec.get("message_id")
         if mid:
             by_msg.setdefault(str(mid), []).append(code)
+        elif guarded_codes(game):
+            rec.pop("expired_at", None)
+            ctx.warnings.append(f"{game.short}: cannot mark {code} expired — posted message ID is missing; review required")
     for mid, dead in by_msg.items():
         first = records[dead[0]]
         if not webhook or webhook_fingerprint(webhook) != first.get("webhook_fp"):

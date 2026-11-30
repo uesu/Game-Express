@@ -195,6 +195,11 @@ class State:
                     if type(peer_until) is int and peer_until > 0 and (type(local_until) is not int or local_until <= 0 or peer_until < local_until):
                         cur["valid_until"] = peer_until
                         changed = True
+                    peer_expiry, local_expiry = rec.get("expiry_observed_at"), cur.get("expiry_observed_at")
+                    if (type(peer_expiry) is int and peer_expiry > 0
+                            and (type(local_expiry) is not int or local_expiry <= 0 or peer_expiry < local_expiry)):
+                        cur["expiry_observed_at"] = peer_expiry
+                        changed = True
                     if changed:
                         cur["durable"] = True
                         imported += 1

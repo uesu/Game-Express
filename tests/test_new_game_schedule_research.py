@@ -546,6 +546,69 @@ def test_guarded_posted_expiry_and_bounded_durable_code_ledger():
         assert "Durable1" in state.code_records("other") and "OldCode1" not in state.code_records("genshin")
 
 
+def test_guarded_undated_expiry_edit_retries_after_failure_and_outage():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.discord import SendResult
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    for key, seed, tracker, official in (("nte", "gachafeed:nte", "gachafeed", "nte_official"),
+                                         ("endfield", "ogc-case:endfield", "ogc", "endfield_official")):
+        game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True, "sources": [seed, "official:test"]})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            ctx = make_ctx(path, now=1_800_000_000, codes_table={seed: [CodeHit("Baseline1", tracker)]},
+                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+            ctx.games, ctx.code_games = [], [game]
+            asyncio.run(codeposter.run(ctx))
+            ctx.code_sources.table["official:test"] = [CodeHit("NewCode12", official, verified=True)]
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["NewCode12"]
+            assert rec["status"] == "posted" and "valid_until" not in rec
+            ctx.code_sources.table["official:test"] = [CodeHit("NewCode12", official, expired=True)]
+            original_edit = ctx.webhook.edit
+            ctx.webhook.edit = AsyncMock(return_value=SendResult(False, 503, error="unavailable"))
+            ctx.now += 1
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.webhook.edit.await_count == 1 and ctx.warnings
+            assert rec["expiry_observed_at"] == ctx.now and "expired_at" not in rec
+            assert ctx.state.save()
+            ctx.state = State.load(path)
+            ctx.now += 1
+            ctx.code_sources.table = {seed: None, "official:test": None}
+            ctx.webhook.edit = original_edit
+            asyncio.run(codeposter.run(ctx))
+            rec = ctx.state.code_records(key)["NewCode12"]
+            assert rec["expiry_observed_at"] == ctx.now - 1 and rec["expired_at"] == ctx.now
+            assert len(ctx.webhook.sent) == 2 and ctx.webhook.sent[-1]["method"] == "PATCH"
+            assert "NewCode12" in json.dumps(ctx.webhook.sent[-1]["payload"])
+            assert "expired" in json.dumps(ctx.webhook.sent[-1]["payload"]).lower()
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 2
+
+
+def test_guarded_missing_posted_message_id_does_not_claim_expiry_edit():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+
+    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True, "sources": ["gachafeed:nte"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=1_800_000_000,
+                       codes_table={"gachafeed:nte": [CodeHit("NoMessage1", "gachafeed", expired=True)]},
+                       DISCORD_WEBHOOK_NEWS_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        ctx.state.mark_bootstrapped("codes", "nte")
+        rec = ctx.state.code_records("nte").setdefault("NoMessage1", {"status": "posted"})
+        asyncio.run(codeposter.run(ctx))
+        assert rec["expiry_observed_at"] == ctx.now and "expired_at" not in rec
+        assert any("message ID is missing" in warning for warning in ctx.warnings)
+        assert not ctx.webhook.sent
+
+
 def test_guarded_peer_import_preserves_holds_and_earliest_deadlines():
     from gamexpress.state import State
 
@@ -557,7 +620,7 @@ def test_guarded_peer_import_preserves_holds_and_earliest_deadlines():
         mine["BothPending1"] = {"status": "pending", "valid_until": 300, "sources": ["local"]}
         peer = {"codes": {"nte": {
             "Conflict1": {"status": "posted", "message_id": "2", "valid_until": 200},
-            "LocalDone1": {"status": "rejected", "valid_until": 150},
+            "LocalDone1": {"status": "rejected", "valid_until": 150, "expiry_observed_at": 125},
             "BothPending1": {"status": "pending", "valid_until": 250, "sources": ["peer"]},
             "PeerReject1": {"status": "rejected", "valid_until": 120},
             "PeerAmbig1": {"status": "ambiguous"},
@@ -568,6 +631,7 @@ def test_guarded_peer_import_preserves_holds_and_earliest_deadlines():
         assert mine["Conflict1"]["status"] == "posted" and mine["Conflict1"]["message_id"] == "2"
         assert mine["Conflict1"]["valid_until"] == 100
         assert mine["LocalDone1"]["status"] == "posted" and mine["LocalDone1"]["valid_until"] == 150
+        assert mine["LocalDone1"]["expiry_observed_at"] == 125
         assert mine["BothPending1"]["valid_until"] == 250 and mine["BothPending1"]["sources"] == ["local"]
         assert mine["PeerReject1"]["status"] == "rejected" and mine["PeerAmbig1"]["status"] == "ambiguous"
         assert mine["PeerPosting1"]["status"] == "ambiguous" and mine["PeerPending1"]["status"] == "pending"

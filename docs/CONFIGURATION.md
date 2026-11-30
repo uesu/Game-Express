@@ -250,9 +250,11 @@ case is retained; known explicit expiry dates can update a posted card even duri
 For guarded games, pending, seeded and posted records retain the earliest observed explicit
 deadline; later evidence cannot silently extend it. Once that time passes, pending codes are
 rejected even during outages and posted cards are marked expired when `CODES_MARK_EXPIRED` is on.
-A genuine extension or same-token reissue requires review; the conservative rule can suppress a
-legitimate correction. Older records without a retained deadline cannot recover one from an
-unavailable source.
+For posted cards, observed expiry without a date is retained if an edit fails, so the same card
+can be retried during a source outage. A missing message ID or different webhook prevents the edit
+and requires review; it is not recorded as a successful edit. A genuine extension or same-token
+reissue requires review; the conservative rule can suppress a legitimate correction. Older records
+without a retained deadline cannot recover one from an unavailable source.
 
 Guarded code records, including rejected and ambiguous outcomes, are not age-pruned. Admission is
 bounded to 10,000 records per game: an oversized initial seed is deferred, and later new codes are
