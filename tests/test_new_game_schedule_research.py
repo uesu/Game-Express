@@ -2300,7 +2300,13 @@ def test_reviewed_endfield_catalog_uses_exact_identity_and_real_observation_boun
     game = GAMES["endfield"]
     overrides = load_overrides()["endfield"]
     catalog = overrides["_reviewed_launch_media"]
-    for name, number in (("Sanctuary of Ink", "1.6"), ("Meeting You in the World o'Shrooms", "1.7")):
+    assert catalog["Dreamscape of Wind and Snow"]["launch_video"] == (
+        "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/"
+        "YDUTE5gscDZ229CW/36/07/3607ba2c86410df64d7eee11eb1d90e3.mp4")
+    assert catalog["Dreamscape of Wind and Snow"]["observed_at"] == "2026-09-01T22:18:04Z"
+    assert "Homecoming" not in catalog  # mid-patch 1.4 video phase is not established
+    for name, number in (("Dreamscape of Wind and Snow", "1.5"), ("Sanctuary of Ink", "1.6"),
+                         ("Meeting You in the World o'Shrooms", "1.7")):
         entry = catalog[name]
         observed = schedule._to_ts(entry["observed_at"])
         version = "name:" + name

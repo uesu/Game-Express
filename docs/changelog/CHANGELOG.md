@@ -2,6 +2,13 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Preserve a version-linked WuWa launcher carousel image as tier 3 across subsequent checks;
+  matching background artwork or video still outranks it. The offline lifecycle test models the
+  observed 3.8 URLs and an automatic same-card video upgrade without network or Discord calls.
+- Add the operator-identified Endfield 1.5 publisher video to the reviewed exact-name catalogue,
+  no earlier than the archive's recorded observation; expand the read-only probe to five clips.
+  The 1.4 video remains research-only because its first archived observation is mid-patch and does
+  not identify its phase. These observations do not prove historical preload availability.
 - For guarded code games only, hold active/expired disagreements even when an active claim is
   official. A pending conflict survives source outages, restarts and guarded peer merges both
   before and after initial seeding; it clears when each disagreeing configured source answers

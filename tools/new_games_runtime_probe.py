@@ -37,6 +37,8 @@ NTE_BACKGROUND_PATH = re.compile(r"/ResFilesM/3000001/bgimgs/[A-Za-z0-9._-]{1,10
 ENDFIELD_CLIP_BASE = ("https://gl-utils-public.hg-cdn.com/hg-utils/prod/"
                       "eppcsuwqpaueijqk/YDUTE5gscDZ229CW/")
 ENDFIELD_CLIPS = {
+    "1.4": ENDFIELD_CLIP_BASE + "aa/f5/aaf5ac1d9daa01523bc186b4e3599476.mp4",
+    "1.5": ENDFIELD_CLIP_BASE + "36/07/3607ba2c86410df64d7eee11eb1d90e3.mp4",
     "1.6 phase one": ENDFIELD_CLIP_BASE + "96/b5/96b543cae04aaf6fe69e795c86602536.mp4",
     "1.6 phase two": ENDFIELD_CLIP_BASE + "3e/78/3e785e7fd09b13750d20b4c2e2f1fda0.mp4",
     "1.7 phase one": ENDFIELD_CLIP_BASE + "1a/ac/1aaccbf685888149b299a1a854d68546.mp4",
@@ -91,7 +93,7 @@ async def peebify_nte_sample_digest(session, kind, expected, *, limit=PEEBIFY_SA
 
 
 async def endfield_reviewed_clip_probe(fetcher, now):
-    """Three fixed user-identified clips; 64-byte format checks, no media download or Discord."""
+    """Five fixed user-identified clips; 64-byte format checks, no media download or Discord."""
     results = await asyncio.gather(*(maintenance._verify_launch_video(fetcher, url, now, cache={})
                                      for url in ENDFIELD_CLIPS.values()))
     return "; ".join(f"{name}={'pass' if ok else 'unavailable'}"
@@ -292,7 +294,7 @@ def self_test():
         async def verify_media(self, url):
             return url != ENDFIELD_CLIPS["1.6 phase two"]
     clips = asyncio.run(endfield_reviewed_clip_probe(ClipFetcher(), 1800000000))
-    assert clips == "1.6 phase one=pass; 1.6 phase two=unavailable; 1.7 phase one=pass"
+    assert clips == "1.4=pass; 1.5=pass; 1.6 phase one=pass; 1.6 phase two=unavailable; 1.7 phase one=pass"
 
     class SampleResponse:
         def __init__(self, body, mime="video/mp4", status=200, length=None):
