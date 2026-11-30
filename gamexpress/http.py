@@ -217,9 +217,19 @@ class Fetcher:
         The direct URL can change after this check and before Discord fetches it; the
         digest establishes only the bytes received now, not immutable hosting.
         """
-        source = "nte-reviewed-media"
         if url != NTE_REVIEWED_VIDEO:
             return False
+        return await self._verify_nte_video_digest(url, NTE_REVIEWED_VIDEO_SHA256, "nte-reviewed-media")
+
+    async def verify_nte_feed_video(self, url: str, digest: str) -> bool:
+        """Verify the full feed-advertised bytes; this does not establish their version or phase."""
+        from .sources.nte_launcher import valid_video
+
+        if not valid_video(url, digest):
+            return False
+        return await self._verify_nte_video_digest(url, digest, "nte-feed-media")
+
+    async def _verify_nte_video_digest(self, url: str, expected: str, source: str) -> bool:
         try:
             async with self._gate(), self.session.get(
                     url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=45),
@@ -248,7 +258,7 @@ class Fetcher:
                     digest.update(chunk)
                 good = (count >= 12 and (not declared or count == int(declared)) and prefix[4:8] == b"ftyp"
                         and prefix[8:12] not in (b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1")
-                        and digest.hexdigest() == NTE_REVIEWED_VIDEO_SHA256)
+                        and digest.hexdigest() == expected)
                 self._mark(source, good, "" if good else "invalid format, length or digest")
                 return good
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError) as exc:

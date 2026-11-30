@@ -30,7 +30,7 @@ from gamexpress import maintenance, runner  # noqa: E402
 from gamexpress.config import load_games, load_overrides, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.http import BROWSER_UA  # noqa: E402
-from gamexpress.sources import endfield, launcher, nte_candidate  # noqa: E402
+from gamexpress.sources import endfield, launcher, nte_candidate, nte_launcher  # noqa: E402
 
 # Public launcher research only: no executable downloads, Discord, or production state.
 NTE_GLOBAL_VERSION = "https://ntecdn2.perfectworld.com/hd/publish_PC/launcher/Version.ini"
@@ -102,6 +102,26 @@ async def endfield_reviewed_clip_probe(fetcher, now):
                                      for url in ENDFIELD_CLIPS.values()))
     return "; ".join(f"{name}={'pass' if ok else 'unavailable'}"
                      for name, ok in zip(ENDFIELD_CLIPS, results))
+
+
+async def nte_feed_probe(fetcher):
+    """Exercise the fixed feed parser and full-digest verifier without state or Discord."""
+    item = await nte_launcher.background(fetcher)
+    if item is None:
+        return "unavailable or unsupported"
+    verified = await fetcher.verify_nte_feed_video(item["video"], item["sha256"])
+    return f"single candidate; full_digest={'match' if verified else 'unavailable or mismatch'}"
+
+
+async def endfield_launcher_background_probe(fetcher, now):
+    """Check the production launcher-slot parser and optional video preflight, read-only."""
+    background = await launcher.gryphline_main_background(fetcher)
+    if background is None:
+        return "unavailable or unsupported"
+    video = background.get("video") or ""
+    verified = bool(video and await maintenance._verify_launch_video(fetcher, video, now, cache={}))
+    return (f"image={'present' if background.get('image') else 'absent'}; "
+            f"video={'present' if video else 'absent'}; video_preflight={'pass' if verified else 'not passed'}")
 
 
 async def endfield_launcher_art_probe(fetcher, now):
@@ -358,16 +378,21 @@ async def observe():
                 ctx = await runner.run_once(settings, games_all=games, overrides=overrides, session=session)
             elapsed_runner = time.monotonic() - started
             snapshot_start = time.monotonic()
-            nte_rows, endfield_rows, nte_launcher, endfield_clips, nte_video, nte_image, endfield_art = await asyncio.gather(
+            (nte_rows, endfield_rows, nte_global, endfield_clips, nte_video, nte_image,
+             endfield_art, endfield_bg, nte_feed) = await asyncio.gather(
                 nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
                 nte_global_background_probe(session), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
                 ctx.fetcher.verify_reviewed_nte_video(PEEBIFY_NTE["video"][0]),
                 peebify_nte_sample_digest(session, "image", PEEBIFY_NTE["image"][1]),
-                endfield_launcher_art_probe(ctx.fetcher, ctx.now))
+                endfield_launcher_art_probe(ctx.fetcher, ctx.now), endfield_launcher_background_probe(ctx.fetcher, ctx.now),
+                nte_feed_probe(ctx.fetcher))
             snapshots = (nte_rows, endfield_rows)
-            print("::notice title=NTE global launcher research::" + nte_launcher)
+            print("::notice title=NTE global launcher research::" + nte_global)
+            print("::notice title=NTE Peebify feed::" + nte_feed + "; no version or phase identity in the feed")
             print("::notice title=Endfield version-linked launcher artwork::" + endfield_art
                   + "; title/article join and bounded image preflight, not video or phase attribution")
+            print("::notice title=Endfield launcher background::" + endfield_bg
+                  + "; read-only snapshot, no version or phase identity in the response")
             print("::notice title=Endfield user-identified publisher clips::" + endfield_clips
                   + "; bounded format preflight only, not full decode or evidence of preload availability")
             print(f"::notice title=Peebify user-identified NTE sample::production_video_verifier={'match' if nte_video else 'unavailable or mismatch'}; image={nte_image}; "

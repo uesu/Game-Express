@@ -1311,6 +1311,8 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
             raise AssertionError(url)
         async def get_json(self, url, **kw):
             self.calls.append(url)
+            if url == "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpapers-slogan.json":
+                return None  # independent optional launcher feed unavailable in this fixture
             row = {"cid": "1234", "title": etitle, "displayTime": pub}
             if url == endfield.BASE:
                 rows = [row] if state["stage"] >= 2 else []

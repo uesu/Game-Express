@@ -316,12 +316,11 @@ The response's `data_version` is empty in those entries and its MD5 is for the i
 video. The archive changed videos even while the image remained the same. Observation time alone
 therefore does **not** establish the maintenance version, whether a change is a launch or a
 mid-version update, or a clip's identity for URL renewal. The Endfield screenshot labelled 1.7
-is additional visual evidence, not proof that any particular archived URL is that video. The
-small `launcher.parse_gryphline_main_background` parser accepts the observed inner response shape
-and returns only unbound, syntactically checked candidates; **it is not wired into the runner** and
-does not fetch, verify or bind them. The exact GRYPHLINE CDN host was subsequently added to the
-bounded media preflight allowlist for manually reviewed overrides; that does not enable an automatic
-source or assign a version.
+and the supplied private screenshots confirm the operator-identified examples render; that does not
+supply version/phase fields in the API. The runtime now polls this slot for explicitly enabled
+Endfield maintenance and can associate a freshly observed change with one named update using the
+bounded heuristic described below. It labels that association as unconfirmed; the parser alone does
+not establish identity. The exact GRYPHLINE CDN host is also permitted by bounded media preflight.
 
 For NTE, the third-party [Perfect World launcher plugin](https://github.com/Vohrt/Hi3Helper.Plugin.PerfectWorld/blob/main/Hi3Helper.PerfectWorld.Core/Management/Api/PerfectWorldLauncherApiMedia.cs)
 describes `Version.ini → AllFiles.xml → bgimgs/config.json` and ZIP-compressed assets; its NTE
@@ -484,9 +483,11 @@ checks that a broken program pin does not prevent trying the existing program lo
 nonnumeric Endfield identities remain guarded. These mocks do not prove any of those synthetic
 launcher assets existed, when actual assets first appeared, or production delivery behavior. Current
 HoYoPlay date/branch matching and Kuro dated-window matching are heuristics rather than exact
-publisher phase bindings; future feeds, phase-two availability, NTE/Silver launcher media and
-Endfield's unversioned launcher background video still require independent version association.
-Endfield can now use the separately version-linked launcher banner artwork described below.
+publisher phase bindings. Endfield's unversioned background now has a guarded, explicitly labelled
+observational association for future named launches, described below; this is not an independent
+version/phase proof. The NTE feed has its own guarded timing heuristic below; Silver future
+launcher media and automatic phase-two identity remain limited.
+Endfield can also use the separately version-linked launcher banner artwork described below.
 HNA's launcher is currently empty,
 not an active HoYoPlay integration. See [the source table](SOURCES.md#structured-launch-media-for-pre-load--maintenance-started-2026-10-21).
 
@@ -538,9 +539,10 @@ but different displayed sizes/bitrates; they do not prove original quality or id
 third-party feed hash is not a version. These mutable URLs may change, and the screenshots are
 operator observations, not independently executed playback tests. An observed WuWa feed also had
 one video, which does not establish that WuWa never has a second video. Similar HoYo snapshots
-contained varying image/video lists, not phase metadata. The confirmed NTE 1.5 sample is now an
-exact-version reviewed override with full-body verification; the feed is not used to infer later
-versions. No Peebify code was copied, and the draft has not been deployed.
+contained varying image/video lists, not phase metadata. The confirmed NTE 1.5 sample is an exact-version reviewed override with full-body verification.
+A separate prospective, explicitly labelled heuristic now observes the NTE feed for future changes,
+as described below; the feed itself does not state a version or phase. No Peebify code was copied,
+and the draft has not been deployed.
 
 A manually reviewed per-version phase-two override can now include a verified second video in
 separate galleries on launch cards, or send a separate no-ping card when first observed after the
@@ -587,12 +589,57 @@ Endfield milestone needs artwork. It joins only exact official article IDs, acce
 named update notes/notices already published by launcher `start_ts`, and holds conflicting names
 or multiple distinct images. It verifies the CDN image with the existing media preflight and uses it
 at tier 2 only for an existing exact `name:` identity. Video remains higher priority; empty explicit
-`launch_image` opts out; unbound programs, unknown URLs and the main-background video are never
-bound by this join. It does not create a milestone, enable a game, or establish phase. The two
+`launch_image` opts out; unbound programs, unknown URLs and the main-background video are not
+bound by this article join. A separate explicitly labelled observation heuristic can associate the
+main-background video as described below. Neither path creates a milestone, enables a game, or establishes phase. The two
 public slots are memoized for the run, with no redirects and a 1 MiB response cap. Offline tests
 exercise a reduced archive-shaped sample, malicious links, ambiguity, timing and actual mocked
 runner-to-card behavior. The read-only probe checks the live slot separately; a successful join or
 image preflight does not prove Discord rendering or complete historical/future coverage.
+
+#### NTE observed-feed heuristic
+
+For opted-in NTE maintenance with a dedicated route, one read-only request per run observes the
+Peebify NTE feed. The reader accepts exactly one internally consistent video entry with the observed
+HTTPS path and an eight-character URL hash prefix matching its full SHA-256; unsupported or multiple
+entries are held. A first sighting is never assigned. A changed hash can be associated only when a
+prior feed observation is at most 48 hours old, the change is within the bounded launch window of
+exactly one officially timed numeric version, and the hash was not among the 24 retained earlier
+identities. The window starts at most two days before maintenance and, when a preload time is known,
+no earlier than six hours before preload; it ends one day after maintenance begins. A candidate is
+streamed with the existing 48 MiB / 45-second limits and browser headers, with no redirects, and its
+complete SHA-256 and MP4 format are checked before use; the digest is retained and rechecked after a
+restart. Known user-reviewed overrides take precedence. A qualifying card says the association is
+unconfirmed. This timing correlation does not establish that a future Peebify wallpaper is the
+publisher's desired launcher background, its version or phase, nor that the mutable URL will serve
+the same bytes to Discord. If the feed changes shape or the heuristic cannot match, normal fallback
+remains; it never creates a phase-two card.
+
+#### Endfield observed-background heuristic
+
+The historical global channel-6 archive contains twelve changed snapshots: seven image-only
+entries followed by five user-identified MP4s. Its 1.5, 1.6 phase-one and 1.7 phase-one clips
+were observed near their updates; the 1.6 phase-two clip was observed mid-patch. These sparse
+snapshots support testing a timing heuristic, not a guarantee of future changes or first availability.
+
+When Endfield maintenance is opted in and has its dedicated route, the runner makes one bounded
+read-only background POST per run, including outside launch windows to maintain a baseline. A
+first sighting is never assigned. A changed publisher content-addressed MP4 may be associated only
+if the prior slot was successfully observed within 48 hours, the change is within three days before
+to one day after exactly one officially timed named maintenance, and the launcher's independently
+joined banner and already-published update notice name that same version. The 24 most recent prior
+locators are remembered; a returning one is not reclassified. An unavailable, malformed, stale,
+ambiguous or unsupported response leaves the normal artwork/program fallback intact. The first
+observation and association survive restarts, with baseline refreshes no more often than six hours.
+The exact reviewed override still wins. A qualifying video uses the existing bounded preflight and
+24-hour silent upgrade; its card explicitly says its version association is unconfirmed. This is
+an inference, not an assertion from the publisher, and it may miss a real video or occasionally
+associate the wrong one. A changed slot does not by itself create a phase-two announcement.
+
+The operator's latest screenshots show the previously tested NTE 1.5 and Endfield 1.6 phase-one
+and separate phase-two private cards rendering, including the AKE label and video controls. They
+confirm those examples, not the new prospective heuristic, an actual production route, or future
+asset availability. The times in that private rehearsal were synthetic.
 
 #### Reviewed Endfield media catalogue
 

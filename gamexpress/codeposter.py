@@ -413,7 +413,12 @@ async def run(ctx) -> None:
                 why = f"{len(eval_info['families'])} source families (provenance unverified)"
             if ok:
                 post_rewards = info["best_rewards"] or (rec or {}).get("rewards")
-                to_post.append({"code": code, "rewards": post_rewards, "sources": sorted(eval_info["sources"])})
+                candidate = {"code": code, "rewards": post_rewards, "sources": sorted(eval_info["sources"])}
+                if strict:
+                    known_deadlines = [v for v in (info.get("valid_until"), (rec or {}).get("valid_until"))
+                                       if type(v) is int and v > 0]
+                    candidate["valid_until"] = min(known_deadlines) if known_deadlines else None
+                to_post.append(candidate)
                 records[code] = {**(rec or {}), "status": "posting", "first_seen": (rec or {}).get("first_seen", now),
                                  "last_seen": now, "sources": sorted(eval_info["sources"]),
                                  "rewards": post_rewards, "gate": why}
@@ -559,8 +564,11 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str])
         chunk = []
         for code in order:
             r = records.get(code) or {}
-            chunk.append({"code": code, "rewards": r.get("rewards"), "sources": r.get("sources", []),
-                          "expired": bool(r.get("expired_at"))})
+            row = {"code": code, "rewards": r.get("rewards"), "sources": r.get("sources", []),
+                   "expired": bool(r.get("expired_at"))}
+            if guarded_codes(game):
+                row["valid_until"] = r.get("valid_until")
+            chunk.append(row)
         part = tuple(first.get("msg_part") or (1, 1))
         payload = codes_card(game, chunk, s, s.ping("codes", game.key), int(first.get("posted_at") or ctx.now), part)
         res = await ctx.webhook.edit(webhook, mid, payload)

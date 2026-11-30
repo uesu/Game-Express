@@ -558,6 +558,10 @@ def codes_card(game: Game, chunk: list[dict], settings: Settings, ping: Ping, de
                 body += " · PC only"
             if rw:
                 body += f"\n-# {truncate(rw, 180)}"
+            if "valid_until" in c and not c.get("expired"):
+                until = c["valid_until"]
+                expiry = discord_ts(until, "f") if type(until) is int and until > 0 else "TBA"
+                body += f"\n-# Expiry: {expiry}"
             btn = None
             if not c.get("expired") and game.redeem_url:
                 btn = link_button("Redeem", game.redeem_url.format(code=quote(c["code"])),
@@ -705,6 +709,7 @@ def maintenance_payload(
     estimated: bool = False,
     estimate_source: str = "",
     observed: bool = False,
+    media_inferred: bool = False,
 ) -> dict:
     """Build a Pre-Load Started, Maintenance Started or Servers Live Components V2 payload.
 
@@ -757,6 +762,8 @@ def maintenance_payload(
     elif estimated:
         source_note = estimate_source.strip() or "version cadence"
         timing += f"\n-# Estimated ({source_note}) — subject to official notice"
+    if media_inferred and safe_url(media_url or ""):
+        timing += "\n-# Launcher feed media matched by observation and timing; version unconfirmed"
 
     children: list[dict] = [
         text(headline),

@@ -50,9 +50,9 @@ from . import schedule
 from .cards import maintenance_payload, safe_url
 from .config import CONFIG_DIR, Game
 from .discord import webhook_fingerprint
-from .http import NTE_REVIEWED_VIDEO, Probe
+from .http import NTE_REVIEWED_VIDEO, NTE_REVIEWED_VIDEO_SHA256, Probe
 from .media import twimg_orig, upgrade
-from .sources import hoyolab, kuro, launcher, new_schedule
+from .sources import hoyolab, kuro, launcher, new_schedule, nte_launcher
 from .state import stable_hash, timing_notice_key
 from .textutil import find_version, version_key
 
@@ -341,6 +341,148 @@ def _kuro_background_window_open(plans: dict, vinfo: dict, now: int) -> bool:
     return bool(_upcoming_launch_version(plans, str(vinfo.get("live") or ""), now))
 
 
+def _nte_background_observation(record: dict, background: dict | None, now: int) -> bool:
+    """Track feed content hashes, rather than mutable mirror pathnames."""
+    if not isinstance(background, dict) or not nte_launcher.valid_video(background.get("video"), background.get("sha256")):
+        return False
+    digest = background["sha256"]
+    memo = record.get("nte_background") if isinstance(record.get("nte_background"), dict) else {}
+    last = memo.get("last_seen")
+    if type(last) is not int or last <= 0 or last > now:
+        memo = {}
+    if memo.get("sha256") == digest:
+        if memo.get("video") != background["video"]:
+            return False  # same hash at a different URL is not a new version
+        if now - memo["last_seen"] >= 6 * 3600:
+            memo["last_seen"] = now
+            return True
+        return False
+    history = memo.get("history") if isinstance(memo.get("history"), list) else []
+    history = [v for v in history if isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v)][-23:]
+    previous = memo.get("sha256")
+    reused = digest in history or digest == previous
+    if isinstance(previous, str) and re.fullmatch(r"[0-9a-f]{64}", previous) and previous not in history:
+        history.append(previous)
+    record["nte_background"] = {**background, "first_seen": now, "last_seen": now,
+                                "previous_seen": memo.get("last_seen") or 0,
+                                "reused": reused, "history": history[-24:], "owner": ""}
+    return True
+
+
+def _nte_background_owner(record: dict, plans: dict, now: int) -> bool:
+    """Associate one recent feed change with a unique official launch, as an inference."""
+    memo = record.get("nte_background")
+    if not isinstance(memo, dict) or memo.get("owner") or memo.get("reused"):
+        return False
+    first, previous = memo.get("first_seen"), memo.get("previous_seen")
+    if (not nte_launcher.valid_video(memo.get("video"), memo.get("sha256"))
+            or type(first) is not int or type(previous) is not int or previous <= 0 or first <= previous
+            or first - previous > 48 * 3600 or not 0 <= now - first <= 48 * 3600):
+        return False
+    matches = []
+    for ver, plan in plans.items():
+        if not isinstance(ver, str) or version_key(ver) == (0, 0) or not isinstance(plan, dict):
+            continue
+        start, pre = plan.get("maint_start_ts"), plan.get("preinstall_ts")
+        if type(start) is not int or plan.get("maint_provenance") != "official" or plan.get("timing_hold"):
+            continue
+        earliest = max(start - 2 * 86400, pre - 6 * 3600) if type(pre) is int and pre <= start else start - 2 * 86400
+        if earliest <= first <= start + 86400:
+            matches.append(ver)
+    if len(matches) != 1:
+        return False
+    memo["owner"] = matches[0]
+    memo["association"] = "observed-feed-change-and-official-launch-window"
+    return True
+
+
+def _endfield_background_observation(record: dict, background: dict | None, now: int) -> bool:
+    """Remember a bounded sequence of launcher observations, never infer from first sighting.
+
+    The publisher slot lacks a version/phase. URL changes are evidence of a change,
+    not proof of its cause. Missing/invalid reads never refresh the baseline.
+    """
+    if not isinstance(background, dict):
+        return False
+    video, image = background.get("video"), background.get("image")
+    if not isinstance(video, str) or not isinstance(image, str) or not (video or image):
+        return False
+    locator = _canonical_url_locator(video or image)
+    if not locator:
+        return False
+    memo = record.get("endfield_background")
+    if not isinstance(memo, dict):
+        memo = {}
+    last = memo.get("last_seen")
+    if type(last) is not int or last <= 0 or last > now:
+        memo = {}
+    if memo.get("locator") == locator:
+        if now - memo["last_seen"] >= 6 * 3600:
+            memo["last_seen"] = now
+            record["endfield_background"] = memo
+            return True
+        return False
+    history = memo.get("history") if isinstance(memo.get("history"), list) else []
+    history = [v for v in history if isinstance(v, str) and len(v) <= 1000][-23:]
+    previous = memo.get("locator")
+    reused = locator in history or locator == previous
+    if isinstance(previous, str) and previous and previous not in history:
+        history.append(previous)
+    record["endfield_background"] = {
+        "locator": locator, "video": video, "image": image, "first_seen": now,
+        "last_seen": now, "previous_seen": memo.get("last_seen") or 0,
+        "reused": reused, "history": history[-24:], "owner": "",
+    }
+    return True
+
+
+def _endfield_background_owner(record: dict, plans: dict, art: dict, now: int) -> bool:
+    """Associate a recently changed slot heuristically with one official named launch.
+
+    A fresh pre-change observation, a unique short launch window, and an independently
+    linked named launcher banner are all required. This is not publisher version or phase
+    metadata; no phase-two event is inferred from this slot.
+    """
+    memo = record.get("endfield_background")
+    if not isinstance(memo, dict) or memo.get("owner") or memo.get("reused"):
+        return False
+    video = memo.get("video")
+    first, previous = memo.get("first_seen"), memo.get("previous_seen")
+    if (not isinstance(video, str) or not video or type(first) is not int or type(previous) is not int
+            or previous <= 0 or first <= previous or first - previous > 48 * 3600
+            or now < first or now - first > 48 * 3600):
+        return False
+    # Only the publisher's content-addressed CDN path is suitable for this heuristic.
+    try:
+        p = urlsplit(video)
+        if (p.scheme != "https" or p.hostname != "gl-utils-public.hg-cdn.com" or p.username or p.password
+                or p.port not in (None, 443) or p.query or p.fragment or not re.fullmatch(
+                    r"/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{32})\.mp4",
+                    p.path)):
+            return False
+    except ValueError:
+        return False
+    parts = p.path.split("/")
+    if not parts[-1].startswith(parts[-3] + parts[-2]):
+        return False
+    matches = []
+    for ver, plan in plans.items():
+        if not isinstance(ver, str) or not ver.startswith("name:") or not isinstance(plan, dict):
+            continue
+        start = plan.get("maint_start_ts")
+        if (type(start) is int and plan.get("maint_provenance") == "official" and not plan.get("timing_hold")
+                and start - 3 * 86400 <= first <= start + 86400):
+            matches.append(ver)
+    if len(matches) != 1:
+        return False
+    linked = art.get(matches[0][5:]) if isinstance(art, dict) else None
+    if not isinstance(linked, dict) or not linked.get("article_id") or not linked.get("artwork"):
+        return False
+    memo["owner"] = matches[0]
+    memo["association"] = "observed-change-and-named-update-window"
+    return True
+
+
 def _attribute_kuro_background(record: dict, kuro_media: dict, vinfo: dict, plans: dict, now: int) -> tuple[dict, bool]:
     """Bind the global Kuro launcher background to the version it belongs to.
 
@@ -465,7 +607,8 @@ async def _verify_url(
     return ok
 
 
-async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, bool] | None = None) -> bool:
+async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, bool] | None = None,
+                               expected_sha256: str = "") -> bool:
     """A tier-1 clip must be a direct MP4/WebM, not just any valid CDN media.
 
     The shared preflight records the bounded bytes it actually verified. Check
@@ -475,6 +618,8 @@ async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, 
     This is a format check, not proof of Discord playback or version identity.
     """
     if url == NTE_REVIEWED_VIDEO:
+        if expected_sha256 and expected_sha256 != NTE_REVIEWED_VIDEO_SHA256:
+            return False
         if cache is not None and url in cache:
             return cache[url]
         verify = getattr(fetcher, "verify_reviewed_nte_video", None)
@@ -482,6 +627,17 @@ async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, 
         if cache is not None:
             cache[url] = ok
         return ok
+    if nte_launcher.valid_video(url, expected_sha256):
+        key = f"{url}#sha256={expected_sha256}"
+        if cache is not None and key in cache:
+            return cache[key]
+        verify = getattr(fetcher, "verify_nte_feed_video", None)
+        ok = bool(await verify(url, expected_sha256)) if callable(verify) else False
+        if cache is not None:
+            cache[key] = ok
+        return ok
+    if url.startswith("https://peebify.net/"):
+        return False  # mutable mirror URLs require a pinned or feed SHA-256
     if not _is_video_url(url) or not await _verify_url(fetcher, url, now, cache=cache):
         return False
     prefixes = getattr(fetcher, "media_prefixes", None)
@@ -984,6 +1140,21 @@ async def resolve_launch_media(
         fresh_artworks.append(
             (u, _build_asset_meta(u, version, explicit_version_link=True, extra={"asset_id": f"override:{version}:image"}))
         )
+    nte_observed = plan.get("nte_observed_background")
+    if (game.key == "nte" and "launch_video" not in ov and isinstance(nte_observed, dict)
+            and nte_observed.get("owner") == version
+            and nte_launcher.valid_video(nte_observed.get("video"), nte_observed.get("sha256"))):
+        url, digest = nte_observed["video"], nte_observed["sha256"]
+        fresh_videos.append((url, _build_asset_meta(
+            url, version, extra={"asset_id": f"nte-feed-observed:{version}", "hash": digest,
+                                 "slot": "observed-launch-background"})))
+    observed_background = plan.get("endfield_observed_background")
+    if (game.key == "endfield" and "launch_video" not in ov and isinstance(observed_background, dict)
+            and observed_background.get("owner") == version and observed_background.get("video")):
+        url = observed_background["video"]
+        fresh_videos.append((url, _build_asset_meta(
+            url, version, explicit_version_link=False,
+            extra={"asset_id": f"gryphline-observed:{version}", "slot": "observed-launch-background"})))
 
     if game.launcher.get("type") == "hoyoplay":
         gid = str(game.launcher.get("game_id") or "")
@@ -1125,13 +1296,14 @@ async def resolve_launch_media(
     locked_video = str(lock.get("video") or "").strip()
     locked_vmeta = lock.get("video_meta") if isinstance(lock.get("video_meta"), dict) else {}
     if locked_video:
-        if await _verify_launch_video(ctx.fetcher, locked_video, now, cache=verified_cache):
+        if await _verify_launch_video(ctx.fetcher, locked_video, now, cache=verified_cache,
+                                      expected_sha256=str(locked_vmeta.get("hash") or "")):
             return 1, locked_video
         # Locked video expired / unreachable: approve ONLY a corroborated renewal for the exact
         # same launch asset (never bare host/path equality alone).
         for cand_url, cand_meta in fresh_videos:
             if _corroborated_same_asset(cand_url, cand_meta, locked_video, locked_vmeta, version) and await _verify_launch_video(
-                ctx.fetcher, cand_url, now, cache=verified_cache
+                ctx.fetcher, cand_url, now, cache=verified_cache, expected_sha256=str(cand_meta.get("hash") or "")
             ):
                 lock["video"] = cand_url
                 lock["video_meta"] = cand_meta
@@ -1154,9 +1326,11 @@ async def resolve_launch_media(
                 and locked_ameta.get("explicit_link")
                 and not cand_meta.get("explicit_link")
                 and not cand_meta.get("upload_ts")
+                and not (game.key in ("endfield", "nte") and cand_meta.get("slot") == "observed-launch-background")
             ):
                 continue
-            if await _verify_launch_video(ctx.fetcher, cand_url, now, cache=verified_cache):
+            if await _verify_launch_video(ctx.fetcher, cand_url, now, cache=verified_cache,
+                                          expected_sha256=str(cand_meta.get("hash") or "")):
                 lock["version"] = version
                 lock["video"] = cand_url
                 lock["video_meta"] = cand_meta
@@ -1395,6 +1569,13 @@ async def _resolve_live_signal(ctx, game: Game, ver: str, plan: dict, vstate: di
     return None, False, "", ""
 
 
+def _media_inferred(vstate: dict, media_url: str | None) -> bool:
+    lock = vstate.get("launch_media") or {}
+    meta = lock.get("video_meta") or {}
+    return (bool(media_url) and lock.get("video") == media_url
+            and meta.get("slot") == "observed-launch-background")
+
+
 def _display_identity(game: Game, ver: str, plan: dict, vstate: dict) -> str:
     name = plan.get("endfield_bound_name") or vstate.get("endfield_bound_name")
     if game.key == "endfield" and ver.startswith("program:") and name:
@@ -1507,6 +1688,7 @@ async def _correct_maintenance_end(ctx, game: Game, ver: str, plan: dict, vstate
         additional_media_url=entry.get("additional_media_url") or None,
         estimated=bool(plan.get("maint_estimated")) and entry.get("provenance") == "estimated",
         estimate_source=plan.get("maint_source") or "",
+        media_inferred=bool(entry.get("media_inferred")),
     )
     res = await ctx.webhook.edit(hook, msg_id, card)
     if res.ok:
@@ -1673,6 +1855,39 @@ async def _run_game_maintenance(
                 endfield_art_cache = await launcher.gryphline_version_art(ctx.fetcher, ctx.now)
             return endfield_art_cache
 
+        if game.key == "nte":
+            background = await nte_launcher.background(ctx.fetcher)
+            changed = _nte_background_observation(record, background, ctx.now)
+            changed = _nte_background_owner(record, plans, ctx.now) or changed
+            memo = record.get("nte_background") or {}
+            owner = memo.get("owner")
+            if owner in plans:
+                plans[owner]["nte_observed_background"] = copy.deepcopy(memo)
+            if changed and not ephemeral:
+                ctx.state.save()
+
+        if game.key == "endfield":
+            background = await launcher.gryphline_main_background(ctx.fetcher)
+            changed = _endfield_background_observation(record, background, ctx.now)
+            memo = record.get("endfield_background") or {}
+            first = memo.get("first_seen")
+            previous = memo.get("previous_seen")
+            maybe_launch = (type(first) is int and type(previous) is int and 0 < previous < first
+                            and first - previous <= 48 * 3600 and 0 <= ctx.now - first <= 48 * 3600
+                            and bool(memo.get("video")) and not memo.get("owner") and not memo.get("reused")
+                            and any(isinstance(ver, str) and ver.startswith("name:") and isinstance(plan, dict)
+                                    and type(plan.get("maint_start_ts")) is int
+                                    and plan.get("maint_provenance") == "official" and not plan.get("timing_hold")
+                                    and plan["maint_start_ts"] - 3 * 86400 <= first <= plan["maint_start_ts"] + 86400
+                                    for ver, plan in plans.items()))
+            if maybe_launch:
+                changed = _endfield_background_owner(record, plans, await get_endfield_art(), ctx.now) or changed
+            owner = memo.get("owner")
+            if owner in plans:
+                plans[owner]["endfield_observed_background"] = copy.deepcopy(memo)
+            if changed and not ephemeral:
+                ctx.state.save()
+
         async def get_kuro_slides(_vinfo=vinfo_now, _plans=plans, _is_kuro=is_kuro) -> list[dict]:
             nonlocal kuro_slides_cache
             if kuro_slides_cache is None:
@@ -1813,10 +2028,14 @@ async def _run_game_maintenance(
                             auth_ts_upgrade = auth_ts_upgrade and timing_allowed and in_timing_window
                             cur_url_unusable = False
                             if media_allowed and in_media_window and cur_tier in (1, 2, 3, 4) and cur_url:
-                                verify_current = _verify_launch_video if cur_tier == 1 else _verify_url
-                                cur_url_unusable = not await verify_current(
-                                    ctx.fetcher, cur_url, ctx.now, cache=verified_cache
-                                )
+                                if cur_tier == 1:
+                                    video_meta = (vstate.get("launch_media") or {}).get("video_meta") or {}
+                                    cur_url_unusable = not await _verify_launch_video(
+                                        ctx.fetcher, cur_url, ctx.now, cache=verified_cache,
+                                        expected_sha256=str(video_meta.get("hash") or ""))
+                                else:
+                                    cur_url_unusable = not await _verify_url(ctx.fetcher, cur_url, ctx.now,
+                                                                              cache=verified_cache)
                             want_media_check = media_allowed and in_media_window and (cur_tier > 1 or cur_url_unusable)
                             if want_media_check or auth_ts_upgrade:
                                 if in_media_window and media_allowed:
@@ -1876,12 +2095,14 @@ async def _run_game_maintenance(
                                         estimate_source=(est_src if auth_ts_upgrade else
                                                          entry.get("estimate_source", est_src)),
                                         observed=False if auth_ts_upgrade else entry.get("provenance") == "observed",
+                                        media_inferred=_media_inferred(staged_vstate, new_url),
                                     )
                                     res = await ctx.webhook.edit(hook, msg_id, edit_card)
                                     if res.ok:
                                         vstate["launch_media"] = staged_vstate.get("launch_media", {})
                                         entry["media_tier"] = new_tier
                                         entry["media_url"] = new_url or ""
+                                        entry["media_inferred"] = _media_inferred(staged_vstate, new_url)
                                         entry["ts"] = effective_ts
                                         if auth_ts_upgrade:
                                             entry["provenance"] = prov_tag
@@ -1972,6 +2193,7 @@ async def _run_game_maintenance(
                     estimated=is_est,
                     estimate_source=est_src,
                     observed=is_obs,
+                    media_inferred=_media_inferred(staged_vstate, media_url),
                 )
                 result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
                 if result.ambiguous or (result.ok and not result.message_id):
@@ -2013,6 +2235,7 @@ async def _run_game_maintenance(
                     "message_id": result.message_id,
                     "media_tier": media_tier,
                     "media_url": media_url or "",
+                    "media_inferred": _media_inferred(staged_vstate, media_url),
                     "additional_media_url": additional or "",
                     "edit_attempts": 0,
                     "edit_count": 0,

@@ -28808,6 +28808,7 @@ def test_code_only_endfield_x_detail_to_card_then_expiry_during_outage():
         asyncio.run(codeposter.run(ctx))
         assert len(ctx.webhook.sent) == 1
         assert "Synthetic123" in json.dumps(ctx.webhook.sent[0]["payload"])
+        assert f"Expiry: <t:{expiry}:f>" in json.dumps(ctx.webhook.sent[0]["payload"])
         record = ctx.state.code_records("endfield")["Synthetic123"]
         assert record["status"] == "posted" and record["valid_until"] == expiry
         asyncio.run(codeposter.run(ctx))
@@ -28857,6 +28858,7 @@ def test_guarded_unknown_expiry_seeds_and_posts_without_inventing_a_deadline():
             rec = ctx.state.code_records(key)["Synthetic456"]
             assert rec["status"] == "posted" and "valid_until" not in rec
             assert len(ctx.webhook.sent) == 1
+            assert "Expiry: TBA" in json.dumps(ctx.webhook.sent[0]["payload"])
             assert "permanent" not in json.dumps(ctx.webhook.sent[0]["payload"]).lower()
             ctx.items = {}
             ctx.code_sources.table = {spec: None for spec in game.codes["sources"] if spec != "x"}
@@ -28870,6 +28872,28 @@ def test_guarded_unknown_expiry_seeds_and_posts_without_inventing_a_deadline():
             assert [event["method"] for event in ctx.webhook.sent] == ["POST", "PATCH"]
             uncertain = replace(social, text="New code: Unclear789\nExpires sometime soon")
             assert codeposter.official_hits_from_items([uncertain], preserve_case=True, now=ctx.now) == []
+
+
+def test_guarded_expiry_edit_keeps_other_unknown_expiries_tba():
+    with tempfile.TemporaryDirectory() as tmp:
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        ctx = make_ctx(Path(tmp) / "state.json", codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
+                       DISCORD_WEBHOOK_CODES_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        ctx.items = {"nte": [Item("x", "nte", str(i), f"https://x.com/NTE_GL/status/{i}", "",
+                                 f"New code: {code}", ctx.now)
+                             for i, code in ((1, "Synthetic111"), (2, "Synthetic222"))]}
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        assert json.dumps(ctx.webhook.sent[0]["payload"]).count("Expiry: TBA") == 2
+        ctx.items = {"nte": ctx.items["nte"][1:]}
+        ctx.code_sources.table["gachafeed:nte"] = [CodeHit("Synthetic111", "gachafeed", expired=True)]
+        asyncio.run(codeposter.run(ctx))
+        assert [event["method"] for event in ctx.webhook.sent] == ["POST", "PATCH"]
+        edited = json.dumps(ctx.webhook.sent[-1]["payload"])
+        assert "~~Synthetic111~~" in edited and "Synthetic222" in edited
+        assert edited.count("Expiry: TBA") == 1
 
 
 def test_code_only_official_social_silent_seed_then_send_once():

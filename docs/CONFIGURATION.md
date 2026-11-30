@@ -256,7 +256,8 @@ code as rejected, even if another source still calls it active, and does not res
 dated source is unavailable. An actually reissued code with the same token needs operator review.
 An active code with **no stated expiry date** may be silently seeded, and a subsequently discovered
 code may be posted with no invented deadline when it independently satisfies the normal evidence
-and route gates. Unknown expiry does not mean permanent or proven redeemable. Official social/news
+and route gates. The guarded card displays `Expiry: TBA` when unknown or the supported known
+deadline when available. Unknown expiry does not mean permanent or proven redeemable. Official social/news
 text with an explicitly stated but unparseable expiry is not accepted as undated active evidence;
 a passed deadline still takes precedence. Pending candidates older than 14 days
 are rejected rather than posted belatedly, regardless of whether their expiry is known. The disabled
@@ -1081,12 +1082,24 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   media preflight must also identify matching video bytes and a video/binary MIME, not a static image,
   (2) matching-version launcher artwork/WebP, (3) WuWa launcher carousel art with a matching version note,
   (4) matching-version Special Program art, (5) omitted cleanly), and the Citlali News section footer.
+  For a disabled-draft NTE game enabled explicitly for maintenance, one Peebify feed request per
+  run can detect a changed hash. With a fresh prior observation and a unique officially timed launch
+  window, the version association is heuristic and labelled unconfirmed. Before selection the full
+  MP4 must match the feed's SHA-256 under a 48 MiB cap; the mutable URL can still change before
+  Discord fetches it. This does not prove future feed media is the intended launcher background or
+  identify phase two. Existing reviewed overrides have precedence.
   For a disabled-draft Endfield game enabled explicitly for maintenance, its global English launcher
   banner art can supply tier 2 for an existing exact named identity when the launcher announcement
   names that update and links to the same official article. Future or ambiguous announcements,
-  unbound program identities and unversioned background videos do not qualify. An explicit empty
-  `launch_image` opts out. This costs at most one bounded read-only metadata POST per game run
-  when a candidate is needed; media verification is separate. WuWa reads the global English new-protocol index/background first (dated assets must fall inside
+  unbound program identities and unversioned background videos do not qualify for that article join.
+  An explicit empty `launch_image` opts out. Separately, one bounded background POST is made on
+  each routed Endfield maintenance run. A changed content-addressed video can be associated
+  heuristically with one official named launch when a fresh prior observation, a short launch window
+  and matching published launcher banner/notice agree. The card labels this association as
+  unconfirmed. First sightings, stale baselines, prior URLs, ambiguous launches and unbound programs
+  are not assigned; a change alone never triggers a phase-two card. The separate banner query costs
+  at most one additional bounded POST per game run when needed; media verification is separate.
+  The heuristic can miss media or associate the wrong version. WuWa reads the global English new-protocol index/background first (dated assets must fall inside
   the version's launch window), then the legacy slot; the carousel is fetched only inside that
   existing window gate. CN is deliberately unused. Launch version identity is
   separated from selected tier so prompt initial artwork posts can silently `PATCH` to

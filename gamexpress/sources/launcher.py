@@ -284,6 +284,28 @@ def parse_gryphline_version_art(value: object, now: int) -> dict[str, dict[str, 
             for name, values in candidates.items() if len(values) == 1}
 
 
+async def gryphline_main_background(fetcher) -> dict[str, str] | None:
+    """Read the global launcher background; None means unavailable or malformed.
+
+    This slot is unversioned: callers must not treat its current contents as proof
+    that it belongs to an upcoming patch or a particular phase.
+    """
+    post = getattr(fetcher, "post_json_readonly", None)
+    if not callable(post):
+        return None
+    req = {"appcode": _GRYPHLINE_APP, "channel": "6", "sub_channel": "6",
+           "language": "en-us", "platform": "Windows", "source": "launcher"}
+    payload = {"proxy_reqs": [{"kind": "get_main_bg_image", "get_main_bg_image_req": req}]}
+    result = await post(GRYPHLINE_WEB_PROXY, source="gryphline-launcher-background", payload=payload)
+    rows = result.get("proxy_rsps") if isinstance(result, dict) else None
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return None
+    row = rows[0]
+    if row.get("kind") != "get_main_bg_image":
+        return None
+    return parse_gryphline_main_background(row.get("get_main_bg_image_rsp"))
+
+
 async def gryphline_version_art(fetcher, now: int) -> dict[str, dict[str, str]]:
     """Query two public global launcher metadata slots in one bounded read-only POST."""
     post = getattr(fetcher, "post_json_readonly", None)

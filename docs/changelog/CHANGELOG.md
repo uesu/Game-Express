@@ -2,6 +2,17 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- For opted-in NTE maintenance, observe the Peebify feed's single consistent video hash and
+  cautiously associate a fresh change with a unique officially timed numeric launch. Check the full
+  MP4 digest before selection and label the association unconfirmed. This is not proof that future
+  feed media is the intended launcher background or of phase; add one read-only feed request per run.
+- For opted-in Endfield maintenance, observe the global launcher background and cautiously associate
+  a changed content-addressed video with a unique, officially timed named update and matching published
+  launcher article/banner. Cards label the timing-based association as unconfirmed; missing/stale
+  baselines, reused URLs and ambiguous windows hold. This does not identify phase two or guarantee
+  correct future attribution. Add one bounded read-only background request per routed run.
+- Show `Expiry: TBA` for an unknown guarded-code deadline and a known deadline when available;
+  keep those values when a posted multi-code card is edited for expiry. No deadline is invented.
 - Exercise the real Feature 4 planner and media selection in a separately locked, one-shot private
   rehearsal with synthetic timing and disposable state; the three confirmed sends and replay do not
   establish Discord playback or future automatic version/phase association. Add explicit NTE and
