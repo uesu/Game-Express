@@ -54,6 +54,16 @@ maintenance. The supplied settings inventory lists NTE/Endfield news names and t
 names is not a check that a webhook is valid or points to a particular channel. Do not provision or
 change production settings before review and separate authorization.
 
+The separate `new-games-private` manual research scope is a **one-shot** synthetic rehearsal,
+not a route verification. It claims `tools/new_games_private_delivery_lock.json` on the development
+branch before any sends and uses only `FEATURE3_TEST_WEBHOOK`. It simulates distinct destinations
+inside disposable state, labels every message as synthetic, disables all mentions, and holds after
+any uncertain response without retries. It sends at most nine private cards and performs at most
+six in-place edits, covering primary/mirror and observed preload, maintenance, confirmed-live and
+replay. All actual messages go to the same private webhook, so this cannot validate production
+channel routing. If the claim or any response is uncertain, inspect the test channel and claim;
+never reset the lock or rerun blindly. It does not authorize production posts or state changes.
+
 The publisher lists [NTE's YouTube and Twitch channels](https://store.steampowered.com/news/app/4508340/view/677387230220653924)
 and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no
 unverified Endfield Twitch link is configured.
