@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gamexpress import maintenance, runner  # noqa: E402
 from gamexpress.config import load_games, load_overrides, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
+from gamexpress.http import BROWSER_UA  # noqa: E402
 from gamexpress.sources import endfield, nte_candidate  # noqa: E402
 
 # Public launcher metadata only: no executable/archive downloads, Discord, or state.
@@ -56,7 +57,8 @@ async def peebify_nte_sample_digest(session, kind, expected, *, limit=PEEBIFY_SA
     url = PEEBIFY_NTE[kind][0]
     try:
         async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=45),
-                               headers={"Accept-Encoding": "identity"}) as response:
+                               headers={"Accept-Encoding": "identity", "User-Agent": BROWSER_UA,
+                                        "Referer": "https://peebify.net/"}) as response:
             if response.status != 200:
                 return f"HTTP {response.status}"
             if response.headers.get("Content-Encoding", "identity").lower() not in ("", "identity"):
@@ -314,6 +316,8 @@ def self_test():
     sample = SampleSession(SampleResponse(body))
     assert asyncio.run(peebify_nte_sample_digest(sample, "video", digest)) == f"match ({len(body)} bytes)"
     assert sample.calls[0][0] == PEEBIFY_NTE["video"][0] and sample.calls[0][1]["allow_redirects"] is False
+    assert sample.calls[0][1]["headers"]["User-Agent"] == BROWSER_UA
+    assert sample.calls[0][1]["headers"]["Referer"] == "https://peebify.net/"
     assert "hash mismatch" in asyncio.run(peebify_nte_sample_digest(sample, "video", "0" * 64))
     assert asyncio.run(peebify_nte_sample_digest(sample, "video", digest, limit=8)) == "invalid or oversized content length"
     sample.response = SampleResponse(body, length=len(body) + 1)
