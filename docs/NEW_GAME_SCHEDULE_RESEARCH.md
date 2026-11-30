@@ -375,6 +375,21 @@ real source adapters, relay and legacy Reddit shapes, and the full runner throug
 deduplication and media selection. They do not establish live coverage, runtime budgets, exhaustive
 publisher formats or activation readiness.
 
+### Private phase-two media rehearsal
+
+The operator authorized a distinct, bounded four-card rehearsal using the existing
+`FEATURE3_TEST_WEBHOOK`: one ZZZ preload with two user-identified videos, one Endfield preload,
+one later silent Endfield phase-two card, and one NTE Peebify-video preload rendering sample.
+Each is labelled private test, mentions are disabled, and all simulated routes terminate at that
+one test webhook. The ZZZ/Endfield cards exercise the maintenance runner with synthetic plans,
+a synthetic clock, disposable state and a mocked media verifier; the NTE card is a direct payload
+rendering check, not runtime Peebify ingestion. Replays send no further cards. It does not test
+publisher APIs, asset verification, actual phase availability or production routing. The helper
+limits attempts to four in the approved order, refuses edits and other routes, and holds on the
+first uncertainty. The workflow must claim and push `tools/phase2_private_delivery_lock.json`
+before sending; never reset a claim or blindly retry. A successful Discord response alone does
+not establish playback; inspect the private channel.
+
 ### Launcher media and phase-two follow-up
 
 The operator's screenshots visually identify five archived Endfield channel-6 clips as 1.4, 1.5,

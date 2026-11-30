@@ -2,6 +2,9 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Prepare an authorized, separately locked four-card private phase-two rendering rehearsal with
+  synthetic timing/state, no mentions and fail-closed delivery; it is not production routing or
+  publisher verification. The previous private locks are untouched.
 - Record the operator's Peebify screenshots and user-identified launcher media; third-party
   feed URLs still lack version/phase binding. Add a strictly manual reviewed phase-two override:
   two separate launch-card galleries if available initially, otherwise one silent later card,
