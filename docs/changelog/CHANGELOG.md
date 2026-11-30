@@ -2,6 +2,10 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Extend the development-only NTE launcher probe to compare a single official config-selected,
+  manifest-listed MP4 ZIP entry's SHA-256 with the user-identified Peebify sample; archive and
+  extracted entry are bounded in memory and never written to disk. This research comparison
+  does not establish phase/version identity or make a ZIP directly embeddable.
 - Revalidate one reviewed historical Endfield bulletin in the existing code reader to obtain the
   publisher's passed `ENDFIELDSTEAM` deadline, without posting an old active code or inventing a
   deadline if unavailable. This can settle that documented tracker disagreement; it is not a
@@ -43,8 +47,9 @@
   preload availability or automatic future version association. See the research notes for evidence.
 - Extend the read-only combined runtime probe with bounded NTE global launcher manifest inventory,
   following a newly identified global CDN lead. Restrict URLs, redirects, metadata size and XML;
-  at most six media/ZIP HEAD checks download no archive or video bytes and touch no Discord or
-  production state. Launcher-file names and versions do not prove game-version/phase binding or
+  initially used at most six media/ZIP HEAD checks without downloading media. The later bounded
+  ZIP comparison above adds a media-archive read; neither path touches Discord or production state.
+  Launcher-file names and versions do not prove game-version/phase binding or
   direct playable media. No feature is enabled.
 - Defer future-dated Endfield bulletin articles even within the allowed listing clock skew; retain
   whole-snapshot failure for larger discrepancies. Prevent a later reviewed phase-two card from

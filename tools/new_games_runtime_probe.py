@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import re
+import struct
 import sys
 import tempfile
 import time
@@ -31,7 +32,7 @@ from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.http import BROWSER_UA  # noqa: E402
 from gamexpress.sources import endfield, launcher, nte_candidate  # noqa: E402
 
-# Public launcher metadata only: no executable/archive downloads, Discord, or state.
+# Public launcher research only: no executable downloads, Discord, or production state.
 NTE_GLOBAL_VERSION = "https://ntecdn2.perfectworld.com/hd/publish_PC/launcher/Version.ini"
 NTE_GLOBAL_HOSTS = {"ntecdn1.perfectworld.com", "ntecdn2.perfectworld.com"}
 NTE_METADATA_LIMIT = 4 * 1024 * 1024
@@ -195,11 +196,49 @@ def nte_config_shape(raw):
         return "invalid archive or JSON"
 
 
-async def nte_global_background_probe(session):
-    async def read(url, limit):
+def nte_archive_video_digest(raw, filename, expected):
+    """Digest one bounded ZIP entry in memory; never extract files to disk."""
+    if (not isinstance(raw, bytes) or len(raw) > PEEBIFY_SAMPLE_LIMIT
+            or not isinstance(filename, str) or not re.fullmatch(r"[A-Za-z0-9_-]+\.mp4", filename)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+        return "invalid input"
+    # Reject multi-entry/ZIP64 archives before zipfile can allocate their directory.
+    pos = raw.rfind(b"PK\x05\x06", max(0, len(raw) - 65557))
+    if pos < 0 or pos + 22 > len(raw):
+        return "invalid archive"
+    _, disk, cd_disk, disk_entries, total, _, _, comment = struct.unpack_from("<4s4H2LH", raw, pos)
+    if disk or cd_disk or disk_entries != 1 or total != 1 or pos + 22 + comment != len(raw):
+        return "unsupported archive"
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            entries = archive.infolist()
+            if (len(entries) != 1 or entries[0].filename != filename or entries[0].is_dir()
+                    or entries[0].flag_bits & 1 or not 12 <= entries[0].file_size <= PEEBIFY_SAMPLE_LIMIT):
+                return "unsupported archive"
+            digest = hashlib.sha256()
+            prefix = b""
+            count = 0
+            with archive.open(entries[0]) as stream:
+                while chunk := stream.read(65536):
+                    count += len(chunk)
+                    if count > PEEBIFY_SAMPLE_LIMIT:
+                        return "size limit"
+                    if len(prefix) < 12:
+                        prefix += chunk[:12 - len(prefix)]
+                    digest.update(chunk)
+            if count != entries[0].file_size or prefix[4:8] != b"ftyp" or prefix[8:12] in (
+                    b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1"):
+                return "invalid media"
+            return f"{'match' if digest.hexdigest() == expected else 'different'} ({count} bytes)"
+    except (zipfile.BadZipFile, OSError, RuntimeError, EOFError, ValueError, NotImplementedError):
+        return "invalid archive"
+
+
+async def nte_global_background_probe(session, *, compare_video=False):
+    async def read(url, limit, timeout=15):
         try:
-            async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=15),
-                                   headers={"Referer": "https://nte.perfectworld.com/"}) as response:
+            async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=timeout),
+                                   headers={"Referer": "https://nte.perfectworld.com/", "Accept-Encoding": "identity"}) as response:
                 if response.status != 200:
                     return None, f"HTTP {response.status}"
                 body = bytearray()
@@ -237,20 +276,32 @@ async def nte_global_background_probe(session):
             return "unavailable"
 
     # The inventory validates names and the list URL is confined to the two official
-    # CDN hosts. Only the small config archive is read; media archives are HEAD-only.
+    # CDN hosts. The optional comparison reads only the config-selected listed MP4 ZIP.
     folder = url.rsplit("/", 1)[0] + "/ResFilesM/3000001/bgimgs/"
     config_note = ""
+    config_shape = ""
     if "config.json" in files:
         config_zip, why = await read(folder + "config.json.zip", 256 * 1024)
-        config_note = "; config=" + (nte_config_shape(config_zip) if config_zip is not None else why)
+        config_shape = nte_config_shape(config_zip) if config_zip is not None else ""
+        config_note = "; config=" + (config_shape or why)
     availability = []
     for name in videos:
         direct, packaged = await asyncio.gather(head(folder + name), head(folder + name + ".zip"))
         availability.append(f"direct={direct},zip={packaged}")
+    comparison = ""
+    if compare_video:
+        match = re.search(r"video_filename=([A-Za-z0-9_-]+\.mp4)$", config_shape)
+        selected = match.group(1) if match else ""
+        if selected not in files:
+            comparison = "; publisher_zip_sample=unavailable or unlisted"
+        else:
+            raw, why = await read(folder + selected + ".zip", PEEBIFY_SAMPLE_LIMIT, timeout=60)
+            result = nte_archive_video_digest(raw, selected, PEEBIFY_NTE["video"][1]) if raw is not None else why
+            comparison = "; publisher_zip_sample=" + result
     return (f"global launcher background entries={len(files)} "
             + " ".join(f"{ext[1:]}={count}" for ext, count in kinds.items())
             + f"; HEAD video candidates ({len(videos)}): {'; '.join(availability) or 'none'}"
-            + config_note + "; HEAD/config are not playback, direct media verification, or game/phase proof")
+            + config_note + comparison + "; HEAD/config/hash are not playback, direct media verification, or game/phase proof")
 
 
 class NoNetworkWebhook:
@@ -303,7 +354,7 @@ async def observe():
             snapshot_start = time.monotonic()
             nte_rows, endfield_rows, nte_launcher, endfield_clips, nte_video, nte_image, endfield_art = await asyncio.gather(
                 nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
-                nte_global_background_probe(session), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
+                nte_global_background_probe(session, compare_video=True), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
                 peebify_nte_sample_digest(session, "video", PEEBIFY_NTE["video"][1]),
                 peebify_nte_sample_digest(session, "image", PEEBIFY_NTE["image"][1]),
                 endfield_launcher_art_probe(ctx.fetcher, ctx.now))
@@ -477,6 +528,26 @@ def self_test():
     assert "config=keys=imgs,noVideoBg,video; video_filename=bg.mp4" in result
     assert sum(url.endswith("config.json.zip") for url, _ in config_session.calls) == 1
     assert all(kw["allow_redirects"] is False for _, kw in config_session.calls)
+    mp4 = bytes((0, 0, 0, 24)) + b"ftypisom" + bytes(40)
+    archive = zip_config("bg.mp4", mp4)
+    expected = hashlib.sha256(mp4).hexdigest()
+    assert nte_archive_video_digest(archive, "bg.mp4", expected) == f"match ({len(mp4)} bytes)"
+    assert nte_archive_video_digest(archive, "bg.mp4", "0" * 64) == f"different ({len(mp4)} bytes)"
+    assert nte_archive_video_digest(zip_config("../bg.mp4", mp4), "bg.mp4", expected) == "unsupported archive"
+    assert nte_archive_video_digest(zip_config("bg.mp4", b"not video" * 4), "bg.mp4", expected) == "invalid media"
+    assert nte_archive_video_digest(archive[:-5], "bg.mp4", expected) == "invalid archive"
+    assert nte_archive_video_digest(archive, "../bg.mp4", expected) == "invalid input"
+    class VideoSession(ConfigSession):
+        def get(self, url, **kw):
+            if url.endswith("/bg.mp4.zip"):
+                self.calls.append((url, kw))
+                return Response(archive)
+            return super().get(url, **kw)
+    video_session = VideoSession()
+    result = asyncio.run(nte_global_background_probe(video_session, compare_video=True))
+    assert f"publisher_zip_sample=different ({len(mp4)} bytes)" in result
+    assert sum(url.endswith("bg.mp4.zip") for url, _ in video_session.calls) == 2  # HEAD and GET
+    assert all(kw["allow_redirects"] is False for _, kw in video_session.calls)
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"

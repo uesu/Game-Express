@@ -325,9 +325,12 @@ Version.ini mirrors returned a `FileListURL` under `1.0.8.1102_4`; the fetch ser
 contents. This is a launcher software version, not proof of game version or phase. A bounded
 read-only inventory has been added to the existing combined runtime probe to inspect that global
 manifest on the runner. It performs up to six HEAD requests for the first three listed video files
-and their ZIP paths, and can fetch only the listed `config.json.zip` with a 256 KiB archive cap and
-64 KiB single-entry extraction limit in memory. It downloads no media archives or video bytes and
-touches no webhook or state.
+and their ZIP paths, and fetches the listed `config.json.zip` with a 256 KiB archive cap and
+64 KiB single-entry extraction limit in memory. For research it also fetches at most one listed,
+config-selected MP4 ZIP, with 48 MiB limits on the archive and its single in-memory entry, and
+compares its SHA-256 to the user-identified Peebify sample. It writes no media to disk and touches
+no webhook or state. Matching bytes would corroborate the sample's relationship to that launcher
+snapshot; it would not prove a version/phase or that the ZIP is directly embeddable.
 The referenced third-party
 commit is dated November 30, after the session's November 27 clock; this is its reported metadata,
 not independently established chronology. A filename, timestamp or checksum alone remains no
