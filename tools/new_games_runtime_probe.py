@@ -58,7 +58,7 @@ def nte_file_list_url(raw):
 
 def nte_background_inventory(raw):
     """List exact global launcher background filenames; never infer a game/phase."""
-    if (not isinstance(raw, bytes) or len(raw) > NTE_METADATA_LIMIT
+    if (not isinstance(raw, bytes) or len(raw) > NTE_METADATA_LIMIT or b"\x00" in raw
             or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper()):
         return None
     try:
@@ -76,6 +76,20 @@ def nte_background_inventory(raw):
             or any(not NTE_BACKGROUND_PATH.fullmatch(p) or p.rsplit("/", 1)[-1] in (".", "..") for p in paths)):
         return None
     return sorted(path.rsplit("/", 1)[-1] for path in paths)
+
+
+def nte_manifest_shape(raw):
+    """Report only bounded structural metadata to explain unsupported responses."""
+    if b"\x00" in raw or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        return "unsafe or unsupported XML encoding"
+    try:
+        root = ET.fromstring(raw)
+    except (ET.ParseError, ValueError):
+        return f"not supported XML; bytes={len(raw)}"
+    def tag(value):
+        return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,60}", value) else "other"
+    children = sorted({tag(child.tag) for child in list(root)[:1000]})[:8]
+    return f"root={tag(root.tag)} children={','.join(children)} bytes={len(raw)}"
 
 
 async def nte_global_background_probe(session):
@@ -105,7 +119,7 @@ async def nte_global_background_probe(session):
         return f"global launcher manifest unavailable ({reason})"
     files = nte_background_inventory(manifest)
     if files is None:
-        return "global launcher manifest invalid or unsupported XML"
+        return "global launcher manifest invalid or unsupported XML; " + nte_manifest_shape(manifest)
     if not files:
         return "global launcher manifest: no app 3000001 background entries"
     kinds = {ext: sum(name.lower().endswith(ext) for name in files) for ext in (".mp4", ".webm", ".dat", ".json")}
@@ -247,7 +261,9 @@ def self_test():
             response.body = b"<broken>"
         return response
     session.get = invalid_xml
-    assert asyncio.run(nte_global_background_probe(session)) == "global launcher manifest invalid or unsupported XML"
+    assert asyncio.run(nte_global_background_probe(session)) == (
+        "global launcher manifest invalid or unsupported XML; not supported XML; bytes=8")
+    assert nte_manifest_shape(xml) == "root=AllFiles children=File,ProductVersion bytes=" + str(len(xml))
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"
