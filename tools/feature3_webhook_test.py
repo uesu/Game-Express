@@ -186,14 +186,21 @@ class Tests(unittest.TestCase):
         self.assertIn("default: all", workflow)
         self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", workflow)
         self.assertIn("if: ${{ inputs.scope == 'feature3-post' }}", workflow)
-        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 24)
-        phase2_job = workflow.split("  phase2-private:\n", 1)[1].split("\n  archive:", 1)[0]
+        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 25)
+        phase2_job = workflow.split("  phase2-private:\n", 1)[1].split("\n  f4-automation-private:", 1)[0]
         self.assertIn("inputs.scope == 'phase2-private'", phase2_job)
         self.assertIn("github.run_attempt == 1", phase2_job)
         self.assertIn("cancel-in-progress: false", phase2_job)
         self.assertEqual(phase2_job.count("secrets.FEATURE3_TEST_WEBHOOK"), 1)
         self.assertIn("python tools/phase2_private_delivery.py --self-test", phase2_job)
         self.assertIn("python tools/phase2_private_delivery.py\n", phase2_job)
+        automation_job = workflow.split("  f4-automation-private:\n", 1)[1].split("\n  archive:", 1)[0]
+        self.assertIn("inputs.scope == 'f4-automation-private'", automation_job)
+        self.assertIn("github.run_attempt == 1", automation_job)
+        self.assertIn("cancel-in-progress: false", automation_job)
+        self.assertEqual(automation_job.count("secrets.FEATURE3_TEST_WEBHOOK"), 1)
+        self.assertIn("python tools/f4_automation_private.py --self-test", automation_job)
+        self.assertIn("python tools/f4_automation_private.py\n", automation_job)
         self.assertIn("inputs.scope == 'new-games-private'", workflow)
         self.assertIn("inputs.scope == 'prelaunch-private'", workflow)
         self.assertIn("inputs.scope == 'candidate-private-post'", workflow)

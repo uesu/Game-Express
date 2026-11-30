@@ -102,6 +102,7 @@ jobs:
           python tools/new_games_private_delivery.py --self-test
           python tools/prelaunch_private_delivery.py --self-test
           python tools/phase2_private_delivery.py --self-test
+          python tools/f4_automation_private.py --self-test
           python tools/live_candidate_probe.py --self-test
           python tools/archive_research_probe.py --self-test
           python tools/nte_media_research.py --self-test
