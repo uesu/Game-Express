@@ -2317,6 +2317,20 @@ def test_reviewed_endfield_catalog_uses_exact_identity_and_real_observation_boun
         assert plan["override"]["launch_video"] == entry["launch_video"]
         assert cards._display_version(game, version) == number
         assert set(maintenance.resolve_version_plans(game, {}, [], {}, overrides, observed)) == set()
+        class Fetcher:
+            def __init__(self, video):
+                self.video = video
+
+            async def verify_media(self, url):
+                return url == self.video
+        ctx = type("Ctx", (), {"fetcher": Fetcher(entry["launch_video"]), "now": observed,
+                                "versions": {"endfield": {}}})()
+        chosen = asyncio.run(maintenance.resolve_launch_media(ctx, game, version, plan, {},
+                              basic_info={}, program_pins={}))
+        assert chosen == (1, entry["launch_video"])
+        payload = cards.maintenance_payload(game, version, "maintenance", start_ts=observed, media_url=chosen[1])
+        assert f"[AKE - {number}]" in json.dumps(payload) and chosen[1] in json.dumps(payload)
+        assert not cards.validate_payload(payload)
         assert "phase2_media" not in plan["override"]  # not yet observed at first clip's boundary
         explicit = {**overrides, version: {"launch_video": ""}}
         plan = maintenance.resolve_version_plans(game, records, [], {}, explicit, observed)[version]
