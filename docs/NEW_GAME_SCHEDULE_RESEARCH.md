@@ -250,6 +250,46 @@ history or verify that a publisher video exists for every version. Existing regr
 cover real-shaped ZZZ 3.2/3.3, GI 7.2 and signed WuWa 3.7 assets, with fake HTTP/Discord; those
 examples do not prove historical coverage or playback. Silver Feature 4 is not enabled or implemented.
 
+### Launcher research and Monitor #7835
+
+The supplied [Monitor #7835](https://github.com/uesu/8mqzv4k2n7c/blob/main/Game-Express%20Monitor%20%237835.txt)
+reports NTE news `discovered=104, new=1, attempted=1, completed=1, recorded=104`, and its later
+persistence step reports `success:pushed`. Endfield and Silver report no new item in that run.
+The supplied Discord screenshot shows the NTE masked-ID notice rendered over multiple pages, and the
+[official article](https://nte.perfectworld.com/en/article/news/gamebroad/20261130/265281.html)
+contains the corresponding notice. The monitor summary does not identify that article by title or
+prove delivery to all three games, every destination, or any Feature 4 delivery. The artifact and
+screenshots are dated November 30; the session clock is November 27, so their dates are reported
+as supplied rather than represented as independently verified present-day chronology.
+
+A third-party [GRYPHLINE API archive](https://github.com/daydreamer-json/ak-endfield-api-archive)
+records the global Windows English `get_main_bg_image` response from the publisher's launcher
+web proxy. Its [source](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/main/src/utils/api/akEndfield/launcherWeb.ts)
+shows the request, and its [historical observations](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/archive/output/akEndfield/launcher/web/6/main_bg_image/en-us/all.json)
+contain image URLs and, in later entries, direct `.mp4` URLs on `gl-utils-public.hg-cdn.com`.
+The response's `data_version` is empty in those entries and its MD5 is for the image, not the
+video. The archive changed videos even while the image remained the same. Observation time alone
+therefore does **not** establish the maintenance version, whether a change is a launch or a
+mid-version update, or a clip's identity for URL renewal. The Endfield screenshot labelled 1.7
+is additional visual evidence, not proof that any particular archived URL is that video. The
+small `launcher.parse_gryphline_main_background` parser accepts the observed inner response shape
+and returns only unbound, syntactically checked candidates; **it is not wired into the runner** and
+does not fetch, verify or bind them. Production media host policy was not expanded.
+
+For NTE, the third-party [Perfect World launcher plugin](https://github.com/Vohrt/Hi3Helper.Plugin.PerfectWorld/blob/main/Hi3Helper.PerfectWorld.Core/Management/Api/PerfectWorldLauncherApiMedia.cs)
+describes `Version.ini → AllFiles.xml → bgimgs/config.json` and ZIP-compressed assets; its NTE
+preset is for mainland China. A local `bg.mp4`, a ZIP URL or a third-party upload is not by itself
+a direct global launcher video, nor a verified maintenance-version association. An extractor
+would also need strict host, archive size, decompression and identity controls and a suitable
+Discord-hosted/public direct-media delivery design before use.
+
+The operator-provided GI 7.2, HSR 4.7 and WuWa 3.8 CDN examples and signed ZZZ Discord example
+are useful leads. Sandbox outbound restrictions prevented direct HTTP preflights of these publisher
+hosts or the GRYPHLINE endpoint in this session; URL shapes and screenshots alone do not prove
+reachability, bytes, source selection, version binding or Discord playback. Avoid treating the
+expiring Discord URL as a stable publisher source. Historical coverage from first to latest is
+still unverified. The previously completed synthetic private rehearsal did not send these videos.
+
 ## Remaining integration work and limits
 
 The opt-in development paths reuse the validated candidate readers and turn their `article_blocks`

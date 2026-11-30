@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Document the scoped NTE delivery evidence in Monitor #7835 and the newly identified GRYPHLINE
+  launcher-background archive and Perfect World ZIP-based launcher research. Add a tested parser for
+  unbound GRYPHLINE observations; it is not called by maintenance or a network client and does not
+  enable any feature or assert a version association. Publisher CDN/playback and historical
+  completeness remain unverified in this sandbox.
 - Harden Feature 4 tier-1 launch video selection and refresh: direct MP4/WebM URLs must pass the
   existing bounded media preflight and match video bytes/MIME, so an image returned from a video URL
   cannot remain locked as a clip. Offline tests follow synthetic successive versions and cover fallback

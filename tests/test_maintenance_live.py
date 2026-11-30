@@ -609,6 +609,30 @@ def test_feature4_video_version_isolation_across_synthetic_successive_releases()
     asyncio.run(run())
 
 
+GRYPHLINE_BASE = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/example/"
+
+
+def test_archived_launcher_shapes_and_no_inferred_version():
+    response = {"data_version": "", "main_bg_image": {
+        "url": GRYPHLINE_BASE + "image.webp", "md5": "image-only-hash", "video_url": GRYPHLINE_BASE + "clip.mp4?key=opaque"}}
+    assert launcher_mod.parse_gryphline_main_background(response) == {"image": GRYPHLINE_BASE + "image.webp", "video": GRYPHLINE_BASE + "clip.mp4?key=opaque"}
+    response["main_bg_image"]["video_url"] = ""
+    assert launcher_mod.parse_gryphline_main_background(response) == {"image": GRYPHLINE_BASE + "image.webp", "video": ""}
+
+
+def test_rejects_malformed_and_untrusted_media_instead_of_silently_accepting_partial():
+    for value in (None, {}, {"main_bg_image": []}, {"main_bg_image": {"url": "", "video_url": None}}):
+        assert launcher_mod.parse_gryphline_main_background(value) is None
+    for url in ("http://gl-utils-public.hg-cdn.com/clip.mp4",
+                "https://gl-utils-public.hg-cdn.com.evil.invalid/clip.mp4",
+                "https://user@gl-utils-public.hg-cdn.com/clip.mp4",
+                "https://gl-utils-public.hg-cdn.com:444/clip.mp4",
+                GRYPHLINE_BASE + "clip.mp4#fragment", GRYPHLINE_BASE + "image.webp", GRYPHLINE_BASE + "clip.mp4\n",
+                "https://gl-utils-public.hg-cdn.com\\@evil.invalid/clip.mp4"):
+        assert launcher_mod.parse_gryphline_main_background({"main_bg_image": {"url": GRYPHLINE_BASE + "image.webp", "video_url": url}}) is None
+    assert launcher_mod.parse_gryphline_main_background({"main_bg_image": {"url": GRYPHLINE_BASE + "clip.mp4", "video_url": ""}}) is None
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

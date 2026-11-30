@@ -151,3 +151,45 @@ async def hoyoplay_maintenance_status(fetcher: Fetcher, game_id: str, version_ta
                "x-rpc-client_type": "1", "x-rpc-cg_game_biz": biz}
     data = await fetcher.get_json(url, source="hoyo-maint", headers=headers, retries=1)
     return parse_maintenance_status(data)
+
+
+# Exact host observed in the English global launcher archive, not the entire CDN.
+_GRYPHLINE_BACKGROUND_HOST = "gl-utils-public.hg-cdn.com"
+
+
+def _gryphline_asset_url(value: object, suffixes: tuple[str, ...]) -> str:
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in value) or "\\" in value):
+        return ""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(value)
+        if (parts.scheme != "https" or parts.hostname != _GRYPHLINE_BACKGROUND_HOST or parts.username or parts.password
+                or parts.port not in (None, 443) or parts.fragment
+                or not parts.path.lower().endswith(suffixes)):
+            return ""
+    except ValueError:
+        return ""
+    return value
+
+
+def parse_gryphline_main_background(response: object) -> dict[str, str] | None:
+    """Parse the inner ``get_main_bg_image_rsp`` object, preserving opaque URLs.
+
+    Return only syntactically safe observed CDN candidates, without inventing a
+    version or claiming reachability, file type, or Discord playback. Reject a
+    malformed response rather than guessing; an empty video is valid.
+    """
+    if not isinstance(response, dict) or not isinstance(response.get("main_bg_image"), dict):
+        return None
+    background = response["main_bg_image"]
+    image = background.get("url")
+    video = background.get("video_url")
+    if not isinstance(image, str) or not isinstance(video, str):
+        return None
+    safe_image = _gryphline_asset_url(image, (".jpg", ".jpeg", ".png", ".webp")) if image else ""
+    safe_video = _gryphline_asset_url(video, (".mp4", ".webm")) if video else ""
+    if (image and not safe_image) or (video and not safe_video):
+        return None
+    return {"image": safe_image, "video": safe_video}
