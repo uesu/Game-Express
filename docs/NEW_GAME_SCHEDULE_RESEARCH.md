@@ -372,6 +372,19 @@ accepted official hit and codes already seen by an established tracker follow th
 This is an automatic bounded mitigation, not proof of complete baseline or future delivery; the
 ready gates and disabled defaults remain unchanged.
 
+The user confirmed the intended routing: Special Programs post in the shared schedule channel and
+mirror to each game channel; preload, maintenance, servers-live and phase-two cards belong in that
+same respective game channel. This is an intended mapping, not a verification of the configured
+production webhook destinations. The production Actions secret-list request returned HTTP 403; no
+secret value or channel identity was obtained or changed.
+
+[Private guarded-code rehearsal 46538547128](https://github.com/uesu/Game-Express/actions/runs/46538547128)
+executed the real code poster with synthetic sources, timestamps and two fake route identities, all
+translated to the private test webhook. The one-shot job confirmed two posts and four edits, with no
+additional request on replay; it exercised fallback seeding, delayed snapshots, learned deadlines
+and expiry. Its permanent lock records that run and must never be reset or reused. This does not
+prove actual production routes, live source completeness, redemption or future delivery.
+
 A further [Dolphin Launcher source review](https://github.com/budicuy/dolphin-launcher/blob/591173bbab3b0df12675e109a61b55d6c5ce5b0c/crates/game-cdn/src/perfectworld_launcher.rs)
 confirms the NTE global `Version.ini`/`AllFiles.xml` lookup and selects `bg_0.png` from the manifest
 for its launcher artwork. Its [NTE manifest](https://github.com/budicuy/dolphin-launcher/blob/591173bbab3b0df12675e109a61b55d6c5ce5b0c/manifests/nte.json)
