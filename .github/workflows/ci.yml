@@ -83,6 +83,7 @@ jobs:
           python tests/test_reddit_intake.py
           python tests/test_reddit_usecases.py
           python tests/test_endfield_candidate.py
+          python tests/test_new_game_schedule_research.py
           python tests/test_silverpalace_candidate.py
           python tests/test_day_news_candidate.py
           python tests/test_nte_candidate.py

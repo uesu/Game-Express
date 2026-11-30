@@ -164,7 +164,10 @@ def is_program_announcement(game: Game, text: str, title: str = "") -> bool:
         return False
     if PROGRAM_EXCLUDE.search(body):
         return False
-    return bool(PROGRAM_AIR.search(body)) and bool(AIR_DATE.search(body))
+    # NTE's official 1.5 announcement says "airs October 28", without "on".
+    # Keep this additional wording game-scoped so other games' filters do not change.
+    air = PROGRAM_AIR.search(body) or (game.key == "nte" and re.search(r"\bairs\s+(?=\w)", body, re.I))
+    return bool(air) and bool(AIR_DATE.search(body))
 
 
 PRE_WORDS = re.compile(r"pre-?install|pre-?download|pre-?installation|pre-?load", re.I)
@@ -387,6 +390,8 @@ def wants(game: Game):
     """Combined pre-filter used before fetching full posts (schedule + codes share it)."""
     pats = program_patterns(game) + [MAINT_RE.pattern, DEFAULT_BANNER_RE] + game.banner_patterns + \
         [r"redemption\s+codes?|redeem\s+codes?|\bcodes?\s*[:：]"]
+    if game.key == "nte":
+        pats.append(r"\bversion\s+\d+\.\d+\b[^\n]{0,100}\bpatch\s+notes\b")
     rx = re.compile("|".join(f"(?:{p})" for p in pats), re.I)
     return lambda text: bool(rx.search(text or ""))
 
@@ -399,7 +404,13 @@ def classify(game: Game, item: Item) -> str | None:
         and SUBSYSTEM_MAINT_TITLE.search(title_str)
         and not re.search(r"\bversion\s+\d+\.\d+\s+(?:update|maintenance)", title_str, re.I)
     )
-    if not is_subsys_maint and (MAINT_RE.search(title_str) or (item.source == "x" and MAINT_RE.search(lead))):
+    # The NTE 1.5 publisher patch notes contain the version maintenance window even
+    # though their title is only "Version 1.5 [...] Patch Notes". Require an
+    # official item and maintenance in the opening, not an arbitrary event patch.
+    nte_patch = (game.key == "nte" and item.official
+                 and re.search(r"\bversion\s+\d+\.\d+\b[^\n]{0,100}\bpatch\s+notes\b", title_str, re.I)
+                 and re.search(r"\b(?:undergo|undergoing|begin|start)\s+maintenance\b", lead, re.I))
+    if not is_subsys_maint and (nte_patch or MAINT_RE.search(title_str) or (item.source == "x" and MAINT_RE.search(lead))):
         return "maintenance"
     if not is_subsys_maint and maintenance_completed(item):
         return "maintenance"
@@ -637,7 +648,10 @@ def extract_maintenance(item: Item) -> dict:
     # NOTE the phrase must be searched in title AND body. `item.title or text[:200]` short-circuits
     # to the TITLE ALONE whenever a title exists, and titles like "Version 7.1 Update Maintenance
     # Preview" never contain "pre-install" -- that one `or` was the whole gap.
-    if "preinstall_ts" not in f and item.published_ts and \
+    # Endfield's "now available" establishes availability by publication, not
+    # the exact opening time. Its official notice has no start clock; do not
+    # turn the publication time into a falsely exact Pre-Load Started alert.
+    if item.game != "endfield" and "preinstall_ts" not in f and item.published_ts and \
             PRE_WORDS.search(f"{item.title or ''}\n{text[:400]}") and \
             re.search(r"now\s+(?:available|open)|has\s+(?:begun|started)|is\s+now\s+live", text, re.I):
         f["preinstall_ts"] = int(item.published_ts)      # "Pre-installation is now available"
