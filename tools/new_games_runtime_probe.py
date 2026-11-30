@@ -349,9 +349,11 @@ async def observe():
         games, settings = setup(path)
         started = time.monotonic()
         async with aiohttp.ClientSession() as session:
-            # Exercise only the reviewed media catalogue, not any unrelated live overrides.
-            catalogue = load_overrides().get("endfield", {}).get("_reviewed_launch_media", {})
-            overrides = {"endfield": {"_reviewed_launch_media": catalogue}}
+            # Exercise only reviewed NTE/Endfield media, not unrelated live overrides.
+            saved = load_overrides()
+            catalogue = saved.get("endfield", {}).get("_reviewed_launch_media", {})
+            nte_override = saved.get("nte", {}).get("1.5", {})
+            overrides = {"endfield": {"_reviewed_launch_media": catalogue}, "nte": {"1.5": nte_override}}
             with patch.object(runner, "WebhookClient", NoNetworkWebhook):
                 ctx = await runner.run_once(settings, games_all=games, overrides=overrides, session=session)
             elapsed_runner = time.monotonic() - started
@@ -359,7 +361,7 @@ async def observe():
             nte_rows, endfield_rows, nte_launcher, endfield_clips, nte_video, nte_image, endfield_art = await asyncio.gather(
                 nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
                 nte_global_background_probe(session, compare_video=True), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
-                peebify_nte_sample_digest(session, "video", PEEBIFY_NTE["video"][1]),
+                ctx.fetcher.verify_reviewed_nte_video(PEEBIFY_NTE["video"][0]),
                 peebify_nte_sample_digest(session, "image", PEEBIFY_NTE["image"][1]),
                 endfield_launcher_art_probe(ctx.fetcher, ctx.now))
             snapshots = (nte_rows, endfield_rows)
@@ -368,7 +370,7 @@ async def observe():
                   + "; title/article join and bounded image preflight, not video or phase attribution")
             print("::notice title=Endfield user-identified publisher clips::" + endfield_clips
                   + "; bounded format preflight only, not full decode or evidence of preload availability")
-            print(f"::notice title=Peebify user-identified NTE sample::video={nte_video}; image={nte_image}; "
+            print(f"::notice title=Peebify user-identified NTE sample::production_video_verifier={'match' if nte_video else 'unavailable or mismatch'}; image={nte_image}; "
                   "bounded full-body SHA-256 only; not a playback, historical availability or future-byte guarantee")
             print(f"::notice title=New-game combined runtime::runner={elapsed_runner:.1f}s; "
                   f"additional candidate and media probes={time.monotonic() - snapshot_start:.1f}s; "

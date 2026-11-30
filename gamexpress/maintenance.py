@@ -50,7 +50,7 @@ from . import schedule
 from .cards import maintenance_payload, safe_url
 from .config import CONFIG_DIR, Game
 from .discord import webhook_fingerprint
-from .http import Probe
+from .http import NTE_REVIEWED_VIDEO, Probe
 from .media import twimg_orig, upgrade
 from .sources import hoyolab, kuro, launcher, new_schedule
 from .state import stable_hash, timing_notice_key
@@ -474,6 +474,14 @@ async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, 
     generic verifier contract; production Fetcher always records a prefix.
     This is a format check, not proof of Discord playback or version identity.
     """
+    if url == NTE_REVIEWED_VIDEO:
+        if cache is not None and url in cache:
+            return cache[url]
+        verify = getattr(fetcher, "verify_reviewed_nte_video", None)
+        ok = bool(await verify(url)) if callable(verify) else False
+        if cache is not None:
+            cache[url] = ok
+        return ok
     if not _is_video_url(url) or not await _verify_url(fetcher, url, now, cache=cache):
         return False
     prefixes = getattr(fetcher, "media_prefixes", None)

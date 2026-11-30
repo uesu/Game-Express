@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -32,6 +33,10 @@ can answer with an endless stream, and `resp.text()` would buffer all of it unti
 runs out of memory or the job hits its timeout. Reading a bounded number of bytes turns that
 into one ordinary source failure instead. The largest real body seen in production is ~1.3 MB.
 """
+NTE_REVIEWED_VIDEO = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v=eb075979"
+NTE_REVIEWED_VIDEO_SHA256 = "eb07597926ca3dc1f49da3926e4b66df337febde5690728d77fce837f9db955f"
+NTE_REVIEWED_VIDEO_LIMIT = 48 * 1024 * 1024
+
 CHUNK_BYTES = 64 * 1024
 """Read size per iteration while streaming a body (see get_text)."""
 
@@ -205,6 +210,50 @@ class Fetcher:
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError) as exc:
             self._mark(source, False, type(exc).__name__)
             return None
+
+    async def verify_reviewed_nte_video(self, url: str) -> bool:
+        """Hash the one user-confirmed NTE 1.5 MP4, without saving or following redirects.
+
+        The direct URL can change after this check and before Discord fetches it; the
+        digest establishes only the bytes received now, not immutable hosting.
+        """
+        source = "nte-reviewed-media"
+        if url != NTE_REVIEWED_VIDEO:
+            return False
+        try:
+            async with self._gate(), self.session.get(
+                    url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=45),
+                    headers={"User-Agent": BROWSER_UA, "Referer": "https://peebify.net/",
+                             "Accept-Encoding": "identity"}) as response:
+                if response.status != 200:
+                    self._mark(source, False, f"HTTP {response.status}")
+                    return False
+                mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
+                declared = response.headers.get("Content-Length")
+                if (mime not in ("video/mp4", "application/octet-stream") or encoding not in ("", "identity")
+                        or (declared and (not declared.isdecimal() or int(declared) > NTE_REVIEWED_VIDEO_LIMIT))):
+                    self._mark(source, False, "unexpected headers")
+                    return False
+                digest = hashlib.sha256()
+                prefix = bytearray()
+                count = 0
+                async for chunk in response.content.iter_chunked(CHUNK_BYTES):
+                    count += len(chunk)
+                    if count > NTE_REVIEWED_VIDEO_LIMIT:
+                        self._mark(source, False, "response too large")
+                        return False
+                    if len(prefix) < 12:
+                        prefix.extend(chunk[:12 - len(prefix)])
+                    digest.update(chunk)
+                good = (count >= 12 and (not declared or count == int(declared)) and prefix[4:8] == b"ftyp"
+                        and prefix[8:12] not in (b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1")
+                        and digest.hexdigest() == NTE_REVIEWED_VIDEO_SHA256)
+                self._mark(source, good, "" if good else "invalid format, length or digest")
+                return good
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError) as exc:
+            self._mark(source, False, type(exc).__name__)
+            return False
 
     async def _news_media_prefix(self, url: str, *, dimensions: bool = False):
         """Allowlisted HTTPS GET, <=4 hops, <=256 KiB, bounded by the caller.

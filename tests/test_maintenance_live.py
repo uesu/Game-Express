@@ -1615,6 +1615,101 @@ def test_endfield_launcher_art_silently_upgrades_the_same_card_after_publication
         assert not ctx.webhook.sends and not ctx.webhook.edits and ctx.fetcher.queries == 2
 
 
+
+def test_nte_reviewed_video_full_digest_and_transport_guards():
+    import hashlib
+
+    import gamexpress.http as http
+
+    body = bytes((0, 0, 0, 24)) + b"ftypisom" + bytes(80)
+    class Response:
+        def __init__(self, content=body, status=200, mime="video/mp4", length=None, encoding="identity"):
+            self.content, self.body, self.status = self, content, status
+            self.headers = {"Content-Type": mime, "Content-Length": str(len(content) if length is None else length),
+                            "Content-Encoding": encoding}
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_):
+            return False
+        async def iter_chunked(self, _):
+            yield self.body[:20]
+            yield self.body[20:]
+    class Session:
+        def __init__(self):
+            self.response, self.calls = Response(), []
+        def get(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            return self.response
+    async def run():
+        session = Session()
+        fetcher = http.Fetcher(session)
+        with patch.object(http, "NTE_REVIEWED_VIDEO_SHA256", hashlib.sha256(body).hexdigest()):
+            assert await fetcher.verify_reviewed_nte_video(http.NTE_REVIEWED_VIDEO)
+            _, kw = session.calls[0]
+            assert not kw["allow_redirects"] and kw["headers"]["Referer"] == "https://peebify.net/"
+            assert kw["timeout"].total == 45
+            assert not await fetcher.verify_reviewed_nte_video(http.NTE_REVIEWED_VIDEO + "x")
+            assert len(session.calls) == 1
+            for response in (Response(body + b"changed"), Response(status=302), Response(mime="text/html"),
+                             Response(length=len(body) + 1), Response(encoding="gzip"),
+                             Response(length=http.NTE_REVIEWED_VIDEO_LIMIT + 1),
+                             Response(bytes((0, 0, 0, 24)) + b"ftypavif" + bytes(80))):
+                session.response = response
+                assert not await fetcher.verify_reviewed_nte_video(http.NTE_REVIEWED_VIDEO)
+            assert fetcher.health["nte-reviewed-media"].ok == 1
+            assert fetcher.health["nte-reviewed-media"].fail == 7
+        assert not await maintenance._verify_launch_video(_Fetcher(available={http.NTE_REVIEWED_VIDEO}),
+                                                          http.NTE_REVIEWED_VIDEO, 1)
+    asyncio.run(run())
+
+
+def test_confirmed_nte_15_video_reaches_maintenance_card_only_for_its_version():
+    from gamexpress.config import load_overrides
+    from gamexpress.http import NTE_REVIEWED_VIDEO
+
+    start = 1794434400
+    class Fetcher(_Fetcher):
+        def __init__(self):
+            super().__init__()
+            self.confirmed = True
+            self.calls = 0
+        async def verify_reviewed_nte_video(self, url):
+            assert url == NTE_REVIEWED_VIDEO
+            self.calls += 1
+            return self.confirmed
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=start - 3600, ONLY="maintenance",
+                       MAINTENANCE_GAMES="nte", DISCORD_WEBHOOK_MAINTENANCE_NTE=HOOK)
+        ctx.games = [GAMES["nte"]]
+        ctx.items["nte"] = []
+        ctx.fetcher = Fetcher()
+        ctx.overrides = {"nte": load_overrides()["nte"]}
+        ctx.state.schedule_records("nte")["1.5"] = {
+            "status": "posted", "data": {"version": "1.5", "maint_start_ts": start,
+                                          "maint_end_ts": start + 3600},
+            "prov": {"maint_start_ts": [50, 1], "maint_end_ts": [50, 1]}}
+        asyncio.run(maintenance.run(ctx))  # silent seed
+        assert not ctx.webhook.sent
+        ctx.now = start + 1
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "nte-maint")])
+        asyncio.run(maintenance.run(ctx))
+        rec = ctx.state.maintenance_record("nte")["versions"]["1.5"]
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        assert _gallery_urls(ctx.webhook.sends[0]) == [NTE_REVIEWED_VIDEO]
+        assert rec["maintenance"]["media_tier"] == 1 and rec["maintenance"]["media_url"] == NTE_REVIEWED_VIDEO
+        assert ctx.fetcher.calls == 1
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits
+        plans = maintenance.resolve_version_plans(GAMES["nte"], {"1.6": {"data": {"version": "1.6"}}},
+                                                    [], {}, ctx.overrides["nte"], ctx.now)
+        assert not plans["1.6"]["override"].get("launch_video")
+        ctx.fetcher.confirmed = False
+        selected = asyncio.run(maintenance.resolve_launch_media(
+            ctx, GAMES["nte"], "1.5", {"override": {"launch_video": NTE_REVIEWED_VIDEO}}, {},
+            basic_info={}, program_pins={}, verified_cache={}))
+        assert selected == (5, None)
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

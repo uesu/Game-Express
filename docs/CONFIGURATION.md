@@ -352,6 +352,17 @@ you've confirmed, or times you want pinned:
 
 Edit it straight on GitHub (✏️ button). An empty list shows `TBA`.
 
+### Confirmed NTE 1.5 launcher video
+
+The operator-confirmed NTE 1.5 Peebify MP4 is configured as a reviewed `launch_video` for that
+exact version. Before selecting it, the runtime downloads and hashes the complete response in
+memory with a 48 MiB cap, 45-second timeout and no redirects. Failure or changed bytes fall back
+normally. Discord fetches the direct URL separately, so a change after verification remains
+possible; the hash check does not make the third-party URL immutable. The operator confirmed
+playback in a private rehearsal. It does not identify the phase, establish historical first
+availability or automatically classify later versions. No ZIP or Drive link is needed for this
+reviewed direct video.
+
 ### Reviewed phase-two launcher media (manual, not automatic)
 
 Only after verifying a direct publisher video belongs to the exact game, version and phase, an

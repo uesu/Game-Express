@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Connect the operator-confirmed, privately played NTE 1.5 Peebify MP4 as an exact-version video
+  override. The runtime checks the complete response against the reviewed SHA-256 under a 48 MiB
+  cap before selecting it; a changed or unavailable video falls back. The path remains mutable
+  between the check and Discord's fetch, and the override neither identifies a phase nor infers
+  future versions. No game or production route is enabled.
 - Add a conservative Prydwen NTE active-code reader to the disabled draft. It accepts only fresh,
   explicitly active general cards in the observed structured section; it is part of the same
   unverified tracker family, with Prydwen-citing Reddit posts counted there too. Stale or changed

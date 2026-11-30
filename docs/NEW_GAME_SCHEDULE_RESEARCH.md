@@ -524,8 +524,9 @@ but different displayed sizes/bitrates; they do not prove original quality or id
 third-party feed hash is not a version. These mutable URLs may change, and the screenshots are
 operator observations, not independently executed playback tests. An observed WuWa feed also had
 one video, which does not establish that WuWa never has a second video. Similar HoYo snapshots
-contained varying image/video lists, not phase metadata. No Peebify code was copied or feed wired
-into production.
+contained varying image/video lists, not phase metadata. The confirmed NTE 1.5 sample is now an
+exact-version reviewed override with full-body verification; the feed is not used to infer later
+versions. No Peebify code was copied, and the draft has not been deployed.
 
 A manually reviewed per-version phase-two override can now include a verified second video in
 separate galleries on launch cards, or send a separate no-ping card when first observed after the
@@ -609,12 +610,13 @@ available during preload, nor does a bounded preflight prove playback or immutab
 The read-only new-game probe additionally checks five fixed publisher MP4s with the normal
 bounded format preflight, with no Discord requests or production state. A passing check is not a
 full download, independent visual identification or proof of availability on earlier dates.
-Peebify's useful operator-verified samples remain excluded from durable binding: the versioned
-query string and reported hash do not guarantee that mutable paths continue serving those bytes.
-The development probe also streams the two fixed, user-identified NTE sample responses through
-SHA-256, with a 48 MiB per-object limit, 45-second timeout, no redirects and no retained file.
-This downloads the complete bytes if within bounds; matching the feed's reported hash at one
-instant still does not make the URL immutable, establish historical availability or prove playback.
+The operator-confirmed NTE 1.5 Peebify MP4 is now connected as an exact-version override. The
+runtime hashes its entire response with a 48 MiB limit, 45-second timeout, browser headers and no
+redirects before accepting it; a changed, invalid or unavailable response falls back normally.
+The URL remains mutable between that check and Discord's own fetch, so the digest is not an
+immutable-hosting guarantee. The operator confirmed playback in private rehearsal; the check does
+not establish original first availability or a phase. The read-only probe exercises the same
+production video verifier and independently hashes the fixed image without persisting media.
 
 The live fallback depends on official
 account verification and availability. Current evidence does not justify predicting pre-loads,
