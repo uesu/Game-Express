@@ -206,8 +206,12 @@ def nte_archive_video_digest(raw, filename, expected):
     pos = raw.rfind(b"PK\x05\x06", max(0, len(raw) - 65557))
     if pos < 0 or pos + 22 > len(raw):
         return "invalid archive"
-    _, disk, cd_disk, disk_entries, total, _, _, comment = struct.unpack_from("<4s4H2LH", raw, pos)
-    if disk or cd_disk or disk_entries != 1 or total != 1 or pos + 22 + comment != len(raw):
+    _, disk, cd_disk, disk_entries, total, cd_size, cd_offset, comment = struct.unpack_from("<4s4H2LH", raw, pos)
+    if (disk or cd_disk or disk_entries != 1 or total != 1 or pos + 22 + comment != len(raw)
+            or cd_size < 46 or cd_offset + cd_size != pos or raw[cd_offset:cd_offset + 4] != b"PK\x01\x02"):
+        return "unsupported archive"
+    name_len, extra_len, comment_len = struct.unpack_from("<3H", raw, cd_offset + 28)
+    if cd_size != 46 + name_len + extra_len + comment_len:
         return "unsupported archive"
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -534,6 +538,16 @@ def self_test():
     assert nte_archive_video_digest(archive, "bg.mp4", expected) == f"match ({len(mp4)} bytes)"
     assert nte_archive_video_digest(archive, "bg.mp4", "0" * 64) == f"different ({len(mp4)} bytes)"
     assert nte_archive_video_digest(zip_config("../bg.mp4", mp4), "bg.mp4", expected) == "unsupported archive"
+    many = io.BytesIO()
+    with zipfile.ZipFile(many, "w") as multi:
+        multi.writestr("bg.mp4", mp4)
+        multi.writestr("other", mp4)
+    assert nte_archive_video_digest(many.getvalue(), "bg.mp4", expected) == "unsupported archive"
+    # Forged EOCD counts must not bypass the single-entry directory guard.
+    forged = bytearray(many.getvalue())
+    eocd = forged.rfind(b"PK\x05\x06")
+    struct.pack_into("<HH", forged, eocd + 8, 1, 1)
+    assert nte_archive_video_digest(bytes(forged), "bg.mp4", expected) == "unsupported archive"
     assert nte_archive_video_digest(zip_config("bg.mp4", b"not video" * 4), "bg.mp4", expected) == "invalid media"
     assert nte_archive_video_digest(archive[:-5], "bg.mp4", expected) == "invalid archive"
     assert nte_archive_video_digest(archive, "../bg.mp4", expected) == "invalid input"
