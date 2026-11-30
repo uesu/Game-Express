@@ -187,6 +187,13 @@ async def run(ctx) -> None:
             if not any(not h.expired for h in results.get(seed_source) or []):
                 ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} is empty or unreachable")
                 continue
+            if game.codes.get("codes_only"):
+                conflicts = sorted(code for code, info in grouped.items() if info["sources"] and info["expired_by"])
+                if conflicts:
+                    more = f" … +{len(conflicts) - 8} more" if len(conflicts) > 8 else ""
+                    ctx.report.append(f"{game.short}: initial code seed deferred — active/expired source disagreement: "
+                                      f"{', '.join(conflicts[:8])}{more}")
+                    continue
         silent_seed = not s.bootstrap_post or bool(game.codes.get("always_seed_silently"))
         records = ctx.state.code_records(game.key)
         min_sources = int(game.codes.get("min_sources") or s.codes_min_sources)

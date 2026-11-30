@@ -29111,5 +29111,25 @@ def test_nte_official_x_yearless_post_through_existing_code_engine():
         assert len(ctx.webhook.sent) == 1
 
 
+def test_code_only_bootstrap_defers_explicit_active_expired_disagreement():
+    # Reproduces the observed Endfield OGC/Gachafeed disagreement without a live request.
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True})
+    table = {"ogc-case:endfield": [CodeHit("ENDFIELDSTEAM", "ogc")],
+             "gachafeed:endfield": [CodeHit("ENDFIELDSTEAM", "gachafeed", expired=True)]}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", codes_table=table, BOOTSTRAP_POST="1",
+                       DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "endfield")
+        assert not ctx.state.code_records("endfield") and not ctx.webhook.sent
+        assert any("active/expired source disagreement: ENDFIELDSTEAM" in line for line in ctx.report)
+        # No contrary status means no disagreement; absence is not a fresh active vote.
+        table["gachafeed:endfield"] = []
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "seeded"
+
+
 if __name__ == "__main__":
     sys.exit(main())

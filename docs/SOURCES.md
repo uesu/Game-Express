@@ -648,9 +648,12 @@ with one body image and unchanged production state; the test is locked against r
   `Valid Until: Nov 11, 23:59 (UTC+8)` deadline without a year. The draft now resolves that narrowly
   shaped date only against the post's publication timestamp, and only within 180 days after it; it
   never uses the current year to guess and it rejects missing timestamps, ambiguous zones and dates.
-  The X page was inspected through a page-fetching service; the new inference is covered offline,
-  not yet independently checked against a real runner detail response. The example's code was
-  limited in quantity, so a stated deadline alone did not guarantee it remained redeemable.
+  The X page was inspected through a page-fetching service and the inference is covered offline.
+  In [read-only runner probe 46328066941](https://github.com/uesu/Game-Express/actions/runs/46328066941),
+  discovery of this fixed historical ID was stubbed but the actual external detail was fetched and
+  identity-matched: one item and one code with a known deadline, expired at probe time. This does
+  not prove live timeline discovery of future codes or authenticate the third-party provider. The
+  example's code was limited in quantity, so its deadline alone did not guarantee redeemability.
   A real [GRYPHLINE announcement](https://endfield.gryphline.com/en-us/news/3838) and matching
   [X post](https://x.com/AKEndfield/status/2107637029823508766) use a heading followed by a code
   and two server windows. The new parser accepts those windows only when their starts and ends
@@ -680,14 +683,28 @@ with one body image and unchanged production state; the test is locked against r
   result does not prove there are no codes in images or other official channels. ID/time-matched,
   explicit supported codes become `endfield_official` evidence; unsupported restrictions and
   ambiguous dates are skipped. Offline tests reconstruct the published article shape and cover
-  discovery, identity, deadline, budget, card, and deduplication. The new adapter has not yet been
-  independently exercised against the real API from the Actions runner; the existing read-only
-  research probe now includes a fixed historical detail check for a later authorized run.
+  discovery, identity, deadline, budget, card, and deduplication. In [read-only runner probe
+  46328066941](https://github.com/uesu/Game-Express/actions/runs/46328066941), the actual adapter
+  completed its current listing/detail scan with zero active or expired hits, and a separate fixed
+  historical article detail produced the expected code and deadline and was expired at probe time.
+  The fixed detail check bypassed listing discovery; neither check validates in-game redemption,
+  future API availability, image-only content or a complete historical baseline.
 - Baseline sources remain inconsistent: the published OGC Endfield response includes ENDFIELDSTEAM,
   while Gachafeed reports it expired and the publisher gives a November 25 deadline. This is a
   disagreement, not proof of redemption. The read-only research probe reports explicit cross-source
   active/expired disagreements and unavailable sources; absence is not an expiry vote and the probe
-  cannot prove a complete baseline. No account redemption was attempted.
+  cannot prove a complete baseline. In runner probe 46328066941, NTE Gachafeed returned two active
+  codes, OGC returned an empty list, and NTEbuild and Fandom were unavailable, malformed or stale;
+  Endfield OGC returned five active rows, including the publisher-expired `ENDFIELDSTEAM`, while
+  Gachafeed marked it expired. The draft's first-run seed now defers on any explicit active/expired
+  disagreement instead of silently recording a disputed baseline; a missing code is not an expiry
+  vote, and absence of a disagreement does not prove correctness or completeness. Both X timelines
+  were reachable with no eligible recent code, and public Reddit fallbacks were unreachable; that
+  Reddit result does not exercise the Devvit relay.
+  Gachafeed's published game pages describe official Discord, official X and manual checks, and its
+  structured rows include source labels, but these provider-reported labels do not establish each
+  code's independently verified provenance or prove Reddit posts did not copy the same source.
+  No account redemption was attempted.
 - Owner screenshots from November 30 show actual Devvit relay discussion records for both
   `NevernessToEverness` and `Endfield` in the shared channel, including complete body fields and
   `record.json`; this establishes observed per-target relay output, not uninterrupted coverage,

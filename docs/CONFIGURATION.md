@@ -232,8 +232,10 @@ is needed. Generic code webhooks do not substitute for these routes; the existin
 `FORCE_WEBHOOK` test override remains available.
 
 The first ready run is silent even with `BOOTSTRAP_POST=1` and is deferred if its seed source is
-empty/unreachable or its route is missing; existing codes are intentionally not posted. This does
-not prove the baseline is complete, so inspect it before activation. Trackers with unverified
+empty/unreachable, its route is missing, or available sources explicitly disagree whether a code
+is active or expired; existing codes are intentionally not posted. A source omitting a code is not
+an expiry vote. This does not prove the baseline is complete or independently validate each code,
+so inspect it before activation. Trackers with unverified
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
 case is retained; known explicit expiry dates can update a posted card even during an outage.
 The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine and
