@@ -330,7 +330,11 @@ and their ZIP paths, and fetches the listed `config.json.zip` with a 256 KiB arc
 config-selected MP4 ZIP, with 48 MiB limits on the archive and its single in-memory entry, and
 compares its SHA-256 to the user-identified Peebify sample. It writes no media to disk and touches
 no webhook or state. Matching bytes would corroborate the sample's relationship to that launcher
-snapshot; it would not prove a version/phase or that the ZIP is directly embeddable.
+snapshot; it would not prove a version/phase or that the ZIP is directly embeddable. In
+[read-only probe 46444914701](https://github.com/uesu/Game-Express/actions/runs/46444914701),
+the official config-selected ZIP entry was 8,033,029 bytes and differed from the user-identified
+Peebify MP4 SHA-256 (6,851,645 bytes). This proves only those observed bytes differed, not whether
+they depict the same scene, which phase either represents, or which was available earlier.
 The referenced third-party
 commit is dated November 30, after the session's November 27 clock; this is its reported metadata,
 not independently established chronology. A filename, timestamp or checksum alone remains no

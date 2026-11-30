@@ -31,6 +31,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 
 from ..http import Fetcher
 from ..models import CodeHit
@@ -799,6 +800,7 @@ def parse_nte_fandom(data, now: float | None = None) -> list[CodeHit] | None:
 
 GACHAFEED = "https://gachafeed.moe/{}/codes/"
 NTEBUILD = "https://www.ntebuild.com/codes"
+PRYDWEN_NTE = "https://www.prydwen.gg/neverness-to-everness/codes"
 
 
 def _iso_timestamp(value):
@@ -809,6 +811,86 @@ def _iso_timestamp(value):
         return int(parsed.timestamp()) if parsed.tzinfo is not None else None
     except (ValueError, OverflowError, OSError):
         return None
+
+
+class _PrydwenNteActive(HTMLParser):
+    """Recognize only the public active-card section and its update-date marker."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.dates = []
+        self.sections = 0
+        self.depth = 0
+        self.edited = False
+        self.rows = []
+        self.invalid = False
+
+    def handle_starttag(self, tag, attrs):
+        names = [key for key, _ in attrs]
+        if len(set(names)) != len(names):
+            self.invalid = True
+        data = dict(attrs)
+        classes = (data.get("class") or "").split()
+        if tag == "p" and "codes-edited" in classes:
+            self.edited = True
+        if tag == "time" and self.edited:
+            self.dates.append(data.get("datetime"))
+        if tag == "div":
+            if self.depth:
+                self.depth += 1
+            elif data.get("id") == "active-code-list":
+                self.sections += 1
+                self.depth = 1
+        if tag == "article" and self.depth:
+            if "code-card" not in classes:
+                self.invalid = True
+            self.rows.append(data)
+            if len(self.rows) > 100:
+                self.invalid = True
+
+    def handle_endtag(self, tag):
+        if tag == "p" and self.edited:
+            self.edited = False
+        if tag == "div" and self.depth:
+            self.depth -= 1
+
+
+def parse_prydwen_nte(page: str, now: float | None = None) -> list[CodeHit] | None:
+    """Fresh, explicitly active cards only; all tracker ancestry remains unverified."""
+    if not isinstance(page, str) or len(page) > 2 * 1024 * 1024:
+        return None
+    now = time.time() if now is None else now
+    parser = _PrydwenNteActive()
+    try:
+        parser.feed(page)
+        parser.close()
+    except (ValueError, AssertionError, RecursionError):
+        return None
+    if parser.invalid or parser.sections != 1 or parser.depth or len(parser.dates) != 1:
+        return None
+    date = parser.dates[0]
+    if not isinstance(date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        return None
+    try:
+        updated = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+    if updated > now or now - updated > 7 * 86400:
+        return None
+    hits, seen = [], set()
+    for row in parser.rows:
+        code = exact_code(row.get("data-code"))
+        if (not code or code in seen or row.get("data-code-group") != "general"
+                or row.get("data-state") != "active" or row.get("data-manually-expired") != "false"):
+            return None
+        seen.add(code)
+        raw_until = row.get("data-expires-at")
+        until = _iso_timestamp(raw_until) if raw_until else None
+        if raw_until and until is None:
+            return None
+        hits.append(CodeHit(code, "prydwen", url=PRYDWEN_NTE,
+                            expired=bool(until and until <= now), expires_at=until))
+    return hits
 
 
 def parse_gachafeed(page: str, game: str, now: float | None = None) -> list[CodeHit] | None:
@@ -971,6 +1053,9 @@ class CodeSources:
         if kind == "ntebuild" and arg == "nte":
             text = await f.get_text(NTEBUILD, source="codes:ntebuild", retries=1, allow_redirects=False)
             return parse_ntebuild(text) if text is not None else None
+        if kind == "prydwen" and arg == "nte":
+            text = await f.get_text(PRYDWEN_NTE, source="codes:prydwen", retries=1, allow_redirects=False)
+            return parse_prydwen_nte(text) if text is not None else None
         if kind == "ennead":
             d = await f.get_json(ENNEAD.format(arg), source="codes:ennead")
             return parse_ennead(d) if d is not None else None

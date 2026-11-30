@@ -68,7 +68,7 @@ log = logging.getLogger("gamexpress.reddit")
 # witness to that same tracker family. This is deliberately a conservative mention
 # check, not a claim that posts without citations have independent provenance.
 _CANDIDATE_TRACKER_CITATION = re.compile(
-    r"\b(?:game8|mobalytics|gachafeed|ntebuild|ennead|open\s+gacha\s+codes|fandom)\b", re.I)
+    r"\b(?:game8|mobalytics|gachafeed|ntebuild|prydwen|ennead|open\s+gacha\s+codes|fandom)\b", re.I)
 
 REDDIT_BATCH = 3
 REDDIT_WORKING = 2

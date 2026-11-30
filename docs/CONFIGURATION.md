@@ -305,8 +305,10 @@ future addition needs a separate reviewed configuration change and confirmed rel
 Only an ID- and author-matched X detail from a third-party provider can be official evidence (not cryptographic authentication); Reddit posts remain
 unverified. As for existing games, Reddit alone is pending and needs another source family (or
 an official/validator hit). For these two games the community trackers share one conservative
-family; a Reddit post that mentions a configured tracker or its known Game8/Mobalytics upstream
-counts with that family, not as another vote. Other Reddit posts can corroborate that family,
+family; this includes the NTE Prydwen active-card reader. It rejects an unsupported page or an
+update date more than seven days old, only reads explicitly active general cards, and treats an
+absent code as unknown. A Reddit post that mentions a configured tracker or its known
+Game8/Mobalytics upstream counts with that family, not as another vote. Other Reddit posts can corroborate that family,
 but an absent citation does not establish independent provenance and copied or undisclosed sources
 remain a risk. Stale witnesses are not carried across outages for these two games.
 For these newly scoped subreddits, no-record relay results fall back to the fleet even when

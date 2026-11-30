@@ -229,7 +229,7 @@
         "guarded": true,
         "enabled": true,
         "ready": false,
-        "sources": ["ogc-case:nte", "gachafeed:nte", "ntebuild:nte", "fandom-nte:Redemption_Codes", "reddit-case:NevernessToEverness", "x"],
+        "sources": ["ogc-case:nte", "gachafeed:nte", "ntebuild:nte", "prydwen:nte", "fandom-nte:Redemption_Codes", "reddit-case:NevernessToEverness", "x"],
         "min_sources": 2,
         "seed_source": "gachafeed:nte",
         "always_seed_silently": true,

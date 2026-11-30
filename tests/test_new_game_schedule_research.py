@@ -2673,6 +2673,63 @@ def test_endfield_historical_official_expiry_settles_seed_without_posting():
     assert fetcher.calls == [endfield.BASE, endfield.BASE]
 
 
+def test_prydwen_nte_fresh_cards_are_tracker_evidence_and_conflicts_hold():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.sources import codes, reddit
+
+    now = ts("2026-11-20T00:00:00")
+    card = ('<article class="code-card" data-code="BLACKBIRDHERE" data-code-group="general" '
+            'data-expires-at="" data-manually-expired="false" data-state="active">'
+            '<div><h3><code>BLACKBIRDHERE</code></h3></div></article>')
+    page = ('<p class="section-note codes-edited">Updated <time datetime="2026-11-17">17 Nov 2026</time></p>'
+            '<div id="active-code-list">' + card + '</div>')
+    hits = codes.parse_prydwen_nte(page, now)
+    assert len(hits) == 1 and hits[0].code == "BLACKBIRDHERE" and hits[0].source == "prydwen"
+    assert not hits[0].expired and not hits[0].verified
+    assert codes.parse_prydwen_nte(page, now + 5 * 86400) is None
+    assert codes.parse_prydwen_nte(page, ts("2026-11-16T23:59:59")) is None
+    for bad in (page.replace('data-state="active"', 'data-state="expired"'),
+                page.replace('data-code-group="general"', 'data-code-group="asia"'),
+                page.replace('data-manually-expired="false"', 'data-manually-expired="true"'),
+                page.replace('data-expires-at=""', 'data-expires-at="unparseable"'),
+                page.replace('data-code="BLACKBIRDHERE"', 'data-code="bad token"'),
+                page.replace(card, card + card),
+                page.replace('id="active-code-list"', 'id="wrong"'),
+                page + '<div id="active-code-list"></div>',
+                page.replace('2026-11-17', '2026-99-17')):
+        assert codes.parse_prydwen_nte(bad, now) is None
+    expired_page = page.replace('data-expires-at=""', 'data-expires-at="2026-11-19T01:00:00Z"')
+    expired = codes.parse_prydwen_nte(expired_page, now)
+    assert expired[0].expired and expired[0].expires_at == ts("2026-11-19T01:00:00")
+    assert reddit._CANDIDATE_TRACKER_CITATION.search("Source: Prydwen")
+    grouped = codeposter.group_hits([hits[0], CodeHit("BLACKBIRDHERE", "gachafeed")], now, codes_only=True)
+    assert grouped["BLACKBIRDHERE"]["families"] == {"unverified-trackers"}
+    assert not codeposter.gate(grouped["BLACKBIRDHERE"], 2, guarded=True)[0]
+
+    class Fetcher:
+        async def get_text(self, url, **kw):
+            assert url == codes.PRYDWEN_NTE and kw["allow_redirects"] is False
+            return page
+    with patch("gamexpress.sources.codes.time.time", return_value=now):
+        fetched = asyncio.run(codes.CodeSources(Fetcher()).fetch("prydwen:nte"))
+    assert len(fetched) == 1 and fetched[0].code == "BLACKBIRDHERE"
+    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True,
+                                       "sources": ["gachafeed:nte", "prydwen:nte"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=now, codes_table={
+            "gachafeed:nte": [CodeHit("Baseline1", "gachafeed"),
+                              CodeHit("BLACKBIRDHERE", "gachafeed", expired=True)],
+            "prydwen:nte": fetched}, DISCORD_WEBHOOK_CODES_NTE=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "nte") and not ctx.webhook.sent
+        rec = ctx.state.code_records("nte")["BLACKBIRDHERE"]
+        assert rec["status"] == "pending" and rec["expiry_conflict_specs"] == ["gachafeed:nte"]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

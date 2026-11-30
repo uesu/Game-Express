@@ -360,13 +360,14 @@ async def codes_runtime():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from gamexpress.config import load_games, load_settings
     from gamexpress.http import Fetcher
-    from gamexpress.sources.codes import CodeSources, extract_exact_social_codes
+    from gamexpress.sources.codes import PRYDWEN_NTE, CodeSources, extract_exact_social_codes, parse_prydwen_nte
     from gamexpress.sources.reddit import RedditClient
     from gamexpress.sources.twitter import XClient
 
     async with aiohttp.ClientSession() as session:
         sources = CodeSources(Fetcher(session, timeout=15))
-        specs = ("ogc-case:nte", "ogc-case:endfield", "gachafeed:nte", "gachafeed:endfield", "ntebuild:nte", "fandom-nte:Redemption_Codes")
+        specs = ("ogc-case:nte", "ogc-case:endfield", "gachafeed:nte", "gachafeed:endfield", "ntebuild:nte",
+                 "prydwen:nte", "fandom-nte:Redemption_Codes")
         results = await asyncio.gather(*(sources.fetch(spec) for spec in specs))
         for spec, hits in zip(specs, results):
             if hits is None:
@@ -382,6 +383,15 @@ async def codes_runtime():
             unavailable = [spec for spec, hits in relevant.items() if hits is None]
             print(f"::notice title=Baseline {game}::explicit_conflicts={conflicts} unavailable={unavailable}; "
                   "absence is not expiry, and this is not a complete or redeem-validated baseline")
+
+        # Replay the currently fetched page with a fixed clock only to check its observed
+        # markup. This is not a historical capture or current freshness/validity proof.
+        page = await sources.fetcher.get_text(PRYDWEN_NTE, source="codes:prydwen-shape",
+                                              retries=1, allow_redirects=False)
+        shaped = parse_prydwen_nte(page, now=1795132800) if page is not None else None
+        print("::notice title=Prydwen parser shape::" +
+              ("unavailable or unsupported" if shaped is None else f"synthetic_clock_active={sum(not h.expired for h in shaped)}") +
+              "; current page at synthetic Nov 20 UTC clock, not a historical capture or live validity proof")
 
         # Public, credential-free bounded checks: no relay settings or production secrets.
         settings = load_settings({"INTAKE_READER": "off"})

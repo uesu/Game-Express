@@ -638,6 +638,13 @@ with one body image and unchanged production state; the test is locked against r
   cannot be inadvertently rerun from the final PR head. The owner supplied a screenshot of both
   cards; the test did not supply `CODES_THUMBNAIL` or `CODES_MEDIA`, so the optional art was absent.
   The shared current renderer supports both options, as in the owner's November 25 design example.
+- The draft NTE [Prydwen code page](https://www.prydwen.gg/neverness-to-everness/codes) has
+  structured active-card attributes and a date-only update marker. The reader accepts only the
+  explicit general active section when the date is no more than seven days old, treats other
+  layouts as unavailable, retains supported zoned deadlines, and makes no expiry claim from an
+  omitted code. It is an unverified tracker in the same conservative family as the other trackers,
+  not a redemption validator or independent vote; a Reddit citation is counted with that family.
+  Its observed November 17 update is not sufficient evidence of a current baseline at later dates.
 - The NTE [Fandom code page](https://neverness-to-everness.fandom.com/wiki/Redemption_Codes) and
   MediaWiki revision API were accessible to the page-fetching service. Its revision timestamp was
   `2026-10-06T00:35:51Z`; it lists codes active that Gachafeed says expired. The new case-preserving

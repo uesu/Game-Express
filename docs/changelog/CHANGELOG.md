@@ -2,6 +2,11 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Add a conservative Prydwen NTE active-code reader to the disabled draft. It accepts only fresh,
+  explicitly active general cards in the observed structured section; it is part of the same
+  unverified tracker family, with Prydwen-citing Reddit posts counted there too. Stale or changed
+  layouts fail closed, and no missing entry is treated as expired. This does not validate redemption
+  or establish a complete baseline.
 - Extend the development-only NTE launcher probe to compare a single official config-selected,
   manifest-listed MP4 ZIP entry's SHA-256 with the user-identified Peebify sample; archive and
   extracted entry are bounded in memory and never written to disk. This research comparison
