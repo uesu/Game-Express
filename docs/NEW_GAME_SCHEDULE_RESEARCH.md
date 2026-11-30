@@ -12,7 +12,9 @@ gathers publisher notices without enabling schedule or codes.
 The running monitor is in `uesu/8mqzv4k2n7c`, not this development repository. When a reviewed
 rollout is authorized, check its **current** Actions settings and target channels directly; do not
 publish webhook values or paste them into issues/chat. Existing secret names in old logs do not
-establish the values or destinations. Adding or changing a route can itself affect the next monitor
+establish the values or destinations. A read-only production Actions secret-list request in this
+session returned HTTP 403 (integration access denied); it did not establish whether any particular
+secret is present or where it points. Adding or changing a route can itself affect the next monitor
 run: HNA/ANANTA are already enabled, and adding a mirror can backfill an existing unsettled card.
 Do not add or change production settings merely to rehearse this draft.
 
@@ -323,7 +325,9 @@ Version.ini mirrors returned a `FileListURL` under `1.0.8.1102_4`; the fetch ser
 contents. This is a launcher software version, not proof of game version or phase. A bounded
 read-only inventory has been added to the existing combined runtime probe to inspect that global
 manifest on the runner. It performs up to six HEAD requests for the first three listed video files
-and their ZIP paths; it downloads no archives or video bytes and touches no webhook or state.
+and their ZIP paths, and can fetch only the listed `config.json.zip` with a 256 KiB archive cap and
+64 KiB single-entry extraction limit in memory. It downloads no media archives or video bytes and
+touches no webhook or state.
 The referenced third-party
 commit is dated November 30, after the session's November 27 clock; this is its reported metadata,
 not independently established chronology. A filename, timestamp or checksum alone remains no
@@ -458,8 +462,10 @@ checks that a broken program pin does not prevent trying the existing program lo
 nonnumeric Endfield identities remain guarded. These mocks do not prove any of those synthetic
 launcher assets existed, when actual assets first appeared, or production delivery behavior. Current
 HoYoPlay date/branch matching and Kuro dated-window matching are heuristics rather than exact
-publisher phase bindings; future feeds, phase-two availability, and NTE/Endfield/Silver automatic
-launcher media still require independent version association. HNA's launcher is currently empty,
+publisher phase bindings; future feeds, phase-two availability, NTE/Silver launcher media and
+Endfield's unversioned launcher background video still require independent version association.
+Endfield can now use the separately version-linked launcher banner artwork described below.
+HNA's launcher is currently empty,
 not an active HoYoPlay integration. See [the source table](SOURCES.md#structured-launch-media-for-pre-load--maintenance-started-2026-10-21).
 
 ### Private phase-two media rehearsal
@@ -539,6 +545,31 @@ missing or disagree. It does not fall back to the legacy memo in these cases. Ex
 are not rewritten by that guard. The exact GRYPHLINE media
 CDN host is now permitted through the existing bounded, redirect-checked media preflight, allowing
 reviewed Endfield overrides to be checked. It does not itself bind those assets to versions.
+
+#### Endfield version-linked launcher artwork
+
+The [launcher API archive implementation](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/main/src/utils/api/akEndfield/launcherWeb.ts)
+queries the public global launcher web proxy for `get_banner` and `get_announcement`; the separate
+[open-source launcher](https://github.com/AugustLigh/LLauncher/blob/main/src-tauri/src/api/client.rs)
+uses the same metadata endpoints. In archived English channel 6 [banner](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/e0dc312f79aceac4644f822f4cfd8a3643b65e3d/output/akEndfield/launcher/web/6/banner/en-us/latest.json)
+and [announcement](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/e0dc312f79aceac4644f822f4cfd8a3643b65e3d/output/akEndfield/launcher/web/6/announcement/en-us/latest.json)
+responses, an artwork and the explicitly named `[Meeting You in the World o'Shrooms] Version Update Notes`
+share official article `/news/0740`. This is a direct link from that launcher banner to an update
+article, not a claim about its separate background video. The archive commit reports November 30;
+the session clock is November 27, so that timestamp is reported source metadata, not represented as
+an independently verified present-day observation.
+
+The maintenance path now performs one bounded read-only JSON POST for both slots when a named
+Endfield milestone needs artwork. It joins only exact official article IDs, accepts only explicitly
+named update notes/notices already published by launcher `start_ts`, and holds conflicting names
+or multiple distinct images. It verifies the CDN image with the existing media preflight and uses it
+at tier 2 only for an existing exact `name:` identity. Video remains higher priority; empty explicit
+`launch_image` opts out; unbound programs, unknown URLs and the main-background video are never
+bound by this join. It does not create a milestone, enable a game, or establish phase. The two
+public slots are memoized for the run, with no redirects and a 1 MiB response cap. Offline tests
+exercise a reduced archive-shaped sample, malicious links, ambiguity, timing and actual mocked
+runner-to-card behavior. The read-only probe checks the live slot separately; a successful join or
+image preflight does not prove Discord rendering or complete historical/future coverage.
 
 #### Reviewed Endfield media catalogue
 

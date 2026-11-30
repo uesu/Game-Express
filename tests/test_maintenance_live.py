@@ -1421,6 +1421,200 @@ def test_wuwa_38_recorded_carousel_stays_tier3_then_automatically_upgrades_to_re
             assert not ctx.webhook.sends and not ctx.webhook.edits
 
 
+def _endfield_launcher_archive_fixture():
+    # Selected facts from channel-6 en-us launcher archive e0dc312f. The
+    # archival commit reports Nov 30; this is an offline source-shape fixture.
+    art = ("https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/"
+           "YDUTE5gscDZ229CW/7d/0e/7d0e2c46a354ef1ab871f5461aa942e5.jpg")
+    title = "[Meeting You in the World o'Shrooms] Version Update Notes"
+    article = "https://endfield.gryphline.com/news/0740"
+    banner = {"url": art, "jump_url": article, "need_token": False}
+    notice = {"content": title, "jump_url": article, "need_token": False, "start_ts": "1795568400000"}
+    response = {"proxy_rsps": [
+        {"kind": "get_banner", "get_banner_rsp": {"banners": [banner]}},
+        {"kind": "get_announcement", "get_announcement_rsp": {"tabs": [{"announcements": [notice]}]}}]}
+    return response, art, banner, notice
+
+
+def test_gryphline_launcher_art_exact_article_join_and_rejections():
+    import copy
+    response, art, banner, notice = _endfield_launcher_archive_fixture()
+    name = "Meeting You in the World o'Shrooms"
+    now = 1795568400
+    parse = launcher_mod.parse_gryphline_version_art
+    assert parse(response, now) == {name: {"artwork": art, "article_id": "0740"}}
+    assert parse(response, now - 1) == {}
+    for url in ("https://endfield.gryphline.com.evil.invalid/news/0740",
+                "https://endfield.gryphline.com/news/0740?foo=bar",
+                "https://user@endfield.gryphline.com/news/0740", "https://endfield.gryphline.com/news/9999"):
+        bad = copy.deepcopy(response)
+        bad["proxy_rsps"][0]["get_banner_rsp"]["banners"][0]["jump_url"] = url
+        assert parse(bad, now) == {}
+    for url in ("http://gl-utils-public.hg-cdn.com/a.jpg", "https://evil.invalid/a.jpg",
+                "https://gl-utils-public.hg-cdn.com/a.mp4", "https://gl-utils-public.hg-cdn.com/a.jpg#x"):
+        bad = copy.deepcopy(response)
+        bad["proxy_rsps"][0]["get_banner_rsp"]["banners"][0]["url"] = url
+        assert parse(bad, now) == {}
+    for content in ("A character event", "[Other] Event Update Notes", "[Other] Version Update Notes extra"):
+        bad = copy.deepcopy(response)
+        bad["proxy_rsps"][1]["get_announcement_rsp"]["tabs"][0]["announcements"][0]["content"] = content
+        assert parse(bad, now) == {}
+    for mutate in (lambda v: v["proxy_rsps"].append(v["proxy_rsps"][0]),
+                   lambda v: v["proxy_rsps"][0]["get_banner_rsp"].update(banners={}),
+                   lambda v: v["proxy_rsps"][1]["get_announcement_rsp"]["tabs"][0]["announcements"][0].update(need_token=True),
+                   lambda v: v["proxy_rsps"][1]["get_announcement_rsp"]["tabs"][0]["announcements"][0].update(start_ts=True)):
+        bad = copy.deepcopy(response)
+        mutate(bad)
+        assert parse(bad, now) == {}
+    bad = copy.deepcopy(response)
+    bad["proxy_rsps"][1]["get_announcement_rsp"]["tabs"][0]["announcements"].append(
+        {**notice, "content": "[Another Update] Version Update Notes"})
+    assert parse(bad, now) == {}  # one article cannot name two updates
+    bad = copy.deepcopy(response)
+    bad["proxy_rsps"][0]["get_banner_rsp"]["banners"].append({**banner, "url": GRYPHLINE_BASE + "other.png"})
+    assert parse(bad, now) == {}  # no arbitrary winner for two images
+    bad = copy.deepcopy(response)
+    bad["proxy_rsps"][1]["get_announcement_rsp"]["tabs"][0]["announcements"].append(
+        {"content": "[Old] Version Update Notes", "jump_url": "https://endfield.gryphline.com/news/1234",
+         "need_token": False, "start_ts": "1795568400000"})
+    assert parse(bad, now) == {name: {"artwork": art, "article_id": "0740"}}
+
+
+def test_gryphline_launcher_art_runner_posts_and_upgrades_without_cross_version_bleed():
+    response, art, _, _ = _endfield_launcher_archive_fixture()
+    video = GRYPHLINE_BASE + "fixture.mp4"
+    start = 1795568400
+    version = "name:Meeting You in the World o'Shrooms"
+    class Fetcher(_Fetcher):
+        def __init__(self):
+            super().__init__(available={art, video})
+            self.queries = []
+        async def post_json_readonly(self, url, **kwargs):
+            self.queries.append((url, kwargs))
+            return response
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=start - 3600, ONLY="maintenance",
+                       MAINTENANCE_GAMES="endfield", DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD=HOOK)
+        ctx.games = [GAMES["endfield"]]
+        ctx.items["endfield"] = []
+        ctx.fetcher = Fetcher()
+        ctx.state.schedule_records("endfield")[version] = {
+            "status": "posted", "data": {"version": version, "maint_start_ts": start,
+                                          "maint_end_ts": start + 3600},
+            "prov": {"maint_start_ts": [50, 1], "maint_end_ts": [50, 1]}}
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.fetcher.queries  # silent seed / no due milestone
+        ctx.now = start + 1
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "maint")])
+        asyncio.run(maintenance.run(ctx))
+        record = ctx.state.maintenance_record("endfield")["versions"][version]
+        assert not ctx.errors and len(ctx.webhook.sends) == 1 and len(ctx.fetcher.queries) == 1
+        assert _gallery_urls(ctx.webhook.sends[0]) == [art]
+        assert "[AKE - 1.7]" in _flat(ctx.webhook.sends[0]) and not validate_payload(ctx.webhook.sends[0])
+        assert record["maintenance"]["media_tier"] == 2
+        assert record["launch_media"]["artwork_meta"]["asset_id"] == "gryphline-news:0740"
+        endpoint, request = ctx.fetcher.queries[0]
+        assert endpoint == launcher_mod.GRYPHLINE_WEB_PROXY
+        assert [row["kind"] for row in request["payload"]["proxy_reqs"]] == ["get_banner", "get_announcement"]
+        assert all(row[row["kind"] + "_req"]["sub_channel"] == "6" for row in request["payload"]["proxy_reqs"])
+        # On replay the locked art is still valid; no query or card edit.
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits and len(ctx.fetcher.queries) == 1
+        # A separately reviewed exact video still wins over the launcher artwork.
+        plan = {"maint_start_ts": start, "override": {"launch_video": video}}
+        chosen = asyncio.run(maintenance.resolve_launch_media(ctx, GAMES["endfield"], version, plan, {},
+                             basic_info={}, program_pins={}, get_endfield_art=AsyncMock(return_value={})))
+        assert chosen == (1, video)
+        # No title/URL similarity may bind a neighboring patch or unbound program.
+        callback = AsyncMock(return_value=launcher_mod.parse_gryphline_version_art(response, ctx.now))
+        opted_out = asyncio.run(maintenance.resolve_launch_media(ctx, GAMES["endfield"], version,
+                            {"override": {"launch_image": ""}}, {}, basic_info={}, program_pins={},
+                            get_endfield_art=callback))
+        assert opted_out == (5, None) and callback.await_count == 0
+        for other in ("name:Other Update", "program:1795568400"):
+            chosen = asyncio.run(maintenance.resolve_launch_media(ctx, GAMES["endfield"], other,
+                                 {"override": {}}, {}, basic_info={}, program_pins={}, get_endfield_art=callback))
+            assert chosen == (5, None)
+
+
+def test_gryphline_readonly_post_bounds_redirects_and_json():
+    from gamexpress.http import Fetcher
+
+    class Response:
+        def __init__(self, data, status=200):
+            self.content, self.data, self.status = self, data, status
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_):
+            return False
+        async def iter_chunked(self, _):
+            yield self.data[:3]
+            yield self.data[3:]
+    class Session:
+        def __init__(self, response):
+            self.response, self.calls = response, []
+        def post(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            return self.response
+    session = Session(Response(b'{"success": true}'))
+    fetcher = Fetcher(session)
+    result = asyncio.run(fetcher.post_json_readonly(launcher_mod.GRYPHLINE_WEB_PROXY, source="test", payload={"test": 1}))
+    assert result == {"success": True}
+    url, options = session.calls[0]
+    assert url == launcher_mod.GRYPHLINE_WEB_PROXY and options["json"] == {"test": 1}
+    assert options["allow_redirects"] is False and options["timeout"].total == 15
+    assert fetcher.health["test"].ok == 1
+    for response, limit in ((Response(b'{}', status=302), 100), (Response(b'not-json'), 100),
+                            (Response(b'{"too":"long"}'), 8), (Response(b'\xff'), 100)):
+        session.response = response
+        assert asyncio.run(fetcher.post_json_readonly(url, source="test", payload={}, max_bytes=limit)) is None
+    assert fetcher.health["test"].fail == 4 and len(session.calls) == 5
+
+
+def test_endfield_launcher_art_silently_upgrades_the_same_card_after_publication():
+    response, art, _, _ = _endfield_launcher_archive_fixture()
+    start, version = 1795568400, "name:Meeting You in the World o'Shrooms"
+    fallback = "https://pbs.twimg.com/media/endfield-program.jpg?name=orig"
+    class Fetcher(_Fetcher):
+        def __init__(self):
+            super().__init__(available={art, fallback})
+            self.response, self.queries = {}, 0
+        async def post_json_readonly(self, url, **kwargs):
+            self.queries += 1
+            assert url == launcher_mod.GRYPHLINE_WEB_PROXY
+            return self.response
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=start - 3600, ONLY="maintenance",
+                       MAINTENANCE_GAMES="endfield", DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD=HOOK)
+        ctx.games = [GAMES["endfield"]]
+        ctx.items["endfield"] = []
+        ctx.fetcher = Fetcher()
+        ctx.state.schedule_records("endfield")[version] = {
+            "status": "posted", "data": {"version": version, "maint_start_ts": start,
+                                          "maint_end_ts": start + 3600, "images": [fallback]},
+            "prov": {"maint_start_ts": [50, 1], "maint_end_ts": [50, 1]}}
+        asyncio.run(maintenance.run(ctx))
+        ctx.now = start + 1
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "maint")])
+        asyncio.run(maintenance.run(ctx))
+        rec = ctx.state.maintenance_record("endfield")["versions"][version]
+        assert _gallery_urls(ctx.webhook.sends[0]) == [fallback]
+        assert rec["maintenance"]["media_tier"] == 4 and ctx.fetcher.queries == 1
+        ctx.fetcher.response = response
+        ctx.now += 60
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        mid, payload = ctx.webhook.edits[0]
+        assert mid == "maint" and _gallery_urls(payload) == [art] and not validate_payload(payload)
+        assert payload["allowed_mentions"] == {"parse": []}
+        assert rec["maintenance"]["media_tier"] == 2 and rec["maintenance"]["edit_count"] == 1
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits and ctx.fetcher.queries == 2
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

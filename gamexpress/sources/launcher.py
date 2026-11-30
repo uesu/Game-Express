@@ -8,6 +8,9 @@ hoyo-update-notifier uses. Verified live 2026-09-25 (ZZZ main tag 3.2.0).
 
 from __future__ import annotations
 
+import re
+from urllib.parse import urlsplit
+
 from ..http import Fetcher
 from ..textutil import short_version
 
@@ -175,8 +178,6 @@ def _gryphline_asset_url(value: object, suffixes: tuple[str, ...]) -> str:
     if (not isinstance(value, str) or not value or value != value.strip()
             or any(ord(ch) < 32 or ord(ch) == 127 for ch in value) or "\\" in value):
         return ""
-    from urllib.parse import urlsplit
-
     try:
         parts = urlsplit(value)
         if (parts.scheme != "https" or parts.hostname != _GRYPHLINE_BACKGROUND_HOST or parts.username or parts.password
@@ -207,3 +208,90 @@ def parse_gryphline_main_background(response: object) -> dict[str, str] | None:
     if (image and not safe_image) or (video and not safe_video):
         return None
     return {"image": safe_image, "video": safe_video}
+
+
+GRYPHLINE_WEB_PROXY = "https://launcher.gryphline.com/api/proxy/web/batch_proxy"
+_GRYPHLINE_APP = "YDUTE5gscDZ229CW"
+_ENDFIELD_UPDATE_TITLE = re.compile(
+    r"\[([^\[\]\r\n]{2,80})\]\s+Version\s+(?:Update\s+(?:Notes|Notice)|"
+    r"Pre-?Download\s*(?:&|and)\s*Update\s+Notice)\s*\Z", re.I)
+
+
+def _endfield_news_id(value: object) -> str:
+    """Only publisher article links, with no ambiguous URL components."""
+    if not isinstance(value, str) or value != value.strip() or any(ord(c) < 33 or ord(c) == 127 for c in value):
+        return ""
+    try:
+        p = urlsplit(value)
+        if (p.scheme != "https" or p.hostname != "endfield.gryphline.com" or p.username or p.password
+                or p.port not in (None, 443) or p.query or p.fragment):
+            return ""
+    except ValueError:
+        return ""
+    m = re.fullmatch(r"/(?:en-us/)?news/([0-9]{1,32})", p.path)
+    return m.group(1) if m else ""
+
+
+def parse_gryphline_version_art(value: object, now: int) -> dict[str, dict[str, str]]:
+    """Join launcher art to explicitly named update announcements by exact article ID.
+
+    This does not bind the separate, unversioned main-background video to a patch or
+    phase. Ambiguous IDs or multiple distinct artwork candidates for one name hold.
+    """
+    if not isinstance(value, dict) or not isinstance(value.get("proxy_rsps"), list):
+        return {}
+    rows = value["proxy_rsps"]
+    if len(rows) > 8 or any(not isinstance(row, dict) for row in rows):
+        return {}
+    found = {}
+    for kind in ("get_banner", "get_announcement"):
+        matched = [row for row in rows if row.get("kind") == kind]
+        if len(matched) != 1 or not isinstance(matched[0].get(kind + "_rsp"), dict):
+            return {}
+        found[kind] = matched[0][kind + "_rsp"]
+    banners, tabs = found["get_banner"].get("banners"), found["get_announcement"].get("tabs")
+    if not isinstance(banners, list) or len(banners) > 100 or not isinstance(tabs, list) or len(tabs) > 16:
+        return {}
+    names_by_id: dict[str, set[str]] = {}
+    for tab in tabs:
+        if not isinstance(tab, dict) or not isinstance(tab.get("announcements"), list) or len(tab["announcements"]) > 100:
+            return {}
+        for row in tab["announcements"]:
+            if not isinstance(row, dict) or row.get("need_token") is not False:
+                continue
+            news_id = _endfield_news_id(row.get("jump_url"))
+            title = row.get("content")
+            match = _ENDFIELD_UPDATE_TITLE.fullmatch(title.strip()) if isinstance(title, str) else None
+            start = row.get("start_ts")
+            # Publisher timestamps are milliseconds; missing/future publication is not evidence.
+            if (not news_id or not match or not isinstance(start, str) or not re.fullmatch(r"[0-9]{13}", start)
+                    or int(start) <= 0 or int(start) > now * 1000):
+                continue
+            name = match.group(1).strip()
+            if not name or any(ord(c) < 32 or ord(c) == 127 for c in name):
+                continue
+            names_by_id.setdefault(news_id, set()).add(name)
+    candidates: dict[str, set[tuple[str, str]]] = {}
+    for row in banners:
+        if not isinstance(row, dict) or row.get("need_token") is not False:
+            continue
+        news_id = _endfield_news_id(row.get("jump_url"))
+        names = names_by_id.get(news_id, set())
+        url = _gryphline_asset_url(row.get("url"), (".jpg", ".jpeg", ".png", ".webp"))
+        if len(names) == 1 and url:
+            candidates.setdefault(next(iter(names)), set()).add((url, news_id))
+    return {name: {"artwork": next(iter(values))[0], "article_id": next(iter(values))[1]}
+            for name, values in candidates.items() if len(values) == 1}
+
+
+async def gryphline_version_art(fetcher, now: int) -> dict[str, dict[str, str]]:
+    """Query two public global launcher metadata slots in one bounded read-only POST."""
+    post = getattr(fetcher, "post_json_readonly", None)
+    if not callable(post):
+        return {}
+    req = {"appcode": _GRYPHLINE_APP, "channel": "6", "sub_channel": "6",
+           "language": "en-us", "platform": "Windows", "source": "launcher"}
+    payload = {"proxy_reqs": [{"kind": kind, kind + "_req": dict(req)}
+                              for kind in ("get_banner", "get_announcement")]}
+    result = await post(GRYPHLINE_WEB_PROXY, source="gryphline-launcher", payload=payload)
+    return parse_gryphline_version_art(result, now)

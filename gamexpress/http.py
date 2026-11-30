@@ -175,6 +175,37 @@ class Fetcher:
             log.info("[%s] invalid JSON from %s", source, url.split("?")[0])
             return None
 
+    async def post_json_readonly(self, url: str, *, source: str, payload: dict,
+                                 timeout: float = 15, max_bytes: int = 1024 * 1024):
+        """One bounded, non-redirecting JSON metadata query; caller supplies a fixed endpoint.
+
+        This is for read-only APIs that use POST as a query, not Discord or state writes.
+        Unlike get_json it deliberately does not retry an ambiguous response.
+        """
+        try:
+            async with self._gate(), self.session.post(
+                    url, json=payload, headers={"User-Agent": BROWSER_UA}, allow_redirects=False,
+                    timeout=aiohttp.ClientTimeout(total=timeout)) as response:
+                if response.status != 200:
+                    self._mark(source, False, f"HTTP {response.status}")
+                    return None
+                raw = bytearray()
+                async for chunk in response.content.iter_chunked(CHUNK_BYTES):
+                    raw.extend(chunk)
+                    if len(raw) > max_bytes:
+                        self._mark(source, False, "response too large")
+                        return None
+                try:
+                    value = json.loads(raw)
+                except (ValueError, UnicodeDecodeError):
+                    self._mark(source, False, "invalid JSON")
+                    return None
+                self._mark(source, True)
+                return value
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError) as exc:
+            self._mark(source, False, type(exc).__name__)
+            return None
+
     async def _news_media_prefix(self, url: str, *, dimensions: bool = False):
         """Allowlisted HTTPS GET, <=4 hops, <=256 KiB, bounded by the caller.
 

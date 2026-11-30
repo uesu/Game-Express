@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
+import json
 import re
 import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -26,7 +29,7 @@ from gamexpress import maintenance, runner  # noqa: E402
 from gamexpress.config import load_games, load_overrides, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.http import BROWSER_UA  # noqa: E402
-from gamexpress.sources import endfield, nte_candidate  # noqa: E402
+from gamexpress.sources import endfield, launcher, nte_candidate  # noqa: E402
 
 # Public launcher metadata only: no executable/archive downloads, Discord, or state.
 NTE_GLOBAL_VERSION = "https://ntecdn2.perfectworld.com/hd/publish_PC/launcher/Version.ini"
@@ -100,6 +103,15 @@ async def endfield_reviewed_clip_probe(fetcher, now):
                      for name, ok in zip(ENDFIELD_CLIPS, results))
 
 
+async def endfield_launcher_art_probe(fetcher, now):
+    """Bounded metadata query and up to four image preflights; no Discord/state."""
+    art = await launcher.gryphline_version_art(fetcher, now)
+    items = list(sorted(art.items()))[:4]
+    checks = await asyncio.gather(*(maintenance._verify_url(fetcher, row["artwork"], now, cache={})
+                                    for _, row in items))
+    return f"explicitly named={len(art)}; checked={len(checks)}; image_preflights_passed={sum(checks)}"
+
+
 def nte_file_list_url(raw):
     if not isinstance(raw, bytes) or len(raw) > 65536:
         return None
@@ -158,6 +170,31 @@ def nte_manifest_shape(raw):
     return f"root={tag(root.tag)} children={','.join(children)} bytes={len(raw)}"
 
 
+def nte_config_shape(raw):
+    """Inspect only a single small config.json in memory; never extract files to disk."""
+    if not isinstance(raw, bytes) or len(raw) > 256 * 1024:
+        return "invalid archive size"
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            entries = archive.infolist()
+            if (len(entries) != 1 or entries[0].filename != "config.json" or entries[0].is_dir()
+                    or entries[0].flag_bits & 1 or entries[0].file_size > 65536):
+                return "unsupported archive"
+            with archive.open(entries[0]) as stream:
+                body = stream.read(65537)
+            if len(body) != entries[0].file_size or len(body) > 65536:
+                return "invalid extracted size"
+        value = json.loads(body)
+        if not isinstance(value, dict):
+            return "invalid JSON shape"
+        keys = sorted(key for key in value if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_]{1,32}", key))[:16]
+        video = value.get("video")
+        filename = video if isinstance(video, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", video) else "unknown"
+        return f"keys={','.join(keys)}; video_filename={filename}"
+    except (zipfile.BadZipFile, OSError, RuntimeError, EOFError, ValueError, UnicodeDecodeError, RecursionError):
+        return "invalid archive or JSON"
+
+
 async def nte_global_background_probe(session):
     async def read(url, limit):
         try:
@@ -200,8 +237,12 @@ async def nte_global_background_probe(session):
             return "unavailable"
 
     # The inventory validates names and the list URL is confined to the two official
-    # CDN hosts. HEAD probes only: no archives or video bytes are downloaded.
+    # CDN hosts. Only the small config archive is read; media archives are HEAD-only.
     folder = url.rsplit("/", 1)[0] + "/ResFilesM/3000001/bgimgs/"
+    config_note = ""
+    if "config.json" in files:
+        config_zip, why = await read(folder + "config.json.zip", 256 * 1024)
+        config_note = "; config=" + (nte_config_shape(config_zip) if config_zip is not None else why)
     availability = []
     for name in videos:
         direct, packaged = await asyncio.gather(head(folder + name), head(folder + name + ".zip"))
@@ -209,7 +250,7 @@ async def nte_global_background_probe(session):
     return (f"global launcher background entries={len(files)} "
             + " ".join(f"{ext[1:]}={count}" for ext, count in kinds.items())
             + f"; HEAD video candidates ({len(videos)}): {'; '.join(availability) or 'none'}"
-            + "; HEAD is not playback, direct media verification, or game/phase proof")
+            + config_note + "; HEAD/config are not playback, direct media verification, or game/phase proof")
 
 
 class NoNetworkWebhook:
@@ -260,13 +301,16 @@ async def observe():
                 ctx = await runner.run_once(settings, games_all=games, overrides=overrides, session=session)
             elapsed_runner = time.monotonic() - started
             snapshot_start = time.monotonic()
-            nte_rows, endfield_rows, nte_launcher, endfield_clips, nte_video, nte_image = await asyncio.gather(
+            nte_rows, endfield_rows, nte_launcher, endfield_clips, nte_video, nte_image, endfield_art = await asyncio.gather(
                 nte_candidate.snapshot(ctx.fetcher), endfield.snapshot(ctx.fetcher, games["endfield"]),
                 nte_global_background_probe(session), endfield_reviewed_clip_probe(ctx.fetcher, ctx.now),
                 peebify_nte_sample_digest(session, "video", PEEBIFY_NTE["video"][1]),
-                peebify_nte_sample_digest(session, "image", PEEBIFY_NTE["image"][1]))
+                peebify_nte_sample_digest(session, "image", PEEBIFY_NTE["image"][1]),
+                endfield_launcher_art_probe(ctx.fetcher, ctx.now))
             snapshots = (nte_rows, endfield_rows)
             print("::notice title=NTE global launcher research::" + nte_launcher)
+            print("::notice title=Endfield version-linked launcher artwork::" + endfield_art
+                  + "; title/article join and bounded image preflight, not video or phase attribution")
             print("::notice title=Endfield user-identified publisher clips::" + endfield_clips
                   + "; bounded format preflight only, not full decode or evidence of preload availability")
             print(f"::notice title=Peebify user-identified NTE sample::video={nte_video}; image={nte_image}; "
@@ -407,6 +451,32 @@ def self_test():
     assert asyncio.run(nte_global_background_probe(session)) == (
         "global launcher manifest invalid or unsupported XML; not supported XML; bytes=8")
     assert nte_manifest_shape(xml) == "root=AllFiles children=File,ProductVersion bytes=" + str(len(xml))
+    def zip_config(name, body):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(name, body)
+        return data.getvalue()
+    cfg = zip_config("config.json", b'{"video":"bg.mp4","imgs":[],"noVideoBg":"bg_0.png"}')
+    assert nte_config_shape(cfg) == "keys=imgs,noVideoBg,video; video_filename=bg.mp4"
+    assert nte_config_shape(zip_config("../config.json", b"{}")) == "unsupported archive"
+    assert nte_config_shape(zip_config("config.json", b"x" * 65537)) == "unsupported archive"
+    assert nte_config_shape(zip_config("config.json", b"not-json")) == "invalid archive or JSON"
+    assert nte_config_shape(zip_config("config.json", b'{"video":"../bad.mp4"}')).endswith("video_filename=unknown")
+    assert nte_config_shape(b"x" * (256 * 1024 + 1)) == "invalid archive size"
+    class ConfigSession(Session):
+        def get(self, url, **kw):
+            self.calls.append((url, kw))
+            if url == NTE_GLOBAL_VERSION:
+                return Response(ini)
+            if url == list_url:
+                return Response(xml.replace(b"</AllFiles>", b'<File Path="/ResFilesM/3000001/bgimgs/config.json"/></AllFiles>'))
+            assert url == list_url.rsplit("/", 1)[0] + "/ResFilesM/3000001/bgimgs/config.json.zip"
+            return Response(cfg)
+    config_session = ConfigSession()
+    result = asyncio.run(nte_global_background_probe(config_session))
+    assert "config=keys=imgs,noVideoBg,video; video_filename=bg.mp4" in result
+    assert sum(url.endswith("config.json.zip") for url, _ in config_session.calls) == 1
+    assert all(kw["allow_redirects"] is False for _, kw in config_session.calls)
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"

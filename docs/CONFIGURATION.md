@@ -1056,7 +1056,12 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   media preflight must also identify matching video bytes and a video/binary MIME, not a static image,
   (2) matching-version launcher artwork/WebP, (3) WuWa launcher carousel art with a matching version note,
   (4) matching-version Special Program art, (5) omitted cleanly), and the Citlali News section footer.
-  WuWa reads the global English new-protocol index/background first (dated assets must fall inside
+  For a disabled-draft Endfield game enabled explicitly for maintenance, its global English launcher
+  banner art can supply tier 2 for an existing exact named identity when the launcher announcement
+  names that update and links to the same official article. Future or ambiguous announcements,
+  unbound program identities and unversioned background videos do not qualify. An explicit empty
+  `launch_image` opts out. This costs at most one bounded read-only metadata POST per game run
+  when a candidate is needed; media verification is separate. WuWa reads the global English new-protocol index/background first (dated assets must fall inside
   the version's launch window), then the legacy slot; the carousel is fetched only inside that
   existing window gate. CN is deliberately unused. Launch version identity is
   separated from selected tier so prompt initial artwork posts can silently `PATCH` to

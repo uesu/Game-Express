@@ -930,6 +930,7 @@ async def resolve_launch_media(
     versions_state: dict | None = None,
     verified_cache: dict[str, bool] | None = None,
     get_kuro_slides=None,
+    get_endfield_art=None,
 ) -> tuple[int, str | None]:
     """Select and verify media strictly following priority, identity-lock, and renewal rules:
 
@@ -1160,6 +1161,20 @@ async def resolve_launch_media(
                 lock["locked"] = True
                 lock.setdefault("locked_at", now)
                 return 1, cand_url
+
+    # The Endfield launcher links banner art to explicitly named update articles.
+    # Only the exact existing named identity can consume it; an unbound program or
+    # the separate, unversioned background video is never assigned by coincidence.
+    if (game.key == "endfield" and version.startswith("name:") and callable(get_endfield_art)
+            and ("launch_image" not in ov or ov["launch_image"])
+            and (not lock.get("artwork") or not await _verify_url(ctx.fetcher, str(lock["artwork"]), now,
+                                                                  cache=verified_cache))):
+        data = (await get_endfield_art()).get(version[5:])
+        if isinstance(data, dict) and data.get("artwork") and data.get("article_id"):
+            url = data["artwork"]
+            fresh_artworks.append((url, _build_asset_meta(
+                url, version, explicit_version_link=True,
+                extra={"asset_id": f"gryphline-news:{data['article_id']}", "slot": "launcher-banner"})))
 
     # --- Priority 2: Matching-version launch artwork / WebP ---
     locked_art = str(lock.get("artwork") or "").strip()
@@ -1642,6 +1657,13 @@ async def _run_game_maintenance(
         vinfo_now = ctx.versions.get(game.key) or {}
         kuro_tagged: dict | None = None
         kuro_slides_cache: list[dict] | None = None
+        endfield_art_cache: dict | None = None
+
+        async def get_endfield_art() -> dict:
+            nonlocal endfield_art_cache
+            if endfield_art_cache is None:
+                endfield_art_cache = await launcher.gryphline_version_art(ctx.fetcher, ctx.now)
+            return endfield_art_cache
 
         async def get_kuro_slides(_vinfo=vinfo_now, _plans=plans, _is_kuro=is_kuro) -> list[dict]:
             nonlocal kuro_slides_cache
@@ -1806,6 +1828,7 @@ async def _run_game_maintenance(
                                         versions_state=staged_all,
                                         verified_cache=verified_cache,
                                         get_kuro_slides=get_kuro_slides if is_kuro else None,
+                                        get_endfield_art=get_endfield_art if game.key == "endfield" else None,
                                     )
                                     for s_ver, s_state in staged_all.items():
                                         if isinstance(s_state, dict) and s_state.get("seen_media"):
@@ -1907,6 +1930,7 @@ async def _run_game_maintenance(
                     versions_state=staged_all,
                     verified_cache=verified_cache,
                     get_kuro_slides=get_kuro_slides if is_kuro else None,
+                    get_endfield_art=get_endfield_art if game.key == "endfield" else None,
                 )
                 seen_changed = False
                 for s_ver, s_state in staged_all.items():

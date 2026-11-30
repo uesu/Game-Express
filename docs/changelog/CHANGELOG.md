@@ -2,6 +2,15 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Expand the NTE read-only probe to inspect the listed global launcher `config.json.zip`, with
+  strict single-entry and size bounds and no disk extraction or media download; the config itself
+  does not establish a game version or phase.
+- Add a bounded read-only query to the global English Endfield launcher banner and announcement
+  metadata. For an existing exact named version, a launcher image linked to the same explicitly
+  named, already-published official update article may be selected at tier 2. Ambiguous joins,
+  unbound program identities and future notices fail closed; videos retain priority and the
+  unversioned background video is not inferred. Offline runner/card and transport tests cover the
+  join and failure cases. The disabled game and production routes are unchanged.
 - Preserve a version-linked WuWa launcher carousel image as tier 3 across subsequent checks;
   matching background artwork or video still outranks it. The offline lifecycle test models the
   observed 3.8 URLs and an automatic same-card video upgrade without network or Discord calls.
