@@ -319,6 +319,121 @@ def test_endfield_reviewed_link_persists_across_schedule_and_maintenance_runs():
         assert set(ctx.state.maintenance_record("endfield")["versions"]) == {ver}
 
 
+def test_runner_maintenance_only_gathers_publisher_notices():
+    from test_smoke import HOOK
+
+    from gamexpress import runner
+    from gamexpress.config import load_settings
+    from gamexpress.discord import SendResult
+
+    game = replace(GAMES["endfield"], enabled=True, codes={**GAMES["endfield"].codes, "codes_only": False})
+    start = ts("2026-11-24T22:00:00")
+    notice = item("endfield", "[Example Update] Version Pre-Download & Update Notice",
+                  "Version Maintenance Time: Nov. 25, 2026 at 06:00 – Nov. 25, 2026 at 12:00 (UTC+8).",
+                  source="endfield", published="2026-11-23T00:00:00")
+    class Fetcher:
+        def __init__(self, *args, **kwargs):
+            pass
+        def summary(self):
+            return "offline"
+    class X:
+        def __init__(self, *args):
+            self.reachable, self.avatars = {"akendfield"}, {}
+        async def items(self, *args):
+            return []
+    class Hook:
+        def __init__(self, *args, **kwargs):
+            self.sends, self.unconfirmed_post = [], False
+        async def send(self, url, payload, **kwargs):
+            self.sends.append((url, payload))
+            return SendResult(True, 200, message_id="maint")
+    with tempfile.TemporaryDirectory() as tmp:
+        settings = load_settings({"STATE_PATH": str(Path(tmp) / "state.json"), "ONLY": "maintenance",
+                                  "MAINTENANCE_GAMES": "endfield", "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": HOOK,
+                                  "REDDIT_ENABLED": "0", "PROGRAM_MEDIA": "0"})
+        async def step(now, items):
+            read = AsyncMock(return_value=items)
+            with patch.object(runner, "Fetcher", Fetcher), patch.object(runner, "XClient", X), \
+                 patch.object(runner, "WebhookClient", Hook), patch.object(new_schedule, "fetch_items", read), \
+                 patch.object(runner.time, "time", return_value=now):
+                ctx = await runner.run_once(settings, games_all={"endfield": game}, overrides={}, session=object())
+            assert not ctx.errors, ctx.errors
+            assert read.await_count == 1 and ctx.items["endfield"] == items
+            return ctx
+        seed = asyncio.run(step(start - 3600, []))
+        assert not seed.webhook.sends
+        started = asyncio.run(step(start + 60, [notice]))
+        assert len(started.webhook.sends) == 1
+        assert "Maintenance Started" in json.dumps(started.webhook.sends[0][1])
+        assert "name:Example Update" in started.state.maintenance_record("endfield")["versions"]
+        repeated = asyncio.run(step(start + 120, [notice]))
+        assert not repeated.webhook.sends
+
+
+def test_full_feature_games_keep_guarded_code_discovery_and_dedup():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter, runner
+    from gamexpress.models import CodeHit
+
+    async def run():
+        for key, seed, tracker in (("nte", "gachafeed:nte", "gachafeed"),
+                                   ("endfield", "ogc-case:endfield", "ogc")):
+            other = "ogc-case:nte" if key == "nte" else "gachafeed:endfield"
+            game = replace(GAMES[key], enabled=True, codes={**GAMES[key].codes, "codes_only": False,
+                                                          "ready": True, "sources": [seed, other, "x"]})
+            now = ts("2026-11-23T00:00:00")
+            program = item(key, "", "Version Preview Special Program announcement", published="2026-11-22T23:00:00")
+            raw = item(key, "", "New code: Unverified123", published="2026-11-22T23:00:00")
+            valid = item(key, "", "New code: MixedCase123\nExpires November 24, 2026 23:59 UTC",
+                         published="2026-11-22T23:00:00")
+            valid.id = "verified"
+            invalid = replace(valid, id="future", published_ts=now + 3601,
+                              text="New code: Future123")
+            class X:
+                calls = 0
+                async def official_code_items(self, target, want, since, *, expected_key=key,
+                                              accepted=valid, rejected=invalid):
+                    self.calls += 1
+                    assert target.key == expected_key and want(accepted.text)
+                    return [accepted, rejected, replace(accepted, id="not-official", official=False)]
+            with tempfile.TemporaryDirectory() as tmp:
+                ctx = make_ctx(Path(tmp) / "state.json", now=now, items={key: [program, raw]},
+                               codes_table={seed: [CodeHit("Baseline1", tracker)]},
+                               **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+                ctx.games = ctx.code_games = [game]
+                ctx.x = X()
+                await codeposter.run(ctx)  # nonempty baseline seeds silently
+                assert ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+                await runner.gather_code_only_social(ctx)
+                assert ctx.items[key] == [program, raw] and ctx.code_social_items[key] == [valid]
+                await codeposter.run(ctx)
+                assert len(ctx.webhook.sent) == 1
+                assert "MixedCase123" in json.dumps(ctx.webhook.sent[0]["payload"])
+                assert "Unverified123" not in ctx.state.code_records(key)
+                assert "Future123" not in ctx.state.code_records(key)
+                rec = ctx.state.code_records(key)["MixedCase123"]
+                assert rec["status"] == "posted" and rec["valid_until"] == ts("2026-11-24T23:59:59")
+                await codeposter.run(ctx)
+                assert len(ctx.webhook.sent) == 1
+                other_tracker = "ogc" if key == "nte" else "gachafeed"
+                ctx.code_sources.table[seed].append(CodeHit("Shared123", tracker))
+                ctx.code_sources.table[other] = [CodeHit("Shared123", other_tracker)]
+                await codeposter.run(ctx)
+                assert ctx.state.code_records(key)["Shared123"]["status"] == "pending"
+                assert len(ctx.webhook.sent) == 1  # copied/uncorroborated trackers are one family
+                ctx.now = rec["valid_until"] + 1
+                ctx.code_social_items.clear()
+                ctx.code_sources.table = {seed: None}
+                await codeposter.run(ctx)
+                assert rec["expired_at"] == ctx.now and len(ctx.webhook.sent) == 2
+                not_ready = replace(game, codes={**game.codes, "ready": False})
+                ctx.code_games = [not_ready]
+                await runner.gather_code_only_social(ctx)
+                assert ctx.x.calls == 1
+    asyncio.run(run())
+
+
 def test_flat_endfield_api_notice_and_regional_disagreement():
     from gamexpress.textutil import news_blocks
 

@@ -51,6 +51,11 @@ PENDING_DAYS = 14
 LAST_SEEN_GRANULARITY = 12 * 3600
 
 
+def guarded_codes(game: Game) -> bool:
+    """Keep strict candidate-code rules independent of schedule feature selection."""
+    return bool(game.codes.get("codes_only") or game.codes.get("guarded"))
+
+
 def official_hits_from_items(items, *, preserve_case: bool = False, now: float | None = None) -> list[CodeHit]:
     hits: list[CodeHit] = []
     for it in items:
@@ -171,15 +176,21 @@ async def run(ctx) -> None:
         answered_upstreams = {("ogc" if spec.split(":")[0] == "ogc-case" else spec.split(":")[0])
                               for spec, res in results.items() if res is not None}
         hits = drop_stale_copies(hits, results)
-        official = official_hits_from_items(ctx.items.get(game.key, []), preserve_case=bool(game.codes.get("codes_only")), now=now)
+        official_items = ctx.items.get(game.key, [])
+        if guarded_codes(game) and not game.codes.get("codes_only"):
+            # Schedule timeline matches are not the detail-validated X code source.
+            # Keep them for schedules, but only use separately checked code tweets here.
+            official_items = ([it for it in official_items if it.source != "x"]
+                              + (getattr(ctx, "code_social_items", {}) or {}).get(game.key, []))
+        official = official_hits_from_items(official_items, preserve_case=guarded_codes(game), now=now)
         hits.extend(official)
         if not reachable and not official:
             if any(x != "x" for x in specs):
                 message = f"{game.short}: every code source was unreachable this run"
-                (ctx.report if game.codes.get("codes_only") else ctx.warnings).append(message)
-            if not game.codes.get("codes_only") or not ctx.state.is_bootstrapped("codes", game.key):
+                (ctx.report if guarded_codes(game) else ctx.warnings).append(message)
+            if not guarded_codes(game) or not ctx.state.is_bootstrapped("codes", game.key):
                 continue
-        grouped = group_hits(hits, now, codes_only=bool(game.codes.get("codes_only")))
+        grouped = group_hits(hits, now, codes_only=bool(guarded_codes(game)))
         bootstrapped = ctx.state.is_bootstrapped("codes", game.key)
         seed_source = game.codes.get("seed_source")
         if not bootstrapped and seed_source:
@@ -190,7 +201,7 @@ async def run(ctx) -> None:
             if not any(not h.expired for h in results.get(seed_source) or []):
                 ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} is empty or unreachable")
                 continue
-            if game.codes.get("codes_only"):
+            if guarded_codes(game):
                 if not any(not h.expired and not grouped[h.code]["hard_expired_by"]
                            for h in results.get(seed_source) or []):
                     ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} has no "
@@ -212,7 +223,7 @@ async def run(ctx) -> None:
         expired_skipped = 0
         for code, info in sorted(grouped.items()):
             rec = records.get(code)
-            if (not rec and not bootstrapped and silent_seed and game.codes.get("codes_only")
+            if (not rec and not bootstrapped and silent_seed and guarded_codes(game)
                     and info["hard_expired_by"]):
                 # Persist explicit past deadlines even if another source still calls the code
                 # active, or no active source mentions it. A stale source cannot resurrect it
@@ -223,7 +234,7 @@ async def run(ctx) -> None:
                                  "gate": why, "valid_until": info["expired_until"]}
                 expired_skipped += 1
                 continue
-            if rec and rec.get("status") != "rejected" and game.codes.get("codes_only") and info.get("valid_until"):
+            if rec and rec.get("status") != "rejected" and guarded_codes(game) and info.get("valid_until"):
                 rec["valid_until"] = info["valid_until"]
             if (rec and rec.get("status") == "posted" and info["hard_expired_by"] and not rec.get("expired_at")
                     and s.codes_mark_expired):
@@ -250,7 +261,7 @@ async def run(ctx) -> None:
                 eff_sources = set(info["sources"])
                 eff_families = set(info["families"])
                 for prev_src in rec.get("sources", []):
-                    if (not game.codes.get("codes_only") and prev_src not in eff_sources
+                    if (not guarded_codes(game) and prev_src not in eff_sources
                             and prev_src.split(":")[0] not in answered_upstreams):
                         eff_sources.add(prev_src)
                         eff_families.add(family(prev_src))
@@ -262,7 +273,7 @@ async def run(ctx) -> None:
             else:
                 eval_info = info
             ok, why = gate(eval_info, min_sources)
-            if ok and game.codes.get("codes_only") and why.endswith(" independent sources"):
+            if ok and guarded_codes(game) and why.endswith(" independent sources"):
                 why = f"{len(eval_info['families'])} source families (provenance unverified)"
             if ok:
                 post_rewards = info["best_rewards"] or (rec or {}).get("rewards")
@@ -270,7 +281,7 @@ async def run(ctx) -> None:
                 records[code] = {**(rec or {}), "status": "posting", "first_seen": (rec or {}).get("first_seen", now),
                                  "last_seen": now, "sources": sorted(eval_info["sources"]),
                                  "rewards": post_rewards, "gate": why}
-                if game.codes.get("codes_only") and info.get("valid_until"):
+                if guarded_codes(game) and info.get("valid_until"):
                     records[code]["valid_until"] = info["valid_until"]
             elif not rec:
                 dead = bool(info["hard_expired_by"])
@@ -284,7 +295,7 @@ async def run(ctx) -> None:
                 rec.update({"status": "rejected", "gate": why})
             elif rec.get("status") == "pending" and rec.get("gate") != why:
                 rec["gate"] = why
-        if game.codes.get("codes_only") and s.codes_mark_expired:
+        if guarded_codes(game) and s.codes_mark_expired:
             # Known deadlines keep working during an upstream outage. When a fresh source
             # supplies an updated deadline it was applied above before this check.
             for code, rec in records.items():
@@ -341,7 +352,7 @@ async def _post(ctx, game: Game, codes: list[dict], records: dict) -> None:
         chunk = codes[i * size:(i + 1) * size]
         if s.test_mode:
             payload = mark_test(payload)
-        if game.codes.get("codes_only"):
+        if guarded_codes(game):
             res = await ctx.webhook.send(webhook, payload, stop_on_ambiguous=True)
         else:
             res = await ctx.webhook.send(webhook, payload)
@@ -351,7 +362,7 @@ async def _post(ctx, game: Game, codes: list[dict], records: dict) -> None:
                 rec.update({"status": "posted", "posted_at": ctx.now, "message_id": res.message_id,
                             "webhook_fp": webhook_fingerprint(webhook),
                             "msg_codes": [x["code"] for x in chunk], "msg_part": [i + 1, len(payloads)]})
-            elif game.codes.get("codes_only") and res.ambiguous:
+            elif guarded_codes(game) and res.ambiguous:
                 rec["status"] = "ambiguous"  # manual reconciliation, never blind replay
             else:
                 rec["status"] = "pending"     # retried next run
@@ -359,7 +370,7 @@ async def _post(ctx, game: Game, codes: list[dict], records: dict) -> None:
             ctx.report.append(f"🎁 {game.short}: posted {len(chunk)} code(s): {', '.join(c['code'] for c in chunk)}")
         else:
             ctx.errors.append(f"{game.short}: code post failed ({res.status}) {res.error}")
-            if game.codes.get("codes_only") and res.ambiguous:
+            if guarded_codes(game) and res.ambiguous:
                 break
 
 
@@ -375,7 +386,7 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str])
     for mid, dead in by_msg.items():
         first = records[dead[0]]
         if not webhook or webhook_fingerprint(webhook) != first.get("webhook_fp"):
-            if game.codes.get("codes_only"):
+            if guarded_codes(game):
                 for code in dead:
                     records[code].pop("expired_at", None)
             ctx.report.append(f"ℹ️ {game.short}: {', '.join(dead)} expired — the card was posted through another "
@@ -393,7 +404,7 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str])
         if res.ok:
             ctx.report.append(f"🧊 {game.short}: marked expired on the posted card: {', '.join(dead)}")
         else:
-            if game.codes.get("codes_only"):
+            if guarded_codes(game):
                 for code in dead:
                     records[code].pop("expired_at", None)
             ctx.warnings.append(f"{game.short}: could not edit the code card {mid} ({res.status}) {res.error}")

@@ -2,7 +2,10 @@
 
 This is guarded development work, not a production rollout. Both games remain disabled and
 `codes_only`; their code readiness gate is also closed. The Feature 1/4 paths below have offline
-coverage but are **not complete or release-ready**.
+coverage but are **not complete or release-ready**. The independent `codes.guarded` setting
+retains strict code handling when a later reviewed configuration enables full-game features;
+it does not open `codes.ready`. Offline coverage also verifies that maintenance-only execution
+gathers publisher notices without enabling schedule or codes.
 
 ## Official examples
 
@@ -77,10 +80,17 @@ When both code intake and candidate news are enabled, Endfield can therefore rea
 requests for code intake and `2P` for candidate discovery, plus candidate article/media reads. NTE
 candidate discovery can add `2(P + 1)`, plus article/media reads. These are structural ceilings,
 not latency measurements; media, social, Reddit, other games, retries, Discord pacing and Git
-checkpoints add work. The candidate deadline is checked between actions, not a hard cancellation
+checkpoints add work. When full-feature guarded codes are ready, official X code discovery also
+performs a separate timeline/detail lookup alongside schedule's X intake. The candidate deadline
+is checked between actions, not a hard cancellation
 of an in-flight scan. Large archives or slow sources can consume the workflow's time budget; measure
 on a suitably authorized read-only runner before any rollout, and do not weaken the independently
 validated candidate-news snapshot or reuse it without reviewing freshness and delivery safety.
+The manual `new-games-runtime` research scope runs the two games as in-memory full-feature copies
+with a disposable state path, synthetic route names and a no-network Discord stub. It measures the
+schedule/codes/maintenance runner plus separate candidate listing snapshots; it cannot exercise the
+production relay, other games, persistent ledger, candidate detail delivery, checkpoints or Discord
+pacing. It neither verifies production routes nor creates a complete code baseline.
 
 Endfield named program and update notices can share the publisher's exact patch name. An unnamed
 program instead has a stable air-time identity and is displayed as “Upcoming”; it is **not**

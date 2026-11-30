@@ -191,6 +191,7 @@
       "card": {"show_banners": true, "four_star_label": "5-Star Operators"},
       "codes": {
         "codes_only": true,
+        "guarded": true,
         "enabled": true,
         "ready": false,
         "sources": ["ogc-case:endfield", "gachafeed:endfield", "reddit-case:Endfield", "endfield-news", "x"],
@@ -215,6 +216,7 @@
       "four_star_count": 3,
       "codes": {
         "codes_only": true,
+        "guarded": true,
         "enabled": true,
         "ready": false,
         "sources": ["ogc-case:nte", "gachafeed:nte", "ntebuild:nte", "fandom-nte:Redemption_Codes", "reddit-case:NevernessToEverness", "x"],

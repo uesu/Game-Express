@@ -42,6 +42,7 @@ class Ctx:
     code_games: list[Game] | None = None  # code-only games do not join other feature pipelines
     versions: dict = field(default_factory=dict)
     items: dict[str, list[Item]] = field(default_factory=dict)
+    code_social_items: dict[str, list[Item]] = field(default_factory=dict)  # validated X details for guarded full games
     reachable: dict[str, bool] = field(default_factory=dict)   # did ANY source answer for this game?
     report: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -276,17 +277,23 @@ async def gather_items(ctx: Ctx) -> None:
 
 
 async def gather_code_only_social(ctx: Ctx) -> None:
-    """Official X timelines for code-only games, without invoking schedule/news gathering."""
+    """Validate official code tweets for guarded games, without replacing schedule items."""
     from .sources.codes import extract_exact_social_codes
 
     async def gather(game):
-        if not game.codes.get("codes_only") or "x" not in game.codes.get("sources", []):
+        if (not codeposter.guarded_codes(game)
+                or (not game.codes.get("codes_only") and not game.codes.get("ready", True))
+                or "x" not in game.codes.get("sources", [])):
             return
         since = ctx.now - ctx.settings.lookback_hours * 3600
         items = await ctx.x.official_code_items(game, lambda text: bool(extract_exact_social_codes(text)), since)
         # Unknown timestamps or retweets must not be promoted to official evidence.
-        ctx.items[game.key] = [it for it in items if it.source == "x" and it.official
-                               and since <= it.published_ts <= ctx.now + 3600]
+        checked = [it for it in items if it.source == "x" and it.official
+                   and since <= it.published_ts <= ctx.now + 3600]
+        if game.codes.get("codes_only"):
+            ctx.items[game.key] = checked
+        else:
+            ctx.code_social_items[game.key] = checked
 
     await asyncio.gather(*(gather(game) for game in ctx.code_games or []))
 

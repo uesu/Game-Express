@@ -223,7 +223,12 @@ subtitle.
 The Feature 2 master switch remains on by default. These two games are separately guarded with
 `codes.ready: false` pending proven independent, fresh sources and a complete initial baseline;
 configuring a webhook does **not** turn them on yet. The branch implements code-only routing so
-schedule, maintenance and regular news are not enabled by this integration. Once reviewed and
+schedule, maintenance and regular news are not enabled by this integration. `codes.guarded: true`
+keeps the strict code corroboration, case, expiry and ambiguous-delivery rules even if a later,
+separately reviewed rollout changes `codes_only` to false to enable schedule and maintenance.
+In that full-feature mode, code-specific X discovery still validates post details separately and
+never replaces the schedule's gathered items. This adds a separate timeline/detail lookup when
+codes are ready; it does not prove baseline completeness. Once reviewed and
 ready, each game's existing `DISCORD_WEBHOOK_NEWS_NTE` or `DISCORD_WEBHOOK_NEWS_ENDFIELD`
 route is used for its code cards, as requested by the operator. An optional per-game
 `DISCORD_WEBHOOK_CODES_NTE` / `DISCORD_WEBHOOK_CODES_ENDFIELD` takes precedence if explicitly set.

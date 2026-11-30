@@ -98,6 +98,7 @@ jobs:
         run: |
           python tests/test_candidate_private_pipeline.py
           python tools/source_research_probe.py --self-test
+          python tools/new_games_runtime_probe.py --self-test
           python tools/live_candidate_probe.py --self-test
           python tools/archive_research_probe.py --self-test
           python tools/nte_media_research.py --self-test
