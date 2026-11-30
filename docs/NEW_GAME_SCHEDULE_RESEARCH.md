@@ -406,6 +406,29 @@ real source adapters, relay and legacy Reddit shapes, and the full runner throug
 deduplication and media selection. They do not establish live coverage, runtime budgets, exhaustive
 publisher formats or activation readiness.
 
+### Feature 4 media audit: ZZZ sample and source boundaries
+
+A read-only production-state snapshot at commit `6de0bc42a799bd136b9b5117719346d0f3b31860`
+recorded the ZZZ 3.4 preload at 2026-11-30 04:00:39 UTC with tier 4 and the operator's
+Special Program image `https://pbs.twimg.com/media/HXNyhjFWEAA7df8.jpg?name=orig`.
+The entry showed zero media edits/failed media edit attempts at that snapshot and an empty unlocked
+launch-media selection. This confirms what that snapshot recorded, not the complete set or
+availability times of publisher assets. The production maintenance implementation was a different
+blob from this draft; improvements on the draft do not alter that deployment. The screenshot showing
+older HoYoPlay art is consistent with avoiding a stale substitution but does not prove every endpoint
+lacked new 3.4 art. No production state, messages or locks were changed for this audit.
+
+Offline regression models that same program image/timing, a deliberately synthetic stale Phase II
+image, and a deliberately synthetic version-labelled launch image: the fallback posts immediately,
+then the launch art silently upgrades the same card inside the six-hour window. A separate regression
+checks that a broken program pin does not prevent trying the existing program lookup, and that
+nonnumeric Endfield identities remain guarded. These mocks do not prove any of those synthetic
+launcher assets existed, when actual assets first appeared, or production delivery behavior. Current
+HoYoPlay date/branch matching and Kuro dated-window matching are heuristics rather than exact
+publisher phase bindings; future feeds, phase-two availability, and NTE/Endfield/Silver automatic
+launcher media still require independent version association. HNA's launcher is currently empty,
+not an active HoYoPlay integration. See [the source table](SOURCES.md#structured-launch-media-for-pre-load--maintenance-started-2026-10-21).
+
 ### Private phase-two media rehearsal
 
 [Private run 46385624503](https://github.com/uesu/Game-Express/actions/runs/46385624503)

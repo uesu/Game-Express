@@ -994,6 +994,89 @@ def test_kuro_dated_background_ambiguous_or_mixed_dates_never_bind_or_lock():
         assert result == (5, None) and not state["launch_media"].get("video")
 
 
+def test_feature4_unreachable_program_pin_falls_through_to_official_program_lookup():
+    from gamexpress import runner
+
+    bad = "https://pbs.twimg.com/media/unreachable.jpg?name=orig"
+    good = "https://pbs.twimg.com/media/working.jpg?name=orig"
+    fetcher = _Fetcher(available=[good])
+    ctx = type("Context", (), {"fetcher": fetcher, "now": GI_PRE, "versions": {"zzz": {}}})()
+    plan = {"override": {}, "schedule_images": []}
+    pins = {"zzz": {"3.4": {"image": bad}}}
+    lookup = AsyncMock(return_value={"images": [bad, good]})
+    with patch.object(runner, "find_program", new=lookup):
+        selected = asyncio.run(maintenance.resolve_launch_media(
+            ctx, GAMES["zzz"], "3.4", plan, {}, basic_info={}, program_pins=pins))
+    assert selected == (4, good)
+    lookup.assert_awaited_once_with(ctx, GAMES["zzz"], "3.4")
+
+    # Preferred valid pin still wins without extra lookup; a failed lookup omits media.
+    ctx.fetcher.available = {bad, good}
+    lookup.reset_mock()
+    with patch.object(runner, "find_program", new=lookup):
+        selected = asyncio.run(maintenance.resolve_launch_media(
+            ctx, GAMES["zzz"], "3.4", plan, {}, basic_info={}, program_pins=pins))
+    assert selected == (4, bad)
+    lookup.assert_not_awaited()
+    ctx.fetcher.available = set()
+    with patch.object(runner, "find_program", new=lookup):
+        selected = asyncio.run(maintenance.resolve_launch_media(
+            ctx, GAMES["zzz"], "3.4", plan, {}, basic_info={}, program_pins=pins))
+    assert selected == (5, None)
+
+    # Do not widen the existing guard for a versionless Endfield identity.
+    lookup.reset_mock()
+    ctx.versions["endfield"] = {}
+    with patch.object(runner, "find_program", new=lookup):
+        selected = asyncio.run(maintenance.resolve_launch_media(
+            ctx, GAMES["endfield"], "name:Example", plan, {}, basic_info={},
+            program_pins={"endfield": {"name:Example": {"image": bad}}}))
+    assert selected == (5, None)
+    lookup.assert_not_awaited()
+
+
+def test_zzz_34_sample_fallback_stale_background_and_silent_art_upgrade():
+    # User-observed Special Program image and production timing; background URLs
+    # are synthetic and intentionally not evidence of actual launcher contents.
+    program = "https://pbs.twimg.com/media/HXNyhjFWEAA7df8.jpg?name=orig"
+    old = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/09/old-phase.webp"
+    new = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/30/new-launch.webp"
+    pre, start = 1796011200, 1796162400
+    with tempfile.TemporaryDirectory() as directory:
+        ctx = make_ctx(Path(directory) / "state.json", now=pre - 60,
+                       MAINTENANCE_ENABLED="1", ONLY="maintenance", MAINTENANCE_GAMES="zzz",
+                       DISCORD_WEBHOOK_MAINTENANCE_ZZZ=HOOK, PING_MAINTENANCE_ZZZ=PING)
+        ctx.state.schedule_records("zzz")["3.4"] = {
+            "status": "posted",
+            "data": {"version": "3.4", "preinstall_ts": pre, "maint_start_ts": start, "images": [program]},
+            "prov": {"preinstall_ts": [50, 1], "maint_start_ts": [50, 1], "images": [50, 1]},
+        }
+        ctx.versions["zzz"] = {"live": "3.3", "pre": "3.4"}
+        ctx.items["zzz"] = []
+        ctx.fetcher = _Fetcher(available=[program, old, new])
+        old_info = {"U5hbdsT9W7": [{"id": "old", "background": old, "video": "", "links": []}]}
+        _run(ctx, old_info)  # seed, no delivery
+        ctx.now = pre + 39
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "preload")])
+        _run(ctx, old_info)
+        entry = _vstate(ctx, "zzz", "3.4")["preload"]
+        assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == [program]
+        assert entry["media_tier"] == 4 and entry["media_url"] == program
+
+        # A verified, version-labelled launch image becomes available inside the
+        # six-hour window: edit the same message silently, preserving its mention.
+        ctx.now += 600
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
+        new_info = {"U5hbdsT9W7": [{"id": "new", "background": new, "video": "",
+                                     "links": ["https://hoyo.link/v3.4"]}]}
+        _run(ctx, new_info)
+        assert not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        assert ctx.webhook.edits[0][0] == "preload"
+        assert _gallery_urls(ctx.webhook.edits[0][1]) == [new]
+        assert ctx.webhook.edits[0][1]["allowed_mentions"] == {"parse": [], "roles": [PING]}
+        assert entry["media_tier"] == 2 and entry["media_url"] == new
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

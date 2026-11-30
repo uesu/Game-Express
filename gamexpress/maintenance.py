@@ -22,12 +22,13 @@ Design guarantees:
   * Structured version-verified media selection with priority:
       1. Matching-version launch video
       2. Matching-version launch artwork / WebP
-      3. Matching-version official X / HoYoLAB Special Program artwork
-      4. Omit gallery cleanly
+      3. Explicitly version-matched WuWa launcher carousel artwork
+      4. Reviewed override, program pin, qualifying schedule or Special Program artwork
+      5. Omit gallery cleanly
   * Launch/version identity is separated from selected media tier:
       - Matching-version launch video upgrades an initial artwork/fallback post silently via
         webhook `PATCH` inside `LATE_MEDIA_EDIT_WINDOW_S` (`6 h`) without reposting or re-pinging.
-      - Expiring/unusable Tier 1..3 URLs support corroborated same-asset signed URL renewal
+      - Expiring/unusable selected media supports corroborated same-asset signed URL renewal
         (never bare host/path equality alone) or safe fallback to matching-version artwork /
         omitted media within `LATE_MEDIA_EDIT_WINDOW_S` (`6 h`), capped at `MAX_LATE_MEDIA_ATTEMPTS = 3`
         consecutive failed `PATCH` attempts (reset on `res.ok`) and `MAX_LATE_EDITS = 6` total
@@ -1162,16 +1163,6 @@ async def resolve_launch_media(
     for img in plan.get("schedule_images") or []:
         if img and not _is_video_url(img):
             program_candidates.append(upgrade(str(img).strip()))
-    if (not program_candidates and not (game.key == "endfield" and version.startswith(("name:", "program:")))
-            and callable(getattr(ctx.fetcher, "get_json", None))):
-        from .runner import find_program
-
-        hit = await find_program(ctx, game, version)
-        if hit:
-            for img in hit.get("images") or []:
-                if img and not _is_video_url(img):
-                    program_candidates.append(upgrade(str(img).strip()))
-
     seen_prog: set[str] = set()
     for prog_url in program_candidates:
         if not prog_url or prog_url in seen_prog:
@@ -1179,6 +1170,23 @@ async def resolve_launch_media(
         seen_prog.add(prog_url)
         if await _verify_url(ctx.fetcher, prog_url, now, cache=verified_cache):
             return 4, prog_url
+
+    # An unreachable pin or schedule image must not hide an otherwise usable
+    # official program image. Keep this lookup after all preferred candidates,
+    # and preserve the nonnumeric Endfield identity guard.
+    if (not (game.key == "endfield" and version.startswith(("name:", "program:")))
+            and callable(getattr(ctx.fetcher, "get_json", None))):
+        from .runner import find_program
+
+        hit = await find_program(ctx, game, version)
+        for img in (hit or {}).get("images") or []:
+            if not img or _is_video_url(img):
+                continue
+            prog_url = upgrade(str(img).strip())
+            if prog_url and prog_url not in seen_prog:
+                seen_prog.add(prog_url)
+                if await _verify_url(ctx.fetcher, prog_url, now, cache=verified_cache):
+                    return 4, prog_url
 
     # --- Priority 5: Omit gallery ---
     return 5, None
