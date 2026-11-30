@@ -1358,6 +1358,45 @@ def test_workflows_cron_job_org_and_test_bench():
     assert dep["updates"][0]["versioning-strategy"] == "increase-if-necessary"
 
 
+def _plain_runner_issues(src):
+    """Static checks for two ways direct Python runners can silently miss tests."""
+    import ast
+
+    tree = ast.parse(src)
+    runners = [n for n in tree.body if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
+               and isinstance(n.test.left, ast.Name) and n.test.left.id == "__name__"
+               and any(isinstance(v, ast.Constant) and v.value == "__main__" for v in n.test.comparators)]
+    if len(runners) != 1:
+        return ["expected one top-level plain runner"]
+    runner = runners[0]
+    module_tests = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and n.name.startswith("test_")]
+    test_classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and
+                    any(isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name.startswith("test_")
+                        for m in n.body)]
+    issues = []
+    if any(n.lineno > runner.lineno for n in module_tests + test_classes):
+        issues.append("tests declared after plain runner")
+    uses_unittest = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                        and isinstance(n.func.value, ast.Name) and n.func.value.id == "unittest"
+                        and n.func.attr == "main" for n in ast.walk(runner))
+    if uses_unittest and module_tests:
+        issues.append("unittest.main does not discover module-level test functions")
+    return issues
+
+
+def test_plain_runner_policy_rejects_silent_coverage_gaps():
+    assert _plain_runner_issues('if __name__ == "__main__":\n    pass\ndef test_late():\n    pass\n') == [
+        "tests declared after plain runner"]
+    assert _plain_runner_issues('def test_ignored():\n    pass\nif __name__ == "__main__":\n    unittest.main()\n') == [
+        "unittest.main does not discover module-level test functions"]
+    assert _plain_runner_issues('if __name__ == "__main__":\n    pass\nclass Tests:\n    def test_late(self):\n        pass\n') == [
+        "tests declared after plain runner"]
+    assert _plain_runner_issues('class Tests:\n    def test_ran(self):\n        pass\nif __name__ == "__main__":\n    unittest.main()\n') == []
+    assert _plain_runner_issues('def test_ran():\n    pass\nif __name__ == "__main__":\n    run_tests()\n') == []
+    assert _plain_runner_issues('def test_missing():\n    pass\n') == ["expected one top-level plain runner"]
+
+
 def test_ci_and_the_python_bump_gate_run_every_offline_test_file():
     """Every tests/test_*.py file has a plain runner, and every one of them is a CI gate.
 
@@ -1380,6 +1419,8 @@ def test_ci_and_the_python_bump_gate_run_every_offline_test_file():
         src = (ROOT / "tests" / name).read_text(encoding="utf-8")
         assert 'if __name__ == "__main__":' in src, f"{name} has no plain runner"
         assert "sys.path.insert(0, str(ROOT))" in src, f"{name} cannot import gamexpress standalone"
+        issues = _plain_runner_issues(src)
+        assert not issues, f"{name}: {issues}"
 
     ci = yaml.safe_load((wf / "ci.yml").read_text(encoding="utf-8"))
     ci_runs = "\n".join(str(s.get("run", "")) for s in ci["jobs"]["test"]["steps"])

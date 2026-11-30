@@ -147,8 +147,8 @@ def _dated_inside_launch_window(
 ) -> bool:
     """True only when the asset carries a date and that date lies inside this launch's window.
 
-    `_is_launch_window_compatible` answers "not provably foreign"; this answers "provably ours":
-    an undated path is never provably ours.
+    This is a launch-window heuristic, not proof that an asset belongs to a version;
+    an undated path cannot satisfy it.
     """
     if upload_ts is None:
         upload_ts = _asset_upload_ts(url)
@@ -344,8 +344,9 @@ def _attribute_kuro_background(record: dict, kuro_media: dict, vinfo: dict, plan
     """Bind the global Kuro launcher background to the version it belongs to.
 
     The legacy `G153/background/<hash>/en.json` slot carries no version or path date, and its
-    hash changes without the media changing. Dated new-protocol assets are assigned directly to
-    the launch window containing their path date; a date outside every window is rejected. For an
+    hash changes without the media changing. Dated new-protocol assets are assigned only when all
+    present assets carry the same valid date and exactly one launch window contains it. A date is
+    a heuristic, not proof of version identity. For an
     undated legacy asset, the owner is decided from WHEN the
     media changed, memoised in `record["kuro_background"]` so later runs never re-decide:
 
@@ -363,11 +364,15 @@ def _attribute_kuro_background(record: dict, kuro_media: dict, vinfo: dict, plan
         return {}, False
 
     # New-protocol Kuro assets identify their publish day in /assets/.../YYYYMMDD/.
-    # A date is stronger evidence than the mutable shared-slot memo: assign only to the
-    # launch window containing that day, and never fall through to the old first-seen guess.
+    # Dates are a bounded heuristic, not version proof: require a unique launch window and
+    # consistent dates for all present assets, never falling through to the legacy memo.
     dated_ts: list[int] = []
+    missing_date = False
+    invalid_date = False
     for url_key, meta_key in (("video", "video_meta"), ("artwork", "artwork_meta")):
         url = str(kuro_media.get(url_key) or "").strip()
+        if not url:
+            continue
         meta = kuro_media.get(meta_key) if isinstance(kuro_media.get(meta_key), dict) else {}
         asset_day = str(meta.get("asset_date") or "").strip()
         if asset_day:
@@ -375,14 +380,16 @@ def _attribute_kuro_background(record: dict, kuro_media: dict, vinfo: dict, plan
                 day = datetime.strptime(asset_day, "%Y-%m-%d").replace(hour=12, tzinfo=timezone.utc)
                 dated_ts.append(int(day.timestamp()))
             except ValueError:
-                pass
+                invalid_date = True
         else:
             upload_ts = _asset_upload_ts(url)
             if upload_ts is not None:
                 dated_ts.append(upload_ts)
-    if dated_ts:
+            else:
+                missing_date = True
+    if dated_ts or invalid_date:
         owner = ""
-        if len(set(dated_ts)) == 1:
+        if dated_ts and not missing_date and not invalid_date and len(set(dated_ts)) == 1:
             upload_ts = dated_ts[0]
             matches = [
                 str(ver) for ver, plan in plans.items()
@@ -393,8 +400,8 @@ def _attribute_kuro_background(record: dict, kuro_media: dict, vinfo: dict, plan
                     upload_ts=upload_ts,
                 )
             ]
-            if matches:
-                owner = min(matches, key=version_key)
+            if len(matches) == 1:
+                owner = matches[0]
         return {**kuro_media, "version": owner}, False
 
     locator = _canonical_url_locator(video or artwork)

@@ -2,6 +2,12 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Fix direct CI coverage: run the two beta source tests previously defined after their runner, and
+  collect three Endfield candidate/code and two candidate-news function tests with `unittest`.
+  Add a tested AST guard for late tests and module-level functions missed by `unittest.main()`.
+- Fail closed on ambiguous dated Kuro launcher media: overlapping launch windows, inconsistent or
+  malformed dates, and mixed dated/undated video-art pairs are not attributed to any version.
+  A single matching window is still only a heuristic, not proof of publisher version association.
 - Display Endfield maintenance cards as `AKE` without changing routing aliases, and use explicitly reviewed exact patch-name-to-number labels for
   historical 1.1–1.7; unknown names stay named and stable ledger keys are unchanged. Record the
   operator's successful private sample playback and separately label cadence extrapolations as estimates.

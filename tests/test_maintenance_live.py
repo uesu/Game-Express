@@ -961,6 +961,39 @@ def test_maintenance_card_supports_two_distinct_separate_galleries():
         assert not validate_payload(card) and _gallery_urls(card) == expected
 
 
+def test_kuro_dated_background_ambiguous_or_mixed_dates_never_bind_or_lock():
+    day = 1794312000  # synthetic launch plan around 2026-11-10 12:00 UTC
+    video = "https://hw-pcdownload-qcloud.aki-game.net/launcher/game/50019/G153/steam/assets/background/20261110/a.mp4"
+    art = "https://hw-pcdownload-qcloud.aki-game.net/launcher/game/50019/G153/steam/assets/background/20261110/a.webp"
+    bg = {"video": video, "artwork": art, "video_meta": {"asset_date": "2026-11-10"},
+          "artwork_meta": {"asset_date": "2026-11-10"}}
+    plan = {"preinstall_ts": day, "maint_start_ts": day + 86400, "schedule_images": [], "override": {}}
+    info = {"live": "3.7", "pre": "3.8"}
+    record = {"kuro_background": {"locator": "existing", "owner": "3.7"}}
+    import copy
+    initial = copy.deepcopy(record)
+    unique, changed = maintenance._attribute_kuro_background(record, bg, info, {"3.8": plan}, day)
+    assert unique["version"] == "3.8" and not changed and record == initial
+    bad = [
+        (bg, {"3.7": plan, "3.8": plan}),  # simultaneous eligible windows are ambiguous
+        ({**bg, "artwork": "https://hw-pcdownload-qcloud.aki-game.net/launcher/undated.webp",
+          "artwork_meta": {}}, {"3.8": plan}),  # one asset is not evidence for the other
+        ({**bg, "artwork_meta": {"asset_date": "bad-date"}}, {"3.8": plan}),
+        ({**bg, "video_meta": {"asset_date": "bad-date"},
+          "artwork_meta": {"asset_date": "bad-date"}}, {"3.8": plan}),
+        ({**bg, "artwork_meta": {"asset_date": "2026-11-09"}}, {"3.8": plan}),
+    ]
+    for source, plans in bad:
+        tagged, changed = maintenance._attribute_kuro_background(record, source, info, plans, day)
+        assert tagged["version"] == "" and not changed and record == initial
+        ctx = type("Context", (), {"now": day, "versions": {"wuwa": info},
+                                   "fetcher": _Fetcher(available=[video, art])})()
+        state = {}
+        result = asyncio.run(maintenance.resolve_launch_media(
+            ctx, GAMES["wuwa"], "3.8", plan, state, basic_info={}, program_pins={}, kuro_media=tagged))
+        assert result == (5, None) and not state["launch_media"].get("video")
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

@@ -293,7 +293,9 @@ mid-version update, or a clip's identity for URL renewal. The Endfield screensho
 is additional visual evidence, not proof that any particular archived URL is that video. The
 small `launcher.parse_gryphline_main_background` parser accepts the observed inner response shape
 and returns only unbound, syntactically checked candidates; **it is not wired into the runner** and
-does not fetch, verify or bind them. Production media host policy was not expanded.
+does not fetch, verify or bind them. The exact GRYPHLINE CDN host was subsequently added to the
+bounded media preflight allowlist for manually reviewed overrides; that does not enable an automatic
+source or assign a version.
 
 For NTE, the third-party [Perfect World launcher plugin](https://github.com/Vohrt/Hi3Helper.Plugin.PerfectWorld/blob/main/Hi3Helper.PerfectWorld.Core/Management/Api/PerfectWorldLauncherApiMedia.cs)
 describes `Version.ini → AllFiles.xml → bgimgs/config.json` and ZIP-compressed assets; its NTE
@@ -467,13 +469,18 @@ rehearsals. At archive commit `3ff930ba95ceb969c64ea849ab0629698eb8bad4`, the
 contains the six user-supplied video and six image filenames under their respective July 27,
 August 17, September 7, September 28, October 19 and November 9 CDN-date directories. This
 corroborates archived filenames, not the numeric labels, first availability or whether a second
-video was present on a preload date. No new private webhook test or production change was made.
+video was present on a preload date. The separately locked private webhook rehearsal and operator's
+playback report are described above; no production change was made for that rehearsal.
 
 The [News-Express WuWa probe](https://github.com/uesu/News-Express/pull/131) recorded on its runner
 that the global legacy 3.7 background and the new-protocol background were both still the September
 30 asset while the new game index advertised 3.8 pre-download. This supports retaining the guard
 against attributing a stale shared launcher slot to the upcoming version; it does not prove the two
-video URLs have identical bytes, nor that WuWa never rotates mid-version. The exact GRYPHLINE media
+video URLs have identical bytes, nor that WuWa never rotates mid-version. For a dated Kuro background,
+matching one launch window remains a heuristic rather than proof; the monitor now leaves ownership
+unknown if launch windows overlap, an asset has a malformed date, or paired video/art dates are
+missing or disagree. It does not fall back to the legacy memo in these cases. Existing locked media
+are not rewritten by that guard. The exact GRYPHLINE media
 CDN host is now permitted through the existing bounded, redirect-checked media preflight, allowing
 reviewed Endfield overrides to be checked. It does not itself bind those assets to versions.
 

@@ -23,7 +23,7 @@ def page(number, rows, total):
     return {"code": 0, "data": {"current": number, "pageSize": 20, "total": total, "list": rows}}
 
 
-def test_unmatched_source_brackets_are_literal_but_links_remain_valid():
+def check_unmatched_source_brackets_are_literal_but_links_remain_valid():
     from gamexpress.cards import _split_expanded_text
     from gamexpress.sources.endfield import _escape_unmatched_brackets
 
@@ -146,11 +146,7 @@ class EndfieldCandidateTests(unittest.TestCase):
         self.assertIsNone(run(endfield.news_article(fetcher, None, {"id": "0740", "ts": 300})))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-def test_feature2_official_endfield_code_reader_uses_existing_validated_api():
+def check_feature2_official_endfield_code_reader_uses_existing_validated_api():
     """Reconstructed publisher article shape, fetched offline via real readers and parser."""
     from datetime import datetime, timezone
 
@@ -193,7 +189,7 @@ def test_feature2_official_endfield_code_reader_uses_existing_validated_api():
     assert run(fetch_codes(fetcher, now=now, lookback_hours=169)) is None
 
 
-def test_feature2_official_endfield_reader_budget_and_unavailable_detail():
+def check_feature2_official_endfield_reader_budget_and_unavailable_detail():
     from gamexpress.sources.endfield_codes import fetch_codes
 
     now = 1_800_000_000
@@ -216,3 +212,18 @@ def test_feature2_official_endfield_reader_budget_and_unavailable_detail():
     drift = DriftingFetcher()
     assert run(fetch_codes(drift, now=now)) is None
     assert len(drift.calls) == 2  # disagreeing listing walks never fetch a detail
+
+
+class EndfieldFeature2Tests(unittest.TestCase):
+    def test_unmatched_source_brackets_are_literal_but_links_remain_valid(self):
+        check_unmatched_source_brackets_are_literal_but_links_remain_valid()
+
+    def test_official_code_reader_uses_existing_validated_api(self):
+        check_feature2_official_endfield_code_reader_uses_existing_validated_api()
+
+    def test_official_code_reader_budget_and_unavailable_detail(self):
+        check_feature2_official_endfield_reader_budget_and_unavailable_detail()
+
+
+if __name__ == "__main__":
+    unittest.main()
