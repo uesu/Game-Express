@@ -66,16 +66,64 @@ a reviewed bootstrap/repost operation. Do not switch the global `BOOTSTRAP_POST`
 it affects other games too. Preserve existing state and inspect the schedule channel for an
 already-posted card before any attended backfill.
 
-### Silver Palace observation (separate from the two-game integration)
+### Silver Palace Feature 1 draft
 
 The operator supplied a screenshot of a Silver Palace news card. The
 [publisher's X announcement](https://x.com/SilverPalace_EN/status/2126511416332943639) and
 [YouTube post](https://www.youtube.com/post/UgkxvYsMGxgMCAMbJchJ--_LLWWv_XvJBJVj) state a
 launch preview for December 5, 2026 at 19:00 UTC+8, and a December 14 global launch without a
-launch hour. Silver Palace has candidate-news support, but it is not configured as a schedule game;
-its absence from Feature 1 is not simply because it is unreleased. Onboarding it for schedule is a
-separate change requiring game identity, official-source intake, tests and routing review. The
-announcement itself does not establish a numbered version or an exact launch time.
+launch hour. The announcement does not establish a numbered version or an exact launch hour.
+The draft game entry is **disabled** and adds only Feature 1 through the existing official X
+client. Its exact named official launch preview has a stable `launch:official-preview` identity,
+not a fabricated 1.0; later numbered announcements retain normal version identities. The card
+uses the publisher's preview title, no invented banner system, and official YouTube/Twitch links.
+For an unnumbered launch maintenance notice, association requires an official headline (or X's
+first line) explicitly naming the “official launch version”; a mere body mention or date proximity
+is not enough. That prospective maintenance wording in the tests is **synthetic**, not a claim
+that a publisher notice exists. Other unnumbered notices remain unassociated. The launch preview's
+same-source, same-URL X edit can correct its airtime on both messages; another post repeating it
+cannot replace the pinned time. X provides no reliable edit ordering in this pipeline, so a stale
+mirror can revert such a same-URL correction; investigate before production use.
+
+The schedule mirror requires `DISCORD_WEBHOOK_SCHEDULE_MIRROR_SILVERPALACE`, never the generic
+mirror or a news webhook. Its channel and value have not been verified. The first-run silent seed
+and attended backfill caution above also apply. The actual Twitter fetch, launch-notice vocabulary,
+official-site schedule intake, source freshness/coverage and real primary/mirror routing need
+verification before enabling; notices not matching the narrow association are not automatically
+joined. This is not a full future-game parser or proof of production readiness. Candidate news still
+uses its separate opt-in ledger and dedicated route; registering a schedule game does not bypass that
+requirement. Silver Palace codes and Feature 4 are not activated by this work.
+
+### HNA and ANANTA readiness and merged history
+
+Both were already enabled before launch in Game-Express [#22](https://github.com/uesu/Game-Express/pull/22),
+with official X/YouTube, silent initial seed and no configured Twitch. HNA has HoYoLAB gid 9; ANANTA
+has no HoYoLAB/Kuro primary and hides the banner block. Game-Express
+[#30](https://github.com/uesu/Game-Express/pull/30) established the silent schedule mirrors,
+[#37](https://github.com/uesu/Game-Express/pull/37) the announcement-only posting gate,
+[#61](https://github.com/uesu/Game-Express/pull/61) prelaunch maintenance hardening, and
+[#145](https://github.com/uesu/Game-Express/pull/145) the publisher-confirmed Servers Live milestone.
+These code/config facts do not prove both games' actual schedule mirrors, maintenance destinations,
+source coverage or card delivery. HNA's previously observed gid 9 returned zero parsed items; neither
+that nor a successful generic monitor demonstrates an announcement was captured. ANANTA's ordinary
+structured Feature 3 news remains inactive, not equivalent to the candidate-news path. HNA launcher
+and extra code sources are deliberately deferred in its config pending launch/source evidence; no
+launch clocks or cadence should be invented. The existing prelaunch maintenance fallback for HNA and
+ANANTA can use 1.0; that historical behavior is not proof a publisher has named that version.
+
+Cross-repository review: News-Express [#160](https://github.com/uesu/News-Express/pull/160) added the
+three games' social/relay targets, [#161](https://github.com/uesu/News-Express/pull/161) split Devvit
+settings to respect its length limit, and [#163](https://github.com/uesu/News-Express/pull/163) removed
+unofficial `ArknightsEndfield` while retaining `Endfield`. Installed Devvit settings need an attended
+manual update; manifest changes do not rewrite them. [#164](https://github.com/uesu/News-Express/pull/164)
+removed obsolete V1/V2 code, not active V3 functionality. News-Express [#143](https://github.com/uesu/News-Express/pull/143)
+and [#159](https://github.com/uesu/News-Express/pull/159) describe its relay-primary behavior and delayed
+post handling; these are not proof of target-specific Game-Express coverage. Game-Express
+[#174–#179](https://github.com/uesu/Game-Express/pulls?q=is%3Apr+is%3Amerged) added candidate news,
+catch-up, status and offline relay/X compatibility; #180–#182 and the attended migration established
+shared state. Preserve its ledger and holds. A genuine new candidate article after migration remains
+unobserved. Historical PR descriptions describe their state at that time; later merged changes and
+the actual current configuration take precedence.
 
 The separate `new-games-private` manual research scope is a **one-shot** synthetic rehearsal,
 not a route verification. It claims `tools/new_games_private_delivery_lock.json` on the development

@@ -641,7 +641,7 @@ class Settings:
         """(secret name, url) for the OPTIONAL second copy of a card — the game's own channel.
 
         Order: DISCORD_WEBHOOK_<FEATURE>_MIRROR_<GAME> > DISCORD_WEBHOOK_<FEATURE>_MIRROR.
-        NTE and Endfield schedule mirrors require their own game-specific secret instead.
+        NTE, Endfield and Silver Palace schedule mirrors require their own game-specific secret instead.
 
         Deliberately NOT routed through webhook_source(). That chain ends at
         DISCORD_WEBHOOK_URL, and an unset mirror has to mean "do not fan out" — never "fall
@@ -655,8 +655,8 @@ class Settings:
             return "", None
         f = slug(feature)
         names = [f"DISCORD_WEBHOOK_{f}_MIRROR_{g}" for g in self._game_slugs(game_key)]
-        # These two games must never inherit a shared mirror intended for another channel.
-        if feature != "schedule" or game_key not in {"nte", "endfield"}:
+        # New games must never inherit a shared mirror intended for another channel.
+        if feature != "schedule" or game_key not in {"nte", "endfield", "silverpalace"}:
             names.append(f"DISCORD_WEBHOOK_{f}_MIRROR")
         for name in names:
             v = _env(self.env, name)

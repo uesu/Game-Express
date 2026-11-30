@@ -1278,7 +1278,33 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
                     e.fields["endfield_link_evidence"] = receipts[e.version]
 
 
+SILVER_LAUNCH_ID = "launch:official-preview"
+_SILVER_LAUNCH_PREVIEW = re.compile(r"\bofficial\s+launch\s+special\s+preview\b", re.I)
+
+
+def assign_silver_launch_identity(game: Game, extracts: list[Extract]) -> None:
+    """The publisher's explicitly named launch preview is not a numbered version.
+
+    An unnumbered maintenance notice must itself name the official launch
+    version in its headline. Never attach by proximity or a passing body mention.
+    """
+    if game.key != "silverpalace":
+        return
+    for e in extracts:
+        if not e.item.official:
+            continue
+        if e.kind == "program" and _SILVER_LAUNCH_PREVIEW.search(e.item.full):
+            e.version = SILVER_LAUNCH_ID
+            e.fields["program_name"] = "Official Launch Special Preview"
+        elif (e.kind == "maintenance" and not e.version
+              and re.search(r"\bofficial\s+launch\s+version\b",
+                            e.item.title or (e.item.text or "").split("\n", 1)[0], re.I)):
+            e.version = SILVER_LAUNCH_ID
+
+
 def valid_version_identity(game: Game, version: str) -> bool:
+    if game.key == "silverpalace" and version == SILVER_LAUNCH_ID:
+        return True
     if version_key(version) != (0, 0):
         return True
     if game.key != "endfield" or not isinstance(version, str):
@@ -1296,7 +1322,7 @@ def infer_versions(extracts: list[Extract], live: str | None, records: dict,
     known_maint = [e for e in clean if e.version and e.kind == "maintenance"]
     known_banner = [e for e in clean if e.version and e.kind == "banner"]
     for e in clean:
-        if e.version or e.item.game == "endfield":
+        if e.version or e.item.game in ("endfield", "silverpalace"):
             continue
         if e.item.game == "nte" and e.kind == "maintenance":
             # The publisher also runs unnumbered server maintenance halfway
@@ -2262,6 +2288,7 @@ def version_extracts(ctx, game: Game, log_missing: bool = False) -> dict[str, li
         maint = (ctx.state.data.get("maintenance") or {}).get(game.key) or {}
         maint_versions = maint.get("versions") if isinstance(maint, dict) else {}
         assign_endfield_identities(game, extracts, records, (ctx.overrides or {}).get(game.key), maint_versions)
+    assign_silver_launch_identity(game, extracts)
     infer_versions(extracts, live, records, pre=vinfo.get("pre"))
     by_version: dict[str, list[Extract]] = {}
     for e in extracts:
@@ -2270,7 +2297,7 @@ def version_extracts(ctx, game: Game, log_missing: bool = False) -> dict[str, li
                 log.info("[%s] %s item %s has no version yet — waiting for another source",
                          game.key, e.kind, e.item.url)
             continue
-        if live and not (game.key == "endfield" and version_key(e.version) == (0, 0)) and version_key(e.version) < version_key(live):
+        if live and not (game.key in ("endfield", "silverpalace") and version_key(e.version) == (0, 0)) and version_key(e.version) < version_key(live):
             continue
         by_version.setdefault(e.version, []).append(e)
     return by_version
@@ -2775,6 +2802,11 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                 None,
             )
             if pinned is not None:
+                # For the unnumbered Silver Palace launch preview, an edited
+                # announcement can correct its air time without creating a new card.
+                # A different post repeating the preview cannot change the lock.
+                if game.key == "silverpalace" and version == SILVER_LAUNCH_ID and pinned.item.official:
+                    put("program_ts", pinned.fields.get("program_ts"), pinned.item.source, pinned.item.published_ts)
                 for k in ("version_name", "youtube_video"):
                     put(k, pinned.fields.get(k), pinned.item.source, pinned.item.published_ts)
                 if not data.get("images") and pinned.fields.get("images"):

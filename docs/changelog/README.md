@@ -1,6 +1,8 @@
 # Changelog
 
-Latest: [Opt-in candidate news release preparation](CHANGELOG.md#2026-11-27--opt-in-candidate-news-release-preparation).
+Latest: [Silver Palace schedule draft and prelaunch review](CHANGELOG.md#unreleased--silver-palace-schedule-draft-and-prelaunch-review).
+
+Previous: [Opt-in candidate news release preparation](CHANGELOG.md#2026-11-27--opt-in-candidate-news-release-preparation).
 
 Previous: [Single production repository clarification](CHANGELOG.md#2026-11-27--single-production-repository-clarification).
 

@@ -500,7 +500,7 @@ def resolve_version_plans(
     if game.key == "endfield":
         schedule.assign_endfield_identities(game, all_extracts, schedule_records, game_overrides, maint_vers)
     schedule.infer_versions(all_extracts, live=live_ver, records=schedule_records, pre=pre_ver)
-    if not game.released and not live_ver and not schedule_records:
+    if not game.released and not live_ver and not schedule_records and game.key != "silverpalace":
         for e in all_extracts:
             if not e.version:
                 e.version = str(pre_ver or "1.0")

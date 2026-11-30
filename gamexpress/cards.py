@@ -314,6 +314,8 @@ def _schedule_display_version(game: Game, data: dict) -> str:
 
 
 def program_title(game: Game, d: dict) -> str:
+    if game.key == "silverpalace" and d.get("version") == "launch:official-preview":
+        return f"{game.name} Official Launch Special Preview"
     program = d.get("program_name") or game.program_label
     return game.card.title.format(game=game.name, version=_schedule_display_version(game, d), program=program,
                                   version_name=d.get("version_name") or "").strip()

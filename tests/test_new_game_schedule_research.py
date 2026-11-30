@@ -1672,3 +1672,138 @@ if __name__ == "__main__":
         if name.startswith("test_") and callable(fn):
             fn()
             print(f"PASS {name}")
+
+
+def test_silver_palace_launch_preview_post_mirror_edit_and_no_version_guess():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    # Exact wording and air time from the publisher's X / YouTube announcement.
+    text = ("Silver Palace Official Launch Special Preview | Livestream Announcement\n\n"
+            "Dear Detective,\nThe Silver Palace Official Launch Special Preview will air on "
+            "2026/12/05 19:00 (UTC+8). Tune in as we reveal the latest intel on the official launch version!\n"
+            "Head to the official livestream channels to set a reminder!\n"
+            "Global launch on DEC 14. Pre-register now.")
+    post = replace(item("silverpalace", "", text, published="2026-11-28T03:00:04"),
+                   id="2126511416332943639", url="https://x.com/SilverPalace_EN/status/2126511416332943639")
+    game = GAMES["silverpalace"]
+    extracted = schedule.extract(game, post)
+    assert extracted and extracted.fields["program_ts"] == ts("2026-12-05T11:00:00")
+    assert extracted.version is None
+    mirror = "https://discord.com/api/webhooks/222222222222222222/token"
+    opts = {"DISCORD_WEBHOOK_SCHEDULE": HOOK, "DISCORD_WEBHOOK_SCHEDULE_MIRROR_SILVERPALACE": mirror}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, items={"silverpalace": []}, now=ts("2026-11-28T02:50:00"), **opts)
+        ctx.games = [game]
+        ctx.reachable[game.key] = True
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.webhook.sent and ctx.state.save()
+        ctx = make_ctx(path, items={game.key: [post]}, now=ts("2026-11-28T03:10:00"), **opts)
+        ctx.games = [game]
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="primary"),
+                                           SendResult(True, 200, message_id="mirror")])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 2
+        rec = ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]
+        assert rec["data"]["program_ts"] == ts("2026-12-05T11:00:00")
+        assert "maint_start_ts" not in rec["data"] and "1.0" not in json.dumps(ctx.webhook.sends)
+        assert "Silver Palace Official Launch Special Preview" in json.dumps(ctx.webhook.sends)
+        assert ctx.state.save()
+        # A same-URL edit is synthetic: test correcting the preview without inventing a new identity.
+        revised = replace(post, text=text.replace("19:00", "20:00"))
+        ctx = make_ctx(path, items={game.key: [revised]}, now=ts("2026-11-28T03:20:00"), **opts)
+        ctx.games = [game]
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200), SendResult(True, 200)])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.edits) == 2 and not ctx.webhook.sends
+        assert ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]["data"]["program_ts"] == ts("2026-12-05T12:00:00")
+        assert ctx.state.save()
+        ctx = make_ctx(path, items={game.key: [revised]}, now=ts("2026-11-28T03:30:00"), **opts)
+        ctx.games = [game]
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits and not ctx.errors
+        # A different post repeating a different time cannot take over the pinned announcement.
+        other = replace(revised, id="other", url="https://x.com/SilverPalace_EN/status/2222222222222222222",
+                        text=text.replace("19:00", "21:00"))
+        ctx = make_ctx(path, items={game.key: [other]}, now=ts("2026-11-28T03:40:00"), **opts)
+        ctx.games = [game]
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.webhook.edits and not ctx.webhook.sends
+        assert ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]["data"]["program_ts"] == ts("2026-12-05T12:00:00")
+        # This prospective notice is synthetic, not an observed publisher announcement.
+        notice = item(game.key, "Official Launch Version Maintenance Notice",
+                      "Maintenance begins December 14, 2026 at 06:00 (UTC+8) and ends "
+                      "December 14, 2026 at 11:00 (UTC+8).", published="2026-12-10T03:00:00")
+        ctx = make_ctx(path, items={game.key: [notice]}, now=ts("2026-12-10T04:00:00"), **opts)
+        ctx.games = [game]
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200), SendResult(True, 200)])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.edits) == 2 and not ctx.webhook.sends
+        assert str(ts("2026-12-13T22:00:00")) in json.dumps(ctx.webhook.edits)
+        assert post.url in json.dumps(ctx.webhook.edits)
+
+
+def test_silver_palace_does_not_guess_identity_or_generic_mirror():
+    from test_smoke import HOOK, make_ctx
+    game = GAMES["silverpalace"]
+    unrelated = item(game.key, "", "A Special Program airs December 6, 2026 at 19:00 (UTC+8).",
+                     published="2026-11-28T03:00:04")
+    unofficial = replace(unrelated, text="Official Launch Special Preview airs December 6, 2026 at 19:00 (UTC+8).",
+                         official=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", items={game.key: [unrelated, unofficial]},
+                       now=ts("2026-11-28T04:00:00"), DISCORD_WEBHOOK_SCHEDULE_MIRROR=HOOK)
+        ctx.games = [game]
+        ctx.versions[game.key] = {"live": "1.0", "pre": "1.1"}
+        assert schedule.version_extracts(ctx, game) == {}
+        assert ctx.settings.mirror_webhook_source("schedule", game.key) == ("", None)
+
+
+def test_silver_launch_notice_requires_explicit_official_headline():
+    from test_smoke import HOOK, make_ctx
+
+    game = GAMES["silverpalace"]
+    post = item(game.key, "Official Launch Version Maintenance Notice",
+                "Maintenance begins December 14, 2026 at 06:00 (UTC+8) and ends December 14, 2026 at 11:00 (UTC+8).",
+                published="2026-12-10T03:00:00")
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", items={game.key: [post]}, now=ts("2026-12-10T04:00:00"),
+                       DISCORD_WEBHOOK_SCHEDULE=HOOK)
+        ctx.games = [game]
+        extracted = schedule.version_extracts(ctx, game)
+        assert set(extracted) == {schedule.SILVER_LAUNCH_ID}
+        e = extracted[schedule.SILVER_LAUNCH_ID][0]
+        assert e.kind == "maintenance" and e.fields["maint_start_ts"] == ts("2026-12-13T22:00:00")
+        # X Items have no title; their first line is the headline.
+        ctx.items[game.key] = [replace(post, title="", text=post.title + "\n" + post.text)]
+        assert set(schedule.version_extracts(ctx, game)) == {schedule.SILVER_LAUNCH_ID}
+        ctx.items[game.key] = [replace(post, title="Maintenance Notice", text=post.text + " Official launch version."),
+                               replace(post, official=False)]
+        assert schedule.version_extracts(ctx, game) == {}
+
+
+def test_silver_first_run_seeds_even_an_upcoming_launch_preview():
+    from test_smoke import HOOK, make_ctx
+
+    game = GAMES["silverpalace"]
+    post = item(game.key, "", "Silver Palace Official Launch Special Preview | Livestream Announcement\n"
+                "The Silver Palace Official Launch Special Preview will air on 2026/12/05 19:00 (UTC+8).",
+                published="2026-11-28T03:00:04")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, items={game.key: [post]}, now=ts("2026-11-28T04:00:00"),
+                       DISCORD_WEBHOOK_SCHEDULE=HOOK)
+        ctx.games = [game]
+        ctx.reachable[game.key] = True
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.webhook.sent and ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]["status"] == "seeded"
+        assert ctx.state.save()
+        ctx = make_ctx(path, items={game.key: [post]}, now=ts("2026-11-28T04:10:00"),
+                       DISCORD_WEBHOOK_SCHEDULE=HOOK)
+        ctx.games = [game]
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.webhook.sent and ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]["status"] == "seeded"

@@ -61,10 +61,13 @@ instead:
 DISCORD_WEBHOOK_<FEATURE>_MIRROR_<GAME>  →  DISCORD_WEBHOOK_<FEATURE>_MIRROR
 ```
 
-For NTE and Endfield schedule cards the generic mirror is **not** a fallback: each requires
-`DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE` or `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD`, respectively.
-This prevents a shared mirror intended for a different game from receiving their cards. The URL's
-actual channel still needs operator verification; a correctly named secret alone does not prove it.
+For the draft NTE, Endfield and Silver Palace schedule cards the generic mirror is **not** a
+fallback: each requires `DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE`,
+`DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD` or `DISCORD_WEBHOOK_SCHEDULE_MIRROR_SILVERPALACE`,
+respectively. This prevents a shared mirror intended for a different game from receiving their
+cards. The URL's actual channel still needs operator verification; a correctly named secret alone
+does not prove it. Silver Palace's schedule adapter remains disabled and incomplete; see
+[the research handoff](NEW_GAME_SCHEDULE_RESEARCH.md#silver-palace-feature-1-draft).
 
 | | |
 |---|---|
