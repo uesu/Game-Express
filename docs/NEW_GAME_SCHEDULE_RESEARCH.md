@@ -211,6 +211,12 @@ with a synthetic human override, and checks replay. Its only actual destination 
 does not test publisher corrections. Every card is marked private/synthetic and mentions are
 suppressed. `tools/prelaunch_private_delivery_lock.json` is claimed on the development branch
 before Discord requests; never reset it or automatically rerun after a failed/uncertain response.
+The operator-approved [run 46357267999](https://github.com/uesu/Game-Express/actions/runs/46357267999)
+used code head `c76e94a`, claimed the lock in `c91aa93`, and confirmed six sends, six edits and
+no replay sends. All sent cards used the same private webhook. The edit uses a synthetic override,
+not a publisher correction; no visual inspection or production destination has been verified by this
+run. The run emitted identical annotations during both its offline self-test and live rehearsal;
+the successful live step and its assertion establish the six/six result, not annotation count.
 
 The publisher lists [NTE's YouTube and Twitch channels](https://store.steampowered.com/news/app/4508340/view/677387230220653924)
 and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no

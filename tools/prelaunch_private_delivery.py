@@ -110,7 +110,7 @@ def require(condition):
         raise ValueError("private rehearsal assertion failed")
 
 
-async def exercise(boundary):
+async def exercise(boundary, *, report=True):
     games = load_games()
     games = [replace(games[k], enabled=True, prelaunch_program_identity=True)
              for k in ("hna", "ananta", "silverpalace")]
@@ -157,7 +157,8 @@ async def exercise(boundary):
         require(all("Synthetic test update" in json.dumps(payload) for _, payload, _ in boundary.edits))
         await step(pub + 180, posts, overrides)
         require(len(boundary.sends) == 6 and len(boundary.edits) == 6)
-        print("::notice title=Private prelaunch rehearsal::confirmed sends=6 edits=6; replay adds none; synthetic state only", flush=True)
+        if report:
+            print("::notice title=Private prelaunch rehearsal::confirmed sends=6 edits=6; replay adds none; synthetic state only", flush=True)
 
 
 async def main():
@@ -194,7 +195,7 @@ async def self_test():
             count += 1
             return SendResult(True, 200, message_id=str(count))
         return SendResult(True, 200, message_id=mid)
-    await exercise(PrivateBoundary(send))
+    await exercise(PrivateBoundary(send), report=False)
     calls = []
     async def ambiguous(*args):
         calls.append(True)

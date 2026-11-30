@@ -12,7 +12,8 @@
   codes, maintenance alerts or production switches are enabled; real source coverage and routes
   need review.
 - Preserve candidate-news opt-in validation when its game is registered for schedule. Add a
-  default-off experimental nonnumeric HNA/ANANTA prelaunch program identity, same-card retention for the exact announcement,
+  default-off experimental nonnumeric HNA/ANANTA prelaunch program identity, same-card retention
+  for the exact announcement,
   and conservative holds for ambiguous times/collisions; no invented 1.0, date-proximity notice
   binding, or unordered same-post correction. Keep nonnumeric announcement lookups from attaching
   unrelated posts. Examples are hypothetical; actual source coverage and later-notice association
@@ -23,8 +24,10 @@
   source evidence. The supplied ZZZ Monitor #7820/#7821 and screenshots document a preload post,
   schedule/mirror and preload edits, official news deliveries, and persistence; a mocked regression
   checks the screenshot's estimated-to-official preload upgrade. Those established-game observations
-  do not verify new-game delivery. No production state, Discord sends, deployment or workflow
-  dispatch is involved.
+  do not verify new-game delivery. A separately authorized, one-shot private synthetic rehearsal
+  sent six HNA/ANANTA/Silver schedule cards, edited six and verified no replay sends; all used one
+  test webhook and disposable state. It does not verify production routes or real publisher intake.
+  No production state, production Discord sends, settings or deployment were changed.
 
 ## 2026-11-27 — Opt-in candidate news release preparation
 
