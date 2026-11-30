@@ -315,8 +315,9 @@ cards for that game. A settled version never gets a brand-new mirror automatical
 `repost = <game>:<version>` deliberately), so add secrets one game at a time and check the summary.
 
 Two names to avoid: `DISCORD_WEBHOOK_SCHEDULE_<GAME>` *moves* that game out of `#schedule`
-instead of copying it, and `DISCORD_WEBHOOK_SCHEDULE_MIRROR` with no game suffix mirrors **every**
-game into one channel.
+instead of copying it, and `DISCORD_WEBHOOK_SCHEDULE_MIRROR` with no game suffix mirrors
+established games without a game-specific mirror into one channel. Draft NTE and Endfield require
+their own mirror secrets and do not use that fallback.
 
 `github_token` appears in the logs' `GE_SECRETS_JSON` blob — that is GitHub's automatic token,
 not something you create.

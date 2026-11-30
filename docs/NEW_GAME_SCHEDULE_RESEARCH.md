@@ -46,7 +46,9 @@ Feature 4's preload, maintenance and confirmed-live cards use the separate
 `DISCORD_WEBHOOK_MAINTENANCE_NTE` and `DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD` secrets in the
 corresponding `#neverness-news` and `#endfield-news` channels. These purpose-specific secrets may
 contain the same channel webhook as the corresponding `DISCORD_WEBHOOK_NEWS_*` secret, but the
-runtime does not infer mirror or maintenance destinations from a news secret. Feature 4 also
+runtime does not infer mirror or maintenance destinations from a news secret. Their schedule
+mirrors also do not fall back to `DISCORD_WEBHOOK_SCHEDULE_MIRROR`; a missing per-game mirror
+means no copy, rather than sending to a potentially unrelated shared channel. Feature 4 also
 requires explicit `MAINTENANCE_GAMES` entries; `all` retains the six established games and does
 not opt these draft games in. `FORCE_WEBHOOK` disables schedule mirrors and does not redirect
 maintenance. The supplied settings inventory lists NTE/Endfield news names and these games in

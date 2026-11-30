@@ -61,6 +61,11 @@ instead:
 DISCORD_WEBHOOK_<FEATURE>_MIRROR_<GAME>  →  DISCORD_WEBHOOK_<FEATURE>_MIRROR
 ```
 
+For NTE and Endfield schedule cards the generic mirror is **not** a fallback: each requires
+`DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE` or `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD`, respectively.
+This prevents a shared mirror intended for a different game from receiving their cards. The URL's
+actual channel still needs operator verification; a correctly named secret alone does not prove it.
+
 | | |
 |---|---|
 | Example | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ZZZ` → `#schedule` **and** `#zzz-news` |

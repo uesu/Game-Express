@@ -1161,10 +1161,12 @@ def test_new_games_routes_require_explicit_mirror_and_maintenance_secrets():
         name = key.upper()
         news = HOOK.replace("123456789012345678", "223456789012345678")
         opts = {"DISCORD_WEBHOOK_SCHEDULE": HOOK, f"DISCORD_WEBHOOK_NEWS_{name}": news,
+                "DISCORD_WEBHOOK_SCHEDULE_MIRROR": news,
                 "MAINTENANCE_GAMES": "nte,endfield"}
         settings = load_settings(opts)
         assert settings.webhook_source("schedule", key) == ("DISCORD_WEBHOOK_SCHEDULE", HOOK)
         assert settings.mirror_webhook_source("schedule", key) == ("", None)
+        assert settings.mirror_webhook_source("schedule", "genshin") == ("DISCORD_WEBHOOK_SCHEDULE_MIRROR", news)
         assert settings.webhook_source("maintenance", key) == ("", None)
         assert key in settings.maintenance_games
         # Like the existing games, each purpose needs its own route name. The
@@ -1178,6 +1180,30 @@ def test_new_games_routes_require_explicit_mirror_and_maintenance_secrets():
         settings = load_settings(opts)
         assert settings.mirror_webhook_source("schedule", key) == ("", None)
         assert settings.webhook_source("maintenance", key) == (f"DISCORD_WEBHOOK_MAINTENANCE_{name}", news)
+
+
+def test_new_game_mirror_never_sends_to_generic_or_other_game_route():
+    from test_smoke import HOOK, FanOutWebhook, make_ctx
+
+    wrong = HOOK.replace("123456789012345678", "223456789012345678")
+    nte_hook = HOOK.replace("123456789012345678", "323456789012345678")
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", DISCORD_WEBHOOK_SCHEDULE=HOOK,
+                       DISCORD_WEBHOOK_SCHEDULE_MIRROR=wrong,
+                       DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE=nte_hook)
+        ctx.webhook = FanOutWebhook()
+        records = {"nte": {}, "endfield": {}}
+        for key in ("nte", "endfield"):
+            asyncio.run(schedule._sync_mirror(ctx, GAMES[key], "1.5", records[key], {"version": "1.5"}, ctx.now))
+        assert not ctx.webhook.to(wrong)
+        assert [method for method, _ in ctx.webhook.to(nte_hook)] == ["POST"]
+        assert not records["endfield"] and records["nte"]["mirror_message_id"] == "msg-1"
+        payload = ctx.webhook.to(nte_hook)[0][1]
+        assert payload["allowed_mentions"] == {"parse": []} and "<@&" not in json.dumps(payload)
+        asyncio.run(schedule._sync_mirror(ctx, GAMES["nte"], "1.5", records["nte"],
+                                          {"version": "1.5", "program_ts": ctx.now + 3600}, ctx.now + 60))
+        assert [method for method, _ in ctx.webhook.to(nte_hook)] == ["POST", "PATCH"]
+        assert not ctx.webhook.to(wrong)
 
 
 def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
