@@ -40,6 +40,7 @@ class Ctx:
     overrides: dict
     now: int
     code_games: list[Game] | None = None  # code-only games do not join other feature pipelines
+    durable_code_games: set[str] = field(default_factory=set)  # includes disabled configured games
     versions: dict = field(default_factory=dict)
     items: dict[str, list[Item]] = field(default_factory=dict)
     code_social_items: dict[str, list[Item]] = field(default_factory=dict)  # validated X details for guarded full games
@@ -313,9 +314,11 @@ async def failover_check(ctx: Ctx) -> None:
             include_news="news" in s.features,
             include_maintenance="maintenance" in s.features,
             include_beta="beta" in s.features,
+            durable_code_games=ctx.durable_code_games | {g.key for g in (ctx.code_games or ctx.games)
+                                                        if codeposter.guarded_codes(g)},
         )
         if n:
-            ctx.report.append(f"🔄 imported {n} posted key(s) from the peer instance")
+            ctx.report.append(f"🔄 imported or reconciled {n} state key(s) from the peer instance")
     if s.instance_role != "standby":
         return
     if not isinstance(peer, dict):
@@ -402,10 +405,12 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
         # The relay's quiet mode may only trust a target it has demonstrably listed inside this
         # engine's own scope (`INTAKE_QUIET_TARGETS`; unused when off).
         reddit = RedditClient(fetcher, settings, targets=reddit_targets(code_games))
+        durable_code_games = {g.key for g in games_all.values() if codeposter.guarded_codes(g)}
         ctx = Ctx(settings=settings, games=games, state=state, fetcher=fetcher,
                   webhook=WebhookClient(session, dry_run=settings.dry_run), x=XClient(fetcher, settings),
                   code_sources=CodeSources(fetcher, reddit=reddit, lookback_hours=settings.lookback_hours), overrides=overrides,
-                  now=int(time.time()), reddit=reddit, candidate_deadline=started + 600, code_games=code_games)
+                  now=int(time.time()), reddit=reddit, candidate_deadline=started + 600, code_games=code_games,
+                  durable_code_games=durable_code_games)
         ctx.webhook.strict_posts = shared_live
         ephemeral = settings.dry_run or settings.test_mode
         features: set[str] = set()
@@ -474,7 +479,8 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
                 ctx.errors.append("Shared monitor run held: inspect warnings and delivery evidence before resuming")
             if ctx.active and features and not ctx.errors and not ephemeral:
                 state.heartbeat(settings.instance_name, settings.heartbeat_min, ctx.now)
-            state.prune(ctx.now)
+            # Preserve guarded code identities even while a game or its code feature is disabled.
+            state.prune(ctx.now, durable_code_games=durable_code_games)
             state.prune_beta()
             if not ephemeral:
                 if state.save():

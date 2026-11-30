@@ -434,6 +434,208 @@ def test_full_feature_games_keep_guarded_code_discovery_and_dedup():
     asyncio.run(run())
 
 
+def test_guarded_code_deadlines_survive_outage_and_cannot_be_extended():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    for key, seed, tracker in (("nte", "gachafeed:nte", "gachafeed"),
+                               ("endfield", "ogc-case:endfield", "ogc")):
+        for only in (True, False):
+            game = replace(GAMES[key], codes={**GAMES[key].codes, "codes_only": only, "guarded": True,
+                                            "ready": True, "sources": [seed, "independent:test"]})
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "state.json"
+                ctx = make_ctx(path, now=1_800_000_000, codes_table={seed: [CodeHit("Baseline1", tracker,
+                               expires_at=1_800_000_020)]}, **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+                ctx.games, ctx.code_games = ([] if only else [game]), [game]
+                asyncio.run(codeposter.run(ctx))
+                records = ctx.state.code_records(key)
+                assert records["Baseline1"]["valid_until"] == ctx.now + 20 and records["Baseline1"]["durable"]
+                ctx.code_sources.table[seed].extend([CodeHit("Pending12", tracker, expires_at=ctx.now + 10),
+                                                    CodeHit("Outage123", tracker, expires_at=ctx.now + 10)])
+                asyncio.run(codeposter.run(ctx))
+                assert records["Pending12"]["status"] == "pending" and records["Pending12"]["valid_until"] == ctx.now + 10
+                assert records["Outage123"]["status"] == "pending" and records["Outage123"]["valid_until"] == ctx.now + 10
+                assert ctx.state.save()
+                ctx.state = State.load(path)
+                ctx.now += 11
+                ctx.code_sources.table = {seed: [CodeHit("Pending12", tracker, expires_at=ctx.now + 1000)],
+                                          "independent:test": [CodeHit("Pending12", "independent")]}
+                asyncio.run(codeposter.run(ctx))
+                rec = ctx.state.code_records(key)["Pending12"]
+                assert rec["status"] == "rejected" and rec["valid_until"] == 1_800_000_010
+                assert ctx.state.code_records(key)["Outage123"]["status"] == "rejected"
+                assert not ctx.webhook.sent
+                assert ctx.state.save()
+                ctx.state = State.load(path)
+                ctx.code_sources.table = {seed: None, "independent:test": None}
+                asyncio.run(codeposter.run(ctx))
+                assert ctx.state.code_records(key)["Pending12"]["status"] == "rejected" and not ctx.webhook.sent
+
+    past = CodeHit("PastCode1", "ogc", expires_at=100)
+    assert codeposter.group_hits([past], now=101, codes_only=True)["PastCode1"]["hard_expired_by"] == {"ogc"}
+    assert codeposter.group_hits([past], now=101)["PastCode1"]["sources"] == {"ogc"}  # old-game behavior unchanged
+
+
+def test_guarded_posted_expiry_and_bounded_durable_code_ledger():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter, runner
+    from gamexpress.config import load_settings
+    from gamexpress.models import CodeHit
+    from gamexpress.state import State
+
+    key, seed = "endfield", "ogc-case:endfield"
+    game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True, "sources": [seed, "official:test"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, now=1_800_000_000, codes_table={seed: [CodeHit("Baseline1", "ogc")]},
+                       DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        ctx.code_sources.table["official:test"] = [CodeHit("NewCode12", "endfield_official", verified=True,
+                                                         expires_at=ctx.now + 10)]
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        rec = ctx.state.code_records(key)["NewCode12"]
+        assert rec["status"] == "posted" and rec["valid_until"] == ctx.now + 10
+        ctx.now += 11
+        ctx.code_sources.table["official:test"] = [CodeHit("NewCode12", "endfield_official", verified=True,
+                                                         expires_at=ctx.now + 1000)]
+        asyncio.run(codeposter.run(ctx))
+        assert rec["valid_until"] == 1_800_000_010 and rec["expired_at"] == ctx.now
+        assert len(ctx.webhook.sent) == 2 and ctx.webhook.sent[-1]["method"] == "PATCH"
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 2
+
+    with tempfile.TemporaryDirectory() as tmp, patch.object(codeposter, "MAX_GUARDED_CODE_RECORDS", 2):
+        ctx = make_ctx(Path(tmp) / "state.json", codes_table={seed: [CodeHit("Baseline1", "ogc"),
+                       CodeHit("Baseline2", "ogc"), CodeHit("Baseline3", "ogc")]}, DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", key) and not ctx.state.code_records(key)
+        assert any("capacity" in w for w in ctx.warnings)
+        ctx.code_sources.table[seed] = [CodeHit("Baseline1", "ogc")]
+        asyncio.run(codeposter.run(ctx))
+        assert ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+        ctx.code_sources.table[seed] += [CodeHit("NewCode12", "ogc"), CodeHit("NewCode34", "ogc")]
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.state.code_records(key)) == 2 and not ctx.webhook.sent
+        assert any("ledger full" in w for w in ctx.warnings)
+
+    # The runner protects configured guarded games even while disabled and retains marked
+    # records if their game is absent from a later configuration. Established games still prune.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        state = State.load(path)
+        state.code_records("endfield")["Ambiguous1"] = {"status": "ambiguous", "last_seen": 1}
+        state.code_records("nte")["Rejected1"] = {"status": "rejected", "last_seen": 1}
+        state.code_records("other")["Durable1"] = {"status": "posted", "last_seen": 1, "durable": True}
+        state.code_records("genshin")["OldCode1"] = {"status": "posted", "last_seen": 1}
+        assert state.save()
+        settings = load_settings({"STATE_PATH": str(path), "ENABLED_FEATURES": "none"})
+        with patch.object(runner.time, "time", return_value=1_800_000_000):
+            ctx = asyncio.run(runner.run_once(settings, games_all={"nte": GAMES["nte"], "endfield": GAMES["endfield"]},
+                                              overrides={}, session=object()))
+        assert not ctx.errors
+        state = State.load(path)
+        assert "Ambiguous1" in state.code_records("endfield") and "Rejected1" in state.code_records("nte")
+        assert "Durable1" in state.code_records("other") and "OldCode1" not in state.code_records("genshin")
+
+
+def test_guarded_peer_import_preserves_holds_and_earliest_deadlines():
+    from gamexpress.state import State
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state = State.load(Path(tmp) / "state.json")
+        mine = state.code_records("nte")
+        mine["Conflict1"] = {"status": "pending", "valid_until": 100, "sources": ["ogc"]}
+        mine["LocalDone1"] = {"status": "posted", "message_id": "1", "valid_until": 500}
+        mine["BothPending1"] = {"status": "pending", "valid_until": 300, "sources": ["local"]}
+        peer = {"codes": {"nte": {
+            "Conflict1": {"status": "posted", "message_id": "2", "valid_until": 200},
+            "LocalDone1": {"status": "rejected", "valid_until": 150},
+            "BothPending1": {"status": "pending", "valid_until": 250, "sources": ["peer"]},
+            "PeerReject1": {"status": "rejected", "valid_until": 120},
+            "PeerAmbig1": {"status": "ambiguous"},
+            "PeerPosting1": {"status": "posting"},
+            "PeerPending1": {"status": "pending", "valid_until": 130},
+        }, "genshin": {"NormalPending1": {"status": "pending"}}}}
+        assert state.merge_peer(peer, durable_code_games={"nte"}) == 7
+        assert mine["Conflict1"]["status"] == "posted" and mine["Conflict1"]["message_id"] == "2"
+        assert mine["Conflict1"]["valid_until"] == 100
+        assert mine["LocalDone1"]["status"] == "posted" and mine["LocalDone1"]["valid_until"] == 150
+        assert mine["BothPending1"]["valid_until"] == 250 and mine["BothPending1"]["sources"] == ["local"]
+        assert mine["PeerReject1"]["status"] == "rejected" and mine["PeerAmbig1"]["status"] == "ambiguous"
+        assert mine["PeerPosting1"]["status"] == "ambiguous" and mine["PeerPending1"]["status"] == "pending"
+        assert not state.code_records("genshin")
+        assert state.merge_peer(peer, durable_code_games={"nte"}) == 0
+        state.prune(now=20_000_000, code_days=1)
+        assert all(code in mine for code in ("PeerReject1", "PeerAmbig1", "PeerPosting1", "PeerPending1"))
+
+
+def test_guarded_failover_imports_remote_holds_before_code_evaluation():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter, runner
+    from gamexpress.models import CodeHit
+
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True,
+                                            "sources": ["ogc-case:endfield", "independent:test"]})
+    peer = {"codes": {"endfield": {"Already12": {"status": "rejected", "valid_until": 100},
+                                     "Unknown12": {"status": "posting"}}},
+            "bootstrapped": {"codes:endfield": 1}, "heartbeat": {"last_success": 1, "every_min": 1}}
+    class Fetcher:
+        async def get_json(self, *args, **kwargs):
+            return peer
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=100_000, INSTANCE_ROLE="standby", PEER_STATE_URL="https://example.invalid/state",
+                       DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK,
+                       codes_table={"ogc-case:endfield": [CodeHit("Already12", "ogc"), CodeHit("Unknown12", "ogc")],
+                                    "independent:test": [CodeHit("Already12", "independent"), CodeHit("Unknown12", "independent")]})
+        # Even while the game is disabled, import older peer holds that have no durable flag.
+        ctx.games, ctx.code_games, ctx.fetcher = [], [], Fetcher()
+        ctx.durable_code_games = {"endfield"}
+        asyncio.run(runner.failover_check(ctx))
+        assert ctx.active and ctx.state.is_bootstrapped("codes", "endfield")
+        ctx.code_games = [game]
+        asyncio.run(codeposter.run(ctx))
+        records = ctx.state.code_records("endfield")
+        assert records["Already12"]["status"] == "rejected" and records["Unknown12"]["status"] == "ambiguous"
+        assert not ctx.webhook.sent
+
+
+def test_guarded_missing_message_id_holds_chunk_and_stops_further_sends():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.discord import SendResult
+
+    class MissingId:
+        def __init__(self):
+            self.calls = 0
+
+        async def send(self, *args, **kwargs):
+            self.calls += 1
+            return SendResult(True, 200, message_id=None)
+
+    game = GAMES["nte"]
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", DISCORD_WEBHOOK_NEWS_NTE=HOOK)
+        ctx.webhook = MissingId()
+        size = codeposter.codes_chunk_size(game, ctx.settings)
+        codes = [{"code": f"Code{n:04d}"} for n in range(size + 1)]
+        records = {c["code"]: {"status": "pending"} for c in codes}
+        asyncio.run(codeposter._post(ctx, game, codes, records))
+        assert ctx.webhook.calls == 1
+        assert all(records[c["code"]]["status"] == "ambiguous" for c in codes[:size])
+        assert records[codes[-1]["code"]]["status"] == "pending"
+        assert ctx.errors
+
+
 def test_flat_endfield_api_notice_and_regional_disagreement():
     from gamexpress.textutil import news_blocks
 

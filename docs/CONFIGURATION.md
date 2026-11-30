@@ -247,6 +247,22 @@ vote. None of this proves the baseline is complete or independently validates ea
 it before activation. Trackers with unverified
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
 case is retained; known explicit expiry dates can update a posted card even during an outage.
+For guarded games, pending, seeded and posted records retain the earliest observed explicit
+deadline; later evidence cannot silently extend it. Once that time passes, pending codes are
+rejected even during outages and posted cards are marked expired when `CODES_MARK_EXPIRED` is on.
+A genuine extension or same-token reissue requires review; the conservative rule can suppress a
+legitimate correction. Older records without a retained deadline cannot recover one from an
+unavailable source.
+
+Guarded code records, including rejected and ambiguous outcomes, are not age-pruned. Admission is
+bounded to 10,000 records per game: an oversized initial seed is deferred, and later new codes are
+held with a warning when full; existing records are never evicted to make space. Peer imports can
+exceed the admission limit to avoid discarding evidence; existing over-cap state is retained for
+operator review. Peer-state import preserves guarded holds and the earliest retained deadline, but
+is not a distributed lock. A guarded successful response without a message ID is held as ambiguous
+and stops remaining cards that run. A Discord-accepted POST followed by a crash before state is
+durably persisted can still have an uncertain outcome; inspect and reconcile it rather than blindly
+retrying. These controls do not prove initial baseline completeness.
 The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine and
 `NevernessToEverness` / `Endfield` via the existing Reddit/Devvit reader. Endfield also has an
 `endfield-news` source that uses the validated official bulletin reader for recent text articles.

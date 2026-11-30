@@ -66,8 +66,13 @@ never reset the lock or rerun blindly. It does not authorize production posts or
 The [one-shot run 46342151241](https://github.com/uesu/Game-Express/actions/runs/46342151241)
 used code head `85905041ae1c8909521673926ef1bdf1e10a0531`, permanently claimed the lock in
 `5bc8fa453e5d100b6cca703e22e24b3ded477342`, and confirmed nine sends, six edits and no replay
-sends. These are HTTP confirmations for synthetic cards, not a visual inspection, real source
-coverage, or proof of the actual channel destinations.
+sends. The operator subsequently supplied screenshots showing the labelled schedule primary and
+mirror cards, the Endfield observed-preload card, both maintenance cards and both confirmed-live
+cards in the private test channel. They visually confirm those rendered examples, not real source
+coverage or actual production channel destinations. The fixture uses artificial old dates and no
+banner details or key art, so its TBA fields and absent artwork are not evidence about real feeds.
+Its schedule cards retain the planned 11:00 end while the maintenance cards show a synthetic
+confirmed reopening at 10:00 after correction; those are different meanings, not a live claim.
 
 The publisher lists [NTE's YouTube and Twitch channels](https://store.steampowered.com/news/app/4508340/view/677387230220653924)
 and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no

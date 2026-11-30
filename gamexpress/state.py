@@ -129,9 +129,12 @@ class State:
 
     # ------------------------------------------------------------------ peer merge
     def merge_peer(self, peer: dict, *, include_news: bool = False,
-                   include_maintenance: bool = False, include_beta: bool = False) -> int:
-        """Import posted/seeded keys (and message ids) from the other instance.
-        Returns how many keys were imported."""
+                   include_maintenance: bool = False, include_beta: bool = False,
+                   durable_code_games: set[str] | None = None) -> int:
+        """Import peer delivery keys and reconcile guarded code holds conservatively.
+
+        Returns the number of imported or reconciled keys. This is not a writer lock.
+        """
         if not isinstance(peer, dict):
             return 0
         imported = 0
@@ -160,7 +163,42 @@ class State:
             for code, rec in codes.items():
                 if not isinstance(rec, dict):
                     continue
-                if code not in mine and rec.get("status") in ("posted", "seeded"):
+                cur = mine.get(code)
+                durable = (game in (durable_code_games or set()) or rec.get("durable") is True
+                           or (isinstance(cur, dict) and cur.get("durable") is True))
+                if durable:
+                    status = rec.get("status")
+                    if status not in ("posted", "seeded", "rejected", "ambiguous", "pending", "posting"):
+                        continue
+                    if not isinstance(cur, dict):
+                        mine[code] = copy.deepcopy(rec)
+                        mine[code]["durable"] = True
+                        if status == "posting":
+                            mine[code]["status"] = "ambiguous"  # send outcome is not known
+                        imported += 1
+                        continue
+                    changed = False
+                    if cur.get("status") == "posting":
+                        cur["status"] = "ambiguous"
+                        changed = True
+                    elif cur.get("status") == "pending" and status in ("posted", "seeded", "rejected", "ambiguous", "posting"):
+                        old_deadline = cur.get("valid_until")
+                        cur.update(copy.deepcopy(rec))
+                        cur["durable"] = True
+                        if status == "posting":
+                            cur["status"] = "ambiguous"
+                        if type(old_deadline) is int and old_deadline > 0:
+                            peer_deadline = cur.get("valid_until")
+                            cur["valid_until"] = min(old_deadline, peer_deadline) if type(peer_deadline) is int and peer_deadline > 0 else old_deadline
+                        changed = True
+                    peer_until, local_until = rec.get("valid_until"), cur.get("valid_until")
+                    if type(peer_until) is int and peer_until > 0 and (type(local_until) is not int or local_until <= 0 or peer_until < local_until):
+                        cur["valid_until"] = peer_until
+                        changed = True
+                    if changed:
+                        cur["durable"] = True
+                        imported += 1
+                elif code not in mine and rec.get("status") in ("posted", "seeded"):
                     mine[code] = copy.deepcopy(rec)
                     imported += 1
         peer_boot = peer.get("bootstrapped")
@@ -415,7 +453,8 @@ class State:
                         imported += 1
         return imported
 
-    def prune(self, now: int, keep_versions: int = 6, code_days: int = 120) -> None:
+    def prune(self, now: int, keep_versions: int = 6, code_days: int = 120,
+              durable_code_games: set[str] | None = None) -> None:
         sched = _as_dict_slot(self.data, "schedule")
         for recs in sched.values():
             if isinstance(recs, dict) and len(recs) > keep_versions:
@@ -423,12 +462,12 @@ class State:
                 for ver in sorted(recs, key=version_key)[:-keep_versions]:
                     recs.pop(ver, None)
         codes_all = _as_dict_slot(self.data, "codes")
-        for codes in codes_all.values():
-            if not isinstance(codes, dict):
+        for game, codes in codes_all.items():
+            if not isinstance(codes, dict) or game in (durable_code_games or set()):
                 continue
             for code in [
                 c for c, r in codes.items()
-                if isinstance(r, dict)
+                if isinstance(r, dict) and r.get("durable") is not True
                 and now - _safe_int(r.get("last_seen") or r.get("first_seen"), now) > code_days * 86400
             ]:
                 codes.pop(code, None)
