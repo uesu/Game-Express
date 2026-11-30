@@ -507,6 +507,9 @@ def test_new_subreddit_relay_code_patterns_and_ambiguous_posts():
         # Screenshot-shaped ordinary discussion is not a code, even with complete relay bodies.
         post("1nte108", "NevernessToEverness", "How do I find the last missing stone from one Area?", "Please help!"),
         post("1end104", "Endfield", "I just wanted to share my mess.", "I am proud of my factories."),
+        post("1end105", "Endfield", "New code: REGIONAL12", "Available in the Asia region only"),
+        post("1end106", "Endfield", "New code: ENDFIELD4PC", "PC only and region-locked"),
+        post("1end107", "Endfield", "New code: ENDFIELD4PC", "PC only"),
         post("1end101", "Endfield", "New code", "New code: **ENDFIELDSTEAM**\n- 8000 T-creds"),
         post("1end102", "Endfield", "New code: ENDFIELD4PC", "This code expired"),
         post("1end103", "Endfield", "Question about codes?", "Code: WRONG123"),
@@ -521,7 +524,7 @@ def test_new_subreddit_relay_code_patterns_and_ambiguous_posts():
         endfield = _run(sources.fetch("reddit-case:Endfield"))
     assert {h.code for h in nte} == {"INVALIDNUMBER", "HIOLDFRIEND", "EXENORESPONSE", "NTEKokushi", "NTEMusou",
                                    "NTE429vtuber", "NTEFirst1", "NTESecond2"}
-    assert [h.code for h in endfield] == ["ENDFIELDSTEAM"]
+    assert {h.code for h in endfield} == {"ENDFIELDSTEAM", "ENDFIELD4PC"}
     assert all(h.source == "reddit" and not h.verified and h.url.startswith("https://www.reddit.com/r/")
                for h in nte + endfield)
     assert len(fetcher.calls) == 1 and "discord.com" in fetcher.calls[0][0]

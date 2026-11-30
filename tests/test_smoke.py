@@ -28462,6 +28462,7 @@ def test_code_only_games_route_and_cards():
         assert not cards.validate_payload(payload)
         rendered = json.dumps(payload)
         assert game.name in rendered and "NTEKokushi" in rendered and "in-game" in rendered
+        assert "Availability may vary by region or platform" in rendered and "supplies may be limited" in rendered
         assert '\"label\": \"Redeem\"' not in rendered
     assert games["endfield"].subreddits == ["Endfield"]
     assert "reddit-case:ArknightsEndfield" not in games["endfield"].codes["sources"]
@@ -28635,7 +28636,37 @@ def test_exact_social_parser_and_explicit_deadlines():
         assert codeposter.official_hits_from_items([rejected], preserve_case=True, now=t) == []
     assert csrc.social_expiry("Expires November 12, 2026 23:59 UTC+8", t)[1] == int(
         datetime(2026, 11, 12, 15, 59, 59, tzinfo=timezone.utc).timestamp())
+    assert not csrc.unsupported_social_restriction("PC only", "endfield", "ENDFIELD4PC")
+    assert csrc.unsupported_social_restriction("PC only; only available in Asia", "endfield", "ENDFIELD4PC")
+    assert csrc.unsupported_social_restriction("Asia region only", "nte", "REGIONAL12")
+    assert csrc.unsupported_social_restriction("PS5 exclusive", "endfield", "UNLABELLED12")
+    assert csrc.unsupported_social_restriction("only on PC", "endfield", "UNLABELLED12")
+    for label in ("Expiry date", "Redemption deadline", "Valid to", "Redeem by"):
+        assert csrc.social_expiry(f"{label}: tomorrow", t) == (True, None)
+        assert csrc.social_expiry(f"{label}: November 12, 2026 23:59 UTC+8", t)[1] == int(
+            datetime(2026, 11, 12, 15, 59, 59, tzinfo=timezone.utc).timestamp())
 
+
+
+def test_nte_official_x_yearless_deadline_uses_verified_post_date():
+    # Official example: https://x.com/NTE_GL/status/2112884105264394380
+    published = int(datetime(2026, 10, 21, 12, 30, tzinfo=timezone.utc).timestamp())
+    deadline = int(datetime(2026, 11, 11, 15, 59, 59, tzinfo=timezone.utc).timestamp())
+    text = ("The Whoots!!!! performance was a huge success!\nRedeem Code: NTENIGHT1021\n"
+            "Valid Until: Nov 11, 23:59 (UTC+8)\nNote: Redeem codes are limited.")
+    item = Item("x", "nte", "2112884105264394380", "https://x.com/NTE_GL/status/2112884105264394380",
+                "", text, published)
+    hit = codeposter.official_hits_from_items([item], preserve_case=True, now=published + 1)[0]
+    assert hit.code == "NTENIGHT1021" and hit.expires_at == deadline and not hit.expired
+    expired = codeposter.official_hits_from_items([item], preserve_case=True, now=deadline + 1)[0]
+    assert expired.expired and expired.expires_at == deadline
+    assert csrc.social_expiry(text, published + 1) == (True, None)  # no trusted publication date
+    assert csrc.social_expiry(text.replace("(UTC+8)", "server time"), published + 1, published) == (True, None)
+    assert csrc.social_expiry(text.replace("Nov 11", "May 1"), published + 1, published) == (True, None)
+    assert csrc.social_expiry(text, published + 1, True) == (True, None)
+    dec = int(datetime(2026, 12, 30, tzinfo=timezone.utc).timestamp())
+    jan = int(datetime(2027, 1, 2, 23, 59, 59, tzinfo=timezone.utc).timestamp())
+    assert csrc.social_expiry("Valid Until: Jan 2, 23:59 (UTC)", dec + 1, dec) == (False, jan)
 
 
 def test_endfield_real_official_heading_and_regional_windows():
@@ -28810,10 +28841,6 @@ def test_feature2_new_source_parsers_are_bounded_and_case_sensitive():
     info = codeposter.group_hits([CodeHit("NTEKokushi", "ogc"), CodeHit("NTEKokushi", "ennead")], now)
     assert not codeposter.gate(info["NTEKokushi"], 2)[0]
 
-
-
-if __name__ == "__main__":
-    sys.exit(main())
 
 
 def test_probe_view_ignores_art_keys_but_not_game_text():
@@ -28996,3 +29023,93 @@ def test_news_gif_upload_has_no_ambiguous_post_retry():
     assert not result.ok and result.ambiguous
     assert len(session.calls) == 1 and "data" in session.calls[0][1]
     assert session.calls[0][1]["allow_redirects"] is False
+
+
+def test_endfield_official_news_reader_to_code_card_and_dedup():
+    from unittest.mock import patch
+
+    from gamexpress.sources.codes import CodeSources
+    from gamexpress.sources.endfield import BASE, PARAMS
+
+    now = int(datetime(2026, 10, 7, tzinfo=timezone.utc).timestamp())
+    published = 1791334800
+    title = "Steam Wishlist Milestone Reached: 300,000 and Counting!"
+    content = ('<p><strong>▼// Redemption Code</strong></p><p>ENDFIELDSTEAM</p>'
+               '<p><strong>▼// Redemption Time</strong></p>'
+               '<p>Asia Server: Oct. 6, 2026 at 19:30 – Nov. 25, 2026 at 23:59 (UTC+8)</p>'
+               '<p>Americas / Europe Server: Oct. 6, 2026 at 06:30 – Nov. 25, 2026 at 10:59 (UTC-5)</p>')
+
+    class Fetcher:
+        def __init__(self):
+            self.calls = []
+
+        async def get_json(self, url, **kw):
+            self.calls.append((url, kw))
+            if url == BASE:
+                assert kw["params"] == {**PARAMS, "page": 1, "pageSize": 20}
+                return {"code": 0, "data": {"current": 1, "pageSize": 20, "total": 1,
+                        "list": [{"cid": "3838", "title": title, "displayTime": published}]}}
+            assert url == BASE + "/3838" and kw["params"] == PARAMS
+            return {"code": 0, "data": {"cid": "3838", "title": title, "displayTime": published,
+                                        "data": content}}
+
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True,
+                                             "sources": ["endfield-news"]})
+    with tempfile.TemporaryDirectory() as tmp, patch("gamexpress.sources.endfield_codes.time.time", return_value=now):
+        ctx = make_ctx(Path(tmp) / "state.json", now=now, DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+        ctx.games = [game]
+        ctx.state.mark_bootstrapped("codes", "endfield")
+        fetcher = Fetcher()
+        ctx.code_sources = CodeSources(fetcher)
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1 and len(fetcher.calls) == 3
+        rendered = json.dumps(ctx.webhook.sent[0]["payload"])
+        assert "ENDFIELDSTEAM" in rendered and "Endfield official news" in rendered
+        rec = ctx.state.code_records("endfield")["ENDFIELDSTEAM"]
+        assert rec["status"] == "posted" and rec["valid_until"] == 1795622399
+        ctx.code_sources = CodeSources(fetcher)  # next run, same verified listing
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1 and len(fetcher.calls) == 6
+
+
+def test_nte_official_x_yearless_post_through_existing_code_engine():
+    from gamexpress.runner import gather_code_only_social
+    from gamexpress.sources.twitter import XClient
+
+    published = int(datetime(2026, 10, 21, 12, 30, tzinfo=timezone.utc).timestamp())
+    deadline = int(datetime(2026, 11, 11, 15, 59, 59, tzinfo=timezone.utc).timestamp())
+    text = "Redeem Code: NTENIGHT1021\nValid Until: Nov 11, 23:59 (UTC+8)\nNote: Redeem codes are limited."
+
+    class DetailFetcher:
+        async def get_json(self, url, **kw):
+            assert url.endswith("/2112884105264394380")
+            return {"tweet": {"id": "2112884105264394380", "author": {"screen_name": "NTE_GL"},
+                              "text": text, "created_timestamp": published}}
+
+    client = XClient(DetailFetcher(), settings())
+
+    async def timeline(account):
+        assert account == "NTE_GL"
+        return [{"id": "2112884105264394380", "text": text, "ts": published}]
+
+    client.timeline = timeline
+    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=published + 60,
+                       codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
+                       DISCORD_WEBHOOK_NEWS_NTE=HOOK)
+        ctx.games, ctx.code_games, ctx.x = [], [game], client
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.webhook.sent and ctx.state.is_bootstrapped("codes", "nte")
+        asyncio.run(gather_code_only_social(ctx))
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        assert "NTENIGHT1021" in json.dumps(ctx.webhook.sent[0]["payload"])
+        record = ctx.state.code_records("nte")["NTENIGHT1021"]
+        assert record["status"] == "posted" and record["valid_until"] == deadline
+        asyncio.run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

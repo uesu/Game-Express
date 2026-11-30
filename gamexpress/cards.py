@@ -589,6 +589,7 @@ SOURCE_LABELS = {
     "hoyolab": "HoYoLAB (official)",
     "x": "Official X",
     "kuro": "Kuro official news",
+    "endfield_official": "Endfield official news",
     "reddit_official": "Official Reddit",
     "reddit": "Reddit",
     "seria": "hoyo-codes.seria.moe (verified)",

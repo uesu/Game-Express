@@ -25,14 +25,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 
 from .cards import codes_card, codes_chunk_size, codes_payloads, mark_test
 from .config import Game
 from .discord import webhook_fingerprint
 from .models import CodeHit
-from .sources.codes import VALIDATORS, extract_codes_from_text, extract_exact_social_codes, family, social_expiry
+from .sources.codes import (
+    VALIDATORS,
+    extract_codes_from_text,
+    extract_exact_social_codes,
+    family,
+    social_expiry,
+    unsupported_social_restriction,
+)
 
 log = logging.getLogger("gamexpress.codes")
 
@@ -40,7 +46,7 @@ MAX_CARDS_PER_RUN = 5     # per game: 50 codes in one run is a broken source, no
 
 REWARD_PREFERENCE = ("seria", "ennead", "gachafeed", "ntebuild", "ogc", "hoyolab", "codehub", "wuthering.gg", "fandom", "humbao",
                      "x", "kuro", "reddit_official", "reddit")
-OFFICIAL = {"hoyolab", "x", "kuro", "reddit_official"}
+OFFICIAL = {"hoyolab", "x", "kuro", "reddit_official", "endfield_official"}
 PENDING_DAYS = 14
 LAST_SEEN_GRANULARITY = 12 * 3600
 
@@ -57,14 +63,12 @@ def official_hits_from_items(items, *, preserve_case: bool = False, now: float |
         else:
             src = "hoyolab"
         extractor = extract_exact_social_codes if preserve_case else extract_codes_from_text
-        expired, until = social_expiry(it.full, now if now is not None else time.time()) if preserve_case else (False, None)
+        expired, until = (social_expiry(it.full, now if now is not None else time.time(), it.published_ts)
+                          if preserve_case else (False, None))
         if preserve_case and expired and until is None:
             continue  # unresolved deadline is unavailable, not an expired vote
-        restricted = preserve_case and bool(re.search(
-            r"\b(?:region[- ](?:locked|only)|server[- ](?:locked|only)|(?:PC|mobile|Android|iOS|PS5)\s+only|"
-            r"only\s+(?:available|valid|redeemable)\s+(?:in|on|for))\b", it.full, re.I))
         for code in extractor(it.full):
-            if restricted and not (it.game == "endfield" and code == "ENDFIELD4PC"):
+            if preserve_case and unsupported_social_restriction(it.full, it.game, code):
                 continue
             hits.append(CodeHit(code, src, None, verified=True, url=it.url, expired=expired, expires_at=until))
     return hits

@@ -388,7 +388,7 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
         reddit = RedditClient(fetcher, settings, targets=reddit_targets(code_games))
         ctx = Ctx(settings=settings, games=games, state=state, fetcher=fetcher,
                   webhook=WebhookClient(session, dry_run=settings.dry_run), x=XClient(fetcher, settings),
-                  code_sources=CodeSources(fetcher, reddit=reddit), overrides=overrides,
+                  code_sources=CodeSources(fetcher, reddit=reddit, lookback_hours=settings.lookback_hours), overrides=overrides,
                   now=int(time.time()), reddit=reddit, candidate_deadline=started + 600, code_games=code_games)
         ctx.webhook.strict_posts = shared_live
         ephemeral = settings.dry_run or settings.test_mode

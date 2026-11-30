@@ -644,6 +644,13 @@ with one body image and unchanged production state; the test is locked against r
   [NTE_GL](https://nte.perfectworld.com/en/article/news/gamebroad/20260611/262669.html) and
   [AKEndfield](https://endfield.gryphline.com/en-us/news/5229). X requires author-matched external
   detail (from third-party providers, not cryptographic authentication) and explicit labelled text.
+  The publisher's [NTE X post](https://x.com/NTE_GL/status/2112884105264394380) includes a real
+  `Valid Until: Nov 11, 23:59 (UTC+8)` deadline without a year. The draft now resolves that narrowly
+  shaped date only against the post's publication timestamp, and only within 180 days after it; it
+  never uses the current year to guess and it rejects missing timestamps, ambiguous zones and dates.
+  The X page was inspected through a page-fetching service; the new inference is covered offline,
+  not yet independently checked against a real runner detail response. The example's code was
+  limited in quantity, so a stated deadline alone did not guarantee it remained redeemable.
   A real [GRYPHLINE announcement](https://endfield.gryphline.com/en-us/news/3838) and matching
   [X post](https://x.com/AKEndfield/status/2107637029823508766) use a heading followed by a code
   and two server windows. The new parser accepts those windows only when their starts and ends
@@ -664,6 +671,23 @@ with one body image and unchanged production state; the test is locked against r
   platform/region caveats, image text, or other formats may be missed. No added tracker is
   activated for existing healthy HoYoverse/WuWa code feeds; provenance, expired status and behavior
   there require independent validation first.
+- The draft now also reads official Endfield code text from the existing validated bulletin API
+  adapter, independently of Feature 3 delivery/state. The publisher's [article 3838](https://endfield.gryphline.com/en-us/news/3838)
+  and its public [bulletin detail](https://web-news.gryphline.com/api/bulletin/3838?lang=en-us&code=arknights_endfield_official)
+  provide a concrete historical code and two matching regional windows. The bounded reader double-walks
+  all advertised listing pages (up to 20 per walk), then reads at most 24 recent details with three
+  in flight. It fails closed on listing drift, overflow and unreadable/mismatched details; an empty
+  result does not prove there are no codes in images or other official channels. ID/time-matched,
+  explicit supported codes become `endfield_official` evidence; unsupported restrictions and
+  ambiguous dates are skipped. Offline tests reconstruct the published article shape and cover
+  discovery, identity, deadline, budget, card, and deduplication. The new adapter has not yet been
+  independently exercised against the real API from the Actions runner; the existing read-only
+  research probe now includes a fixed historical detail check for a later authorized run.
+- Baseline sources remain inconsistent: the published OGC Endfield response includes ENDFIELDSTEAM,
+  while Gachafeed reports it expired and the publisher gives a November 25 deadline. This is a
+  disagreement, not proof of redemption. The read-only research probe reports explicit cross-source
+  active/expired disagreements and unavailable sources; absence is not an expiry vote and the probe
+  cannot prove a complete baseline. No account redemption was attempted.
 - Owner screenshots from November 30 show actual Devvit relay discussion records for both
   `NevernessToEverness` and `Endfield` in the shared channel, including complete body fields and
   `record.json`; this establishes observed per-target relay output, not uninterrupted coverage,

@@ -680,21 +680,66 @@ def _endfield_redemption_period(text: str, now: float) -> tuple[bool, int | None
     return ends[0] <= now, ends[0]
 
 
-def social_expiry(text: str, now: float) -> tuple[bool, int | None]:
-    """Require a parseable, explicitly zoned deadline if the post mentions one."""
+def unsupported_social_restriction(text: str, game: str, code: str) -> bool:
+    """Only ENDFIELD4PC's explicit PC restriction has a supported card label."""
+    text = text or ""
+    other = re.search(
+        r"\b(?:region[- ](?:locked|only)|server[- ](?:locked|only)|"
+        r"(?:mobile|Android|iOS|PS5|Asia|Europe|Americas?|NA|EU|CN)(?:\s+(?:region|server))?\s+(?:only|exclusive)|"
+        r"only\s+(?:available|valid|redeemable)\s+(?:in|on|for)|"
+        r"(?:only|exclusive)\s+(?:available\s+|valid\s+|redeemable\s+)?(?:in|on|for|to)\s+"
+        r"(?:the\s+)?(?:mobile|Android|iOS|PS5|Asia|Europe|Americas?|NA|EU|CN))\b", text, re.I)
+    if other:
+        return True
+    pc = re.search(r"\b(?:PC\s+(?:only|exclusive)|(?:only|exclusive)\s+(?:on|for|to)\s+(?:the\s+)?PC)\b", text, re.I)
+    return bool(pc) and not (game == "endfield" and code == "ENDFIELD4PC")
+
+
+def _yearless_social_expiry(value: str, now: float, published_ts) -> tuple[bool, int | None]:
+    """Resolve a narrowly shaped yearless deadline from the post date, not today's date.
+
+    Only a deadline from publication through 180 days later is supported. If the post
+    date, time zone or range is ambiguous, treat it as unavailable rather than guessing.
+    """
+    match = re.fullmatch(
+        r"\s*:?\s*([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*"
+        r"\(((?:UTC|GMT)(?:[+-]\d{1,2}(?::\d{2})?)?)\)\s*[.!]?\s*", value, re.I)
+    if not match or type(published_ts) not in (int, float) or not 0 < published_ts <= now + 3600:
+        return True, None
+    try:
+        year = datetime.fromtimestamp(published_ts, timezone.utc).year
+    except (ValueError, OverflowError, OSError):
+        return True, None
+    deadlines = []
+    for candidate in (year, year + 1):
+        date = f"{match[1]} {match[2]}, {candidate} {match[3]}:{match[4]} {match[5]}"
+        _, until = _strict_zoned_expiry(date, now)
+        if until is not None and published_ts <= until <= published_ts + 180 * 86400:
+            deadlines.append(until)
+    if len(deadlines) != 1:
+        return True, None
+    return deadlines[0] <= now, deadlines[0]
+
+
+def social_expiry(text: str, now: float, published_ts=None) -> tuple[bool, int | None]:
+    """Require a parseable explicitly zoned deadline; bounded year inference needs a post date."""
     text = text or ""
     if re.search(r"(?i)\bredemption\s+time\b", text):
         # Other kinds of end date mixed with server windows remain ambiguous.
-        if re.search(r"(?i)\b(?:expires?|expiration|valid until|valid through|redeem before|ends?)\b", text):
+        if re.search(r"(?i)\b(?:expires?|expir(?:ation|y)|deadline|valid (?:until|through|to)|"
+                     r"available until|redeem (?:before|by)|ends?)\b", text):
             return True, None
         return _endfield_redemption_period(text, now)
     matches = list(re.finditer(
-        r"(?i)\b(?:expires?|expiration|valid until|valid through|available until|redeem before|ends?)\b([^\n]{0,120})", text))
+        r"(?i)\b(?:expires?|expir(?:ation|y)|deadline|valid (?:until|through|to)|available until|"
+        r"redeem (?:before|by)|ends?)\b([^\n]{0,120})", text))
     if not matches:
         return False, None
     if len(matches) != 1:
         return True, None
-    return _strict_zoned_expiry(matches[0].group(1), now)
+    value = matches[0].group(1)
+    result = _strict_zoned_expiry(value, now)
+    return result if result[1] is not None else _yearless_social_expiry(value, now, published_ts)
 
 
 def parse_nte_fandom(data, now: float | None = None) -> list[CodeHit] | None:
@@ -869,9 +914,10 @@ class CodeSources:
     """Per-run cache + in-flight de-duplication: every spec is fetched at most once per
     run even when all games prefetch concurrently (codehub's JSON is shared by 4 games)."""
 
-    def __init__(self, fetcher: Fetcher, reddit=None) -> None:
+    def __init__(self, fetcher: Fetcher, reddit=None, *, lookback_hours: int = 72) -> None:
         self.fetcher = fetcher
         self._reddit = reddit
+        self._lookback_hours = lookback_hours
         self._inflight: dict[str, asyncio.Task] = {}
 
     async def _once(self, key: str, factory):
@@ -915,6 +961,9 @@ class CodeSources:
         if kind in {"ogc", "ogc-case"}:
             d = await f.get_json(OGC.format(arg), source="codes:ogc")
             return parse_ogc(d, preserve_case=kind == "ogc-case") if d is not None else None
+        if kind == "endfield-news" and not arg:
+            from .endfield_codes import fetch_codes
+            return await fetch_codes(f, lookback_hours=self._lookback_hours)
         if kind == "gachafeed" and arg in {"nte", "endfield"}:
             text = await f.get_text(GACHAFEED.format(arg), source="codes:gachafeed", retries=1,
                                     allow_redirects=False)

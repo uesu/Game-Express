@@ -190,11 +190,11 @@
         "codes_only": true,
         "enabled": true,
         "ready": false,
-        "sources": ["ogc-case:endfield", "gachafeed:endfield", "reddit-case:Endfield", "x"],
+        "sources": ["ogc-case:endfield", "gachafeed:endfield", "reddit-case:Endfield", "endfield-news", "x"],
         "min_sources": 2,
         "seed_source": "ogc-case:endfield",
         "always_seed_silently": true,
-        "redeem_hint": "Redeem in-game: Settings → Platform & Account → Exchange Code. Unlock Mail to claim your rewards."
+        "redeem_hint": "Redeem in-game: Settings → Platform & Account → Exchange Code. Unlock Mail to claim rewards. Availability may vary by region or platform; supplies may be limited."
       },
       "note": "Codes-only draft; provenance and complete baseline are not yet verified."
     },
@@ -213,7 +213,7 @@
         "min_sources": 2,
         "seed_source": "gachafeed:nte",
         "always_seed_silently": true,
-        "redeem_hint": "Redeem in-game via the phone menu after the opening episode; claim rewards from in-game mail."
+        "redeem_hint": "Redeem in-game via the phone menu after the opening episode; claim rewards from in-game mail. Availability may vary by region or platform; supplies may be limited."
       },
       "note": "Codes-only draft; provenance and complete baseline are not yet verified."
     },

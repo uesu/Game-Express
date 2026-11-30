@@ -237,7 +237,14 @@ not prove the baseline is complete, so inspect it before activation. Trackers wi
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
 case is retained; known explicit expiry dates can update a posted card even during an outage.
 The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine and
-`NevernessToEverness` / `Endfield` via the existing Reddit/Devvit reader. Per the operator's
+`NevernessToEverness` / `Endfield` via the existing Reddit/Devvit reader. Endfield also has an
+`endfield-news` source that uses the validated official bulletin reader for recent text articles.
+It performs two complete listing walks (up to 20 pages each) and at most 24 detail reads, with
+three detail requests in flight. Mismatched walks, too many recent articles, an invalid lookback
+(outside 1–168 hours), or a missing/mismatched detail make this source unavailable for the run.
+The resulting official text codes can satisfy the official gate without a second community vote;
+they do not prove a complete initial baseline. It does not use or alter the Feature 3 ledger.
+Per the operator's
 current decision and News-Express #163, unofficial `ArknightsEndfield` is not configured; any
 future addition needs a separate reviewed configuration change and confirmed relay coverage.
 Only an ID- and author-matched X detail from a third-party provider can be official evidence (not cryptographic authentication); Reddit posts remain
@@ -247,11 +254,16 @@ For these newly scoped subreddits, no-record relay results fall back to the flee
 patterns include labelled code lines, "New Code - TOKEN for 30k ..." titles, and versioned preview
 or "All currently active codes to redeem" titles with standalone body tokens. Question/help posts,
 truncated relay bodies and passed/unparseable deadlines are not
-active evidence; a parseable passed deadline is retained as expired evidence. Comments and image
-text are not searched. Image-only or ambiguously formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
+active evidence; a parseable passed deadline is retained as expired evidence. Known unsupported
+region/platform restrictions are suppressed for the new social and official-news sources; only
+Endfield's `ENDFIELD4PC` PC-only restriction has a supported label. Comments and image text are
+not searched. Image-only or ambiguously formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
 must be fresh and parseable to be used. The new social/wiki date parser requires a single valid,
-explicitly zoned 24-hour deadline; the known Endfield two-server format is accepted only when both
-windows resolve to the same start and end instants. Unsupported formats are conservatively unavailable
+explicitly zoned 24-hour deadline. Social and official-news text may omit the year only for a
+strict month/day/time/zone shape, using the trusted publication timestamp and a deadline within
+180 days after publication; missing or ambiguous publication dates remain unavailable. The known
+Endfield two-server format is accepted only when both windows resolve to the same start and end
+instants. Unsupported formats are conservatively unavailable
 and do not create an expired vote. The new card renderer already supports `CODES_THUMBNAIL`
 and `CODES_MEDIA`; the earlier private test omitted those options, so its screenshot has no artwork.
 Restrictions and source coverage are incomplete. See [the research](SOURCES.md#research-crimson-witch-hoyocodes-and-prospective-games-2026-11-27).

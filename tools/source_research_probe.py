@@ -216,6 +216,14 @@ def structurally_valid(kind: str, description: str, require_html: bool = False) 
 
 
 class ProbeTests(unittest.TestCase):
+    def test_baseline_disagreement_requires_explicit_expired_vote(self):
+        from types import SimpleNamespace
+
+        hit = lambda code, expired: SimpleNamespace(code=code, expired=expired)  # noqa: E731
+        findings = baseline_disagreements({"active": [hit("MixCase123", False), hit("NoDispute1", False)],
+                                           "expired": [hit("MixCase123", True)], "unavailable": None, "empty": []})
+        self.assertEqual(findings, [("MixCase123", ["active"], ["expired"])])
+
     def test_http_failure_remains_a_failure_for_included_groups(self):
         class FailingOpener:
             def open(self, request, timeout):
@@ -328,6 +336,19 @@ def codes_structure():
         print(f"::notice title=Code research {name}::{msg}", flush=True)
 
 
+def baseline_disagreements(results):
+    """List explicit active/expired disagreements; an absent code is not an expiry vote."""
+    groups = {}
+    for spec, hits in results.items():
+        if hits is None:
+            continue
+        for hit in hits:
+            active, expired = groups.setdefault(hit.code, (set(), set()))
+            (expired if hit.expired else active).add(spec)
+    return [(code, sorted(active), sorted(expired)) for code, (active, expired) in sorted(groups.items())
+            if active and expired]
+
+
 async def codes_runtime():
     """Exercise production adapters against fixed public URLs; no secrets or state."""
     import asyncio
@@ -353,6 +374,13 @@ async def codes_runtime():
                 active = [h.code for h in hits if not h.expired]
                 expired = [h.code for h in hits if h.expired]
                 print(f"::notice title=Runtime {spec}::active={active} expired={expired}")
+        for game in ("nte", "endfield"):
+            relevant = {spec: hits for spec, hits in zip(specs, results)
+                        if spec.endswith(':' + game) or (game == 'nte' and spec.startswith('fandom-nte:'))}
+            conflicts = baseline_disagreements(relevant)
+            unavailable = [spec for spec, hits in relevant.items() if hits is None]
+            print(f"::notice title=Baseline {game}::explicit_conflicts={conflicts} unavailable={unavailable}; "
+                  "absence is not expiry, and this is not a complete or redeem-validated baseline")
 
         # Public, credential-free bounded checks: no relay settings or production secrets.
         settings = load_settings({"INTAKE_READER": "off"})
@@ -398,6 +426,49 @@ async def codes_runtime():
             except TimeoutError:
                 return "historical Endfield detail: timed out"
 
+        async def known_nte_detail():
+            # Fixed historical NTE post; timeline is stubbed, detail/identity are real.
+            from gamexpress.codeposter import official_hits_from_items
+
+            historic = XClient(sources.fetcher, settings)
+
+            async def one_known_tweet(account):
+                return [{"id": "2112884105264394380", "text": "Redeem Code: NTENIGHT1021", "ts": 1}]
+
+            historic.timeline = one_known_tweet
+            try:
+                items = await asyncio.wait_for(historic.official_code_items(
+                    games["nte"], lambda text: bool(extract_exact_social_codes(text)), 0), 30)
+                hits = official_hits_from_items(items, preserve_case=True)
+                return (f"historical NTE detail: matched_items={len(items)} parsed_hits={len(hits)} "
+                        f"known_deadlines={sum(h.expires_at is not None for h in hits)} "
+                        f"expired_hits={sum(h.expired for h in hits)}")
+            except TimeoutError:
+                return "historical NTE detail: timed out"
+
+        async def known_endfield_article():
+            # Fixed official article: exercise real detail + the Feature 2 text/expiry parser.
+            # This deliberately does not exercise listing discovery or current code validity.
+            from types import SimpleNamespace
+
+            from gamexpress.sources import endfield
+            from gamexpress.sources.codes import social_expiry
+            from gamexpress.sources.endfield_codes import _article_text
+
+            row = {"id": "3838", "ts": 1791334800,
+                   "title": "Steam Wishlist Milestone Reached: 300,000 and Counting!"}
+            try:
+                item = await asyncio.wait_for(endfield.news_article(sources.fetcher, SimpleNamespace(key="endfield"), row), 30)
+                if not item:
+                    return "historical Endfield official article: unavailable or mismatched"
+                text = _article_text(item)
+                codes = extract_exact_social_codes(text)
+                expired, deadline = social_expiry(text, time.time())
+                return (f"historical Endfield official article: exact_expected={int(codes == ['ENDFIELDSTEAM'])} "
+                        f"known_deadline={int(deadline is not None)} expired_at_probe={int(expired)}")
+            except TimeoutError:
+                return "historical Endfield official article: timed out"
+
         async def hna_material():
             from gamexpress.sources.codes import HOYOLAB_MATERIAL, parse_hoyolab_material
 
@@ -417,7 +488,7 @@ async def codes_runtime():
         import time
         social = await asyncio.gather(*(check_x(key) for key in ("nte", "endfield")),
                                       *(check_reddit(sub) for sub in ("NevernessToEverness", "Endfield")),
-                                      known_endfield_detail(), hna_material())
+                                      known_endfield_detail(), known_nte_detail(), known_endfield_article(), hna_material())
         print("::notice title=Runtime social sources::" + " | ".join(social))
 
 

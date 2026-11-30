@@ -54,7 +54,13 @@ from ..config import DEFAULT_REDDIT_ARCHIVE, Game, Settings
 from ..http import BROWSER_UA, Fetcher
 from ..models import CodeHit, Item
 from ..textutil import clean_text, dedupe, find_urls, find_versions, html_to_text, strip_invisible
-from .codes import extract_codes_from_text, extract_reddit_code_candidates, sanitize, social_expiry
+from .codes import (
+    extract_codes_from_text,
+    extract_reddit_code_candidates,
+    sanitize,
+    social_expiry,
+    unsupported_social_restriction,
+)
 
 log = logging.getLogger("gamexpress.reddit")
 
@@ -1642,7 +1648,7 @@ class RedditClient:
                     continue
             title, text = e.get("title") or "", e.get("text") or ""
             blob = f"{title}\n{text}"
-            expired, until = social_expiry(blob, now) if preserve_case else (False, None)
+            expired, until = social_expiry(blob, now, ts) if preserve_case else (False, None)
             if expired and until is None:
                 continue  # unresolved deadline is unavailable, not an expired vote
             found_codes = list(extract_reddit_code_candidates(title, text) if preserve_case else extract_codes_from_text(blob))
@@ -1653,6 +1659,9 @@ class RedditClient:
                     if clean_code:
                         found_codes.append(clean_code)
             for code in found_codes:
+                game = "endfield" if subreddit.lower() == "endfield" else "nte"
+                if preserve_case and unsupported_social_restriction(blob, game, code):
+                    continue
                 # Keep distinct deadlines: an earlier expired report must not be hidden
                 # by a newer active one for the same code (or vice versa).
                 key = (code, expired, until) if preserve_case else code
