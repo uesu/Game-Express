@@ -123,9 +123,27 @@ async def nte_global_background_probe(session):
     if not files:
         return "global launcher manifest: no app 3000001 background entries"
     kinds = {ext: sum(name.lower().endswith(ext) for name in files) for ext in (".mp4", ".webm", ".dat", ".json")}
+    videos = [name for name in files if name.lower().endswith((".mp4", ".webm"))][:3]
+
+    async def head(candidate):
+        try:
+            async with session.head(candidate, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=15),
+                                    headers={"Referer": "https://nte.perfectworld.com/"}) as response:
+                return str(response.status)
+        except (aiohttp.ClientError, TimeoutError):
+            return "unavailable"
+
+    # The inventory validates names and the list URL is confined to the two official
+    # CDN hosts. HEAD probes only: no archives or video bytes are downloaded.
+    folder = url.rsplit("/", 1)[0] + "/ResFilesM/3000001/bgimgs/"
+    availability = []
+    for name in videos:
+        direct, packaged = await asyncio.gather(head(folder + name), head(folder + name + ".zip"))
+        availability.append(f"direct={direct},zip={packaged}")
     return (f"global launcher background entries={len(files)} "
             + " ".join(f"{ext[1:]}={count}" for ext, count in kinds.items())
-            + "; manifest entries are packaged, not direct playable URLs or game/phase proof")
+            + f"; HEAD video candidates ({len(videos)}): {'; '.join(availability) or 'none'}"
+            + "; HEAD is not playback, direct media verification, or game/phase proof")
 
 
 class NoNetworkWebhook:
@@ -236,11 +254,18 @@ def self_test():
         def get(self, url, **kw):
             self.calls.append((url, kw))
             return Response(self.first if url == NTE_GLOBAL_VERSION else xml)
+        def head(self, url, **kw):
+            self.calls.append((url, kw))
+            response = Response(b"")
+            response.status = 200 if url.endswith(".zip") else 404
+            return response
 
     session = Session()
     result = asyncio.run(nte_global_background_probe(session))
-    assert "entries=2" in result and "mp4=1" in result and "not direct" in result
-    assert [call[0] for call in session.calls] == [NTE_GLOBAL_VERSION, list_url]
+    assert "entries=2" in result and "mp4=1" in result and "direct=404,zip=200" in result
+    assert [call[0] for call in session.calls] == [NTE_GLOBAL_VERSION, list_url,
+        list_url.rsplit("/", 1)[0] + "/ResFilesM/3000001/bgimgs/bg.mp4",
+        list_url.rsplit("/", 1)[0] + "/ResFilesM/3000001/bgimgs/bg.mp4.zip"]
     assert all(call[1]["allow_redirects"] is False for call in session.calls)
     session = Session(ini.replace(b"ntecdn1.perfectworld.com", b"evil.invalid"))
     assert "unsafe" in asyncio.run(nte_global_background_probe(session)) and len(session.calls) == 1

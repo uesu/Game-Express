@@ -311,7 +311,9 @@ Version.ini mirrors returned a `FileListURL` under `1.0.8.1102_4`; the fetch ser
 500 for the referenced AllFiles.xml on both mirrors, so that observation does not confirm its
 contents. This is a launcher software version, not proof of game version or phase. A bounded
 read-only inventory has been added to the existing combined runtime probe to inspect that global
-manifest on the runner: no archive, video, webhook or state is touched. The referenced third-party
+manifest on the runner. It performs up to six HEAD requests for the first three listed video files
+and their ZIP paths; it downloads no archives or video bytes and touches no webhook or state.
+The referenced third-party
 commit is dated November 30, after the session's November 27 clock; this is its reported metadata,
 not independently established chronology. A filename, timestamp or checksum alone remains no
 proof of version, phase, playable direct URL or Discord embedding.
