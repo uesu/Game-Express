@@ -22,6 +22,9 @@ class Item:
     article_blocks: list[dict] = field(default_factory=list)
     author: str = ""
     modified_ts: int = 0
+    # Day-only official listings may supply a year-resolution and coarse day-order hint.
+    # This is not a publication instant or milestone, nor proof of same-day ordering.
+    reference_ts: int = 0
 
     @property
     def full(self) -> str:

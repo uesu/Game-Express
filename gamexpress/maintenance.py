@@ -51,7 +51,7 @@ from .config import CONFIG_DIR, Game
 from .discord import webhook_fingerprint
 from .http import Probe
 from .media import twimg_orig, upgrade
-from .sources import hoyolab, kuro, launcher
+from .sources import hoyolab, kuro, launcher, new_schedule
 from .state import stable_hash, timing_notice_key
 from .textutil import find_version, version_key
 
@@ -497,6 +497,8 @@ def resolve_version_plans(
     pre_ver = (versions_info or {}).get("pre")
 
     all_extracts = [e for it in (items or []) if (e := schedule.extract(game, it)) is not None]
+    if game.key == "endfield":
+        schedule.assign_endfield_identities(game, all_extracts, schedule_records)
     schedule.infer_versions(all_extracts, live=live_ver, records=schedule_records, pre=pre_ver)
     if not game.released and not live_ver and not schedule_records:
         for e in all_extracts:
@@ -510,17 +512,17 @@ def resolve_version_plans(
 
     candidate_versions: set[str] = set()
     for ver in (schedule_records or {}):
-        if version_key(ver) != (0, 0):
+        if schedule.valid_version_identity(game, ver):
             candidate_versions.add(ver)
     for ver in by_version:
-        if version_key(ver) != (0, 0):
+        if schedule.valid_version_identity(game, ver):
             candidate_versions.add(ver)
     for ver in (game_overrides or {}):
-        if not str(ver).startswith("_") and isinstance(game_overrides[ver], dict) and version_key(ver) != (0, 0):
+        if not str(ver).startswith("_") and isinstance(game_overrides[ver], dict) and schedule.valid_version_identity(game, ver):
             candidate_versions.add(str(ver))
     for ver, m_entry in maint_vers.items():
         if (isinstance(m_entry, dict) and (m_entry.get("observed_preinstall_ts") or m_entry.get("timing_notice"))
-                and version_key(ver) != (0, 0)):
+                and schedule.valid_version_identity(game, ver)):
             candidate_versions.add(str(ver))
     for field_name in ("live", "pre"):
         ver = (versions_info or {}).get(field_name)
@@ -649,12 +651,16 @@ def resolve_version_plans(
         # 3. Launcher availability fallback: persist and reuse the FIRST-OBSERVED timestamp
         #    rather than a moving `now`, and mark provenance explicitly as `observed`.
         persisted_obs = int(persisted_vstate.get("observed_preinstall_ts") or 0)
-        if pre_ts is None and (pre_ver == ver or persisted_obs > 0):
+        endfield_available = (game.key == "endfield" and start_ts and now < start_ts and any(
+            e.item.source == "endfield" and e.item.official and e.item.published_ts <= now
+            and e.fields.get("preinstall_available") for e in ver_extracts
+        ))
+        if pre_ts is None and (pre_ver == ver or persisted_obs > 0 or endfield_available):
             pre_ts = persisted_obs if persisted_obs > 0 else int(now)
             pre_obs = True
             pre_est = False
             pre_prov = "observed"
-            pre_src = "launcher observation"
+            pre_src = "official notice observation" if game.key == "endfield" else "launcher observation"
 
         # 4a. Non-cadence schedule estimates (e.g. countdown sites on 5w / 7w shifted patches)
         #     beat generic +42d cadence math while remaining strictly below official/override/observed.
@@ -1092,7 +1098,8 @@ async def resolve_launch_media(
     for img in plan.get("schedule_images") or []:
         if img and not _is_video_url(img):
             program_candidates.append(upgrade(str(img).strip()))
-    if not program_candidates and callable(getattr(ctx.fetcher, "get_json", None)):
+    if (not program_candidates and not (game.key == "endfield" and version.startswith(("name:", "program:")))
+            and callable(getattr(ctx.fetcher, "get_json", None))):
         from .runner import find_program
 
         hit = await find_program(ctx, game, version)
@@ -1154,12 +1161,17 @@ async def _ensure_inputs_for_games(ctx, target_games: list[Game]) -> None:
                     hoyolab.fetch_items(probe, g, want, since),
                     kuro.fetch_items(probe, g, want, since),
                     x_client.items(g, want, since) if x_client is not None else asyncio.sleep(0, result=[]),
+                    new_schedule.fetch_items(ctx.fetcher, g, want, since, ctx.now),
                 )
-                items = [it for part in parts for it in part]
+                articles = parts[-1]
+                items = [it for part in parts if part is not None for it in part]
                 x_reachable = getattr(x_client, "reachable", None) if x_client is not None else ()
                 x_ok = True if x_reachable is None else any(a.lower() in x_reachable for a in g.x_accounts)
-                has_primary_api = bool(g.hoyolab_gid or g.kuro_news)
-                primary_ok = (not has_primary_api) or probe.ok > 0
+                new_source = g.key in ("nte", "endfield")
+                has_primary_api = bool(g.hoyolab_gid or g.kuro_news or new_source)
+                primary_ok = (articles is not None if new_source else (not has_primary_api or probe.ok > 0))
+                if new_source and articles is None:
+                    ctx.warnings.append(f"{g.short} maintenance: official article scan incomplete or unavailable")
                 if getattr(ctx, "reddit", None) is not None and ctx.settings.reddit_enabled and (not x_ok or not primary_ok):
                     items.extend(await ctx.reddit.items(g, want, since))
                 ctx.items[g.key] = items

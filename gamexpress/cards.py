@@ -298,9 +298,17 @@ def _emoji_of(value) -> dict | None:
 
 
 # --------------------------------------------------------------------------- schedule card
+def _display_version(game: Game, version: str) -> str:
+    if game.key == "endfield" and version.startswith("name:"):
+        return version[5:]
+    if game.key == "endfield" and version.startswith("program:"):
+        return "Upcoming"
+    return version
+
+
 def program_title(game: Game, d: dict) -> str:
     program = d.get("program_name") or game.program_label
-    return game.card.title.format(game=game.name, version=d.get("version") or TBA, program=program,
+    return game.card.title.format(game=game.name, version=_display_version(game, str(d.get("version") or TBA)), program=program,
                                   version_name=d.get("version_name") or "").strip()
 
 
@@ -311,7 +319,7 @@ def banners_block(game: Game, d: dict) -> str:
     # their provenance and their locks are exactly as each source wrote them (schedule's
     # _display_map built this dict), so a wiki correction simply re-renders the card.
     disp = d.get("banners_display") or {}
-    v = d.get("version") or TBA
+    v = _display_version(game, str(d.get("version") or TBA))
     heading = f"Version {v} Banners (STC)"
     heading = f"**[{heading}]({game.card.banners_url})**" if game.card.banners_url else f"**{heading}**"
     lines = [heading]
@@ -680,7 +688,7 @@ def maintenance_payload(
     """
     if kind not in ("preload", "maintenance", "live"):
         raise ValueError(f"unsupported maintenance announcement kind: {kind!r}")
-    ver = strip_invisible(version).strip()
+    ver = strip_invisible(_display_version(game, version)).strip()
     if not ver:
         raise ValueError("maintenance announcement requires a non-empty version")
     # Servers Live is intentionally silent across every game. Keep this invariant at the
@@ -706,7 +714,8 @@ def maintenance_payload(
     if observed and kind == "live":
         timing += "\n-# Detected from the game's maintenance status — official completion notice not yet published"
     elif observed:
-        timing += "\n-# Observed available in launcher — official start time not published"
+        source = "official notice" if game.key == "endfield" else "launcher"
+        timing += f"\n-# Observed available in {source} — official start time not published"
     elif estimated:
         source_note = estimate_source.strip() or "version cadence"
         timing += f"\n-# Estimated ({source_note}) — subject to official notice"

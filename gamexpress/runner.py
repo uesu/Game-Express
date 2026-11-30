@@ -18,7 +18,7 @@ from .config import Game, Ping, Settings, active_games, load_games, load_overrid
 from .discord import WebhookClient, payload_media_urls, unresolved_media_urls, webhook_fingerprint
 from .http import BOT_UA, Fetcher, Probe
 from .models import Item
-from .sources import bannerfeed, countdown, hoyolab, kuro, launcher, newspage
+from .sources import bannerfeed, countdown, hoyolab, kuro, launcher, new_schedule, newspage
 from .sources.codes import CodeSources
 from .sources.reddit import RedditClient
 from .sources.twitter import XClient
@@ -85,12 +85,17 @@ async def _gather_game(ctx: Ctx, g: Game, since: int) -> None:
     probe = Probe(ctx.fetcher)              # counts THIS game's answers while games run in parallel
     parts = await asyncio.gather(hoyolab.fetch_items(probe, g, want, since),
                                  kuro.fetch_items(probe, g, want, since),
-                                 ctx.x.items(g, want, since))
-    items: list[Item] = [it for part in parts for it in part]
+                                 ctx.x.items(g, want, since),
+                                 new_schedule.fetch_items(ctx.fetcher, g, want, since, ctx.now))
+    articles = parts[-1]
+    items: list[Item] = [it for part in parts if part is not None for it in part]
     x_reachable = getattr(ctx.x, "reachable", ())
     x_ok = any(a.lower() in x_reachable for a in g.x_accounts)
-    has_primary_api = bool(g.hoyolab_gid or g.kuro_news)
-    primary_ok = (not has_primary_api) or probe.ok > 0
+    new_source = g.key in ("nte", "endfield")
+    has_primary_api = bool(g.hoyolab_gid or g.kuro_news or new_source)
+    primary_ok = (articles is not None if new_source else (not has_primary_api or probe.ok > 0))
+    if new_source and articles is None:
+        ctx.warnings.append(f"{g.short}: official article scan incomplete or unavailable")
     # True failover backup: when primary APIs + X both answered, skip `/user/<official>` requests
     # (`0` extra schedule HTTP requests on healthy runs); fail over automatically in the same run
     # whenever X or a primary official feed could not be reached.
@@ -101,7 +106,7 @@ async def _gather_game(ctx: Ctx, g: Game, since: int) -> None:
         any(f"u/{a.lower()}" in ctx.reddit.reachable for a in g.reddit_official)
         or any(f"r/{s.lower()}" in ctx.reddit.reachable for s in g.subreddits)
     )
-    ctx.reachable[g.key] = probe.ok > 0 or x_ok or reddit_ok
+    ctx.reachable[g.key] = (primary_ok if new_source else probe.ok > 0) or x_ok or reddit_ok
     icons = ctx.state.data.setdefault("icons", {})
     fresh = next((ctx.x.avatars[a.lower()] for a in g.x_accounts if a.lower() in ctx.x.avatars), None)
     if fresh and icons.get(g.key) != fresh:
@@ -155,6 +160,10 @@ async def find_program(ctx, g: Game, ver: str) -> dict | None:
       4. feed mirror its RSS/Atom mirror (Kuro's site is a JS build the scraper cannot read).
 
     -> {'url','title','images','youtube','text','ts','program_ts','source'} or None."""
+    if g.key == "endfield" and ver.startswith(("name:", "program:")):
+        # Generic lookup matches version-less tweets by wording and could attach
+        # another named update's program to this identity.
+        return None
     now = ctx.now
     source_url = ""
     item: Item | None = None
