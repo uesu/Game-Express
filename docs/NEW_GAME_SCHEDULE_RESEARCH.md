@@ -92,6 +92,18 @@ schedule/codes/maintenance runner plus separate candidate listing snapshots; it 
 production relay, other games, persistent ledger, candidate detail delivery, checkpoints or Discord
 pacing. It neither verifies production routes nor creates a complete code baseline.
 
+One [read-only observation](https://github.com/uesu/Game-Express/actions/runs/46340677655) at
+`62aa7a346c55c56d141d71fadf8129e88f95e77c` measured 16.4 seconds for the initial two-game
+runner and 3.9 seconds for the additional parallel listing snapshots (20.3 seconds total). The
+snapshots returned 103 NTE and 143 Endfield rows; the schedule collector found one NTE item and
+no Endfield item, and the validated X-code collector found none for either game. The source
+summary reported 144 successful NTE news and 48 successful Endfield news requests across these
+passes, plus 24 successful and 28 failed Reddit requests. It reported no orchestration errors,
+no simulated Discord calls and no state file. This single first-run measurement excludes actual
+candidate details and delivery, production relay credentials, other games, a mature ledger,
+Git checkpoints and Discord pacing; successful calls and empty results do not establish coverage,
+source independence or a complete active-code baseline.
+
 Endfield named program and update notices can share the publisher's exact patch name. An unnamed
 program instead has a stable air-time identity and is displayed as “Upcoming”; it is **not**
 joined to a later named patch merely because their dates are close. Consequently its schedule card
