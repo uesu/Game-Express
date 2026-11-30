@@ -166,4 +166,4 @@ class CodeHit:
     url: str = ""
     expired: bool = False            # the source explicitly lists this code as EXPIRED / invalid
     expires_at: int | None = None    # explicit "valid until" time given by the source (unix seconds)
-    origin: str = ""                 # aggregators only: the upstream they copied it from (seria / fandom)
+    origin: str = ""                 # known upstream family for copied or explicitly attributed evidence

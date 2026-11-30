@@ -64,6 +64,12 @@ from .codes import (
 
 log = logging.getLogger("gamexpress.reddit")
 
+# Scoped to case-preserving candidate-code posts: a cited tracker is not a second
+# witness to that same tracker family. This is deliberately a conservative mention
+# check, not a claim that posts without citations have independent provenance.
+_CANDIDATE_TRACKER_CITATION = re.compile(
+    r"\b(?:game8|mobalytics|gachafeed|ntebuild|ennead|open\s+gacha\s+codes|fandom)\b", re.I)
+
 REDDIT_BATCH = 3
 REDDIT_WORKING = 2
 REDDIT_GRACE = 1.5
@@ -1652,7 +1658,11 @@ class RedditClient:
             if expired and until is None:
                 continue  # unresolved deadline is unavailable, not an expired vote
             found_codes = list(extract_reddit_code_candidates(title, text) if preserve_case else extract_codes_from_text(blob))
-            for link in (() if preserve_case else e.get("links") or []):
+            links = e.get("links") or []
+            cited = preserve_case and bool(_CANDIDATE_TRACKER_CITATION.search(
+                blob + "\n" + "\n".join(link for link in links if isinstance(link, str))))
+            origin = "unverified-trackers" if cited else ""
+            for link in (() if preserve_case else links):
                 m = _HOYO_REDEEM_LINK_RE.match(str(link or "").strip())
                 if m:
                     clean_code = sanitize(m.group(1))
@@ -1664,9 +1674,9 @@ class RedditClient:
                     continue
                 # Keep distinct deadlines: an earlier expired report must not be hidden
                 # by a newer active one for the same code (or vice versa).
-                key = (code, expired, until) if preserve_case else code
+                key = (code, expired, until, origin) if preserve_case else code
                 if key not in seen:
                     seen.add(key)
                     hits.append(CodeHit(code, "reddit", None, url=(e.get("url") or "") if preserve_case else "",
-                                        expired=expired, expires_at=until))
+                                        expired=expired, expires_at=until, origin=origin))
         return hits

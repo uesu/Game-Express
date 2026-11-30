@@ -612,9 +612,11 @@ with one body image and unchanged production state; the test is locked against r
 - **Feature 2 draft; not rollout ready:** The codes-only adapters retain exact token case,
   explicit expiry and in-game redemption instructions; Endfield `ENDFIELD4PC` is labelled PC-only.
   They are still guarded by `ready: false` because neither source independence nor a complete
-  first baseline has been demonstrated. The current trackers are conservatively one family, not
-  multiple votes, including unverified Reddit witnesses; adding a destination does not enable fetching, seeding or sending. No game-account
-  redemption has been tested. Other platform/region restrictions may not be captured.
+  first baseline has been demonstrated. Trackers conservatively share one family; a community
+  Reddit post without a known tracker citation can provide a second family, following the existing
+  engine's two-source model, but an absent citation does not prove independence. Adding a
+  destination does not enable fetching, seeding or sending. No game-account redemption has been
+  tested. Other platform/region restrictions may not be captured.
 - [Read-only runner parser test 46260836957](https://github.com/uesu/Game-Express/actions/runs/46260836957)
   ran the actual adapters. OGC returned five Endfield codes and an empty NTE list; Gachafeed returned
   two active NTE codes and no active Endfield codes, with `ENDFIELDSTEAM` expired on Nov 25;
@@ -669,9 +671,12 @@ with one body image and unchanged production state; the test is locked against r
   code fixtures reconstruct post shapes and the relay contract, not captured live code records or
   proof those historical codes still work. Question/help titles, truncated relay bodies, expired
   text and unparseable deadlines are ignored; an explicit parseable deadline is retained, and a
-  passed deadline is expired evidence rather than an active witness. Reddit remains a community
-  witness in the same conservative family as the trackers. Real posts with mixed expiry, comments-only codes,
-  platform/region caveats, image text, or other formats may be missed. No added tracker is
+  passed deadline is expired evidence rather than an active witness. Reddit remains unverified;
+  a post mentioning a configured tracker, Game8 or Mobalytics is counted with the single tracker
+  family and cannot corroborate that same family. An uncited Reddit post can supply the second
+  family, as in the established engine, but a missing citation is not proof of independent origin.
+  Multiple Reddit posts alone never become two families. Real posts with mixed expiry, comments-only
+  codes, platform/region caveats, image text, or other formats may be missed. No added tracker is
   activated for existing healthy HoYoverse/WuWa code feeds; provenance, expired status and behavior
   there require independent validation first.
 - The draft now also reads official Endfield code text from the existing validated bulletin API
@@ -696,9 +701,11 @@ with one body image and unchanged production state; the test is locked against r
   cannot prove a complete baseline. In runner probe 46328066941, NTE Gachafeed returned two active
   codes, OGC returned an empty list, and NTEbuild and Fandom were unavailable, malformed or stale;
   Endfield OGC returned five active rows, including the publisher-expired `ENDFIELDSTEAM`, while
-  Gachafeed marked it expired. The draft's first-run seed now defers on any explicit active/expired
-  disagreement instead of silently recording a disputed baseline; a missing code is not an expiry
-  vote, and absence of a disagreement does not prove correctness or completeness. Both X timelines
+  Gachafeed marked it expired. A first-run active/expired dispute without a passed explicit date
+  defers the seed; a passed explicit deadline instead wins under the existing expiry rule and is
+  durably rejected during seed, so an unavailable dated source cannot let the stale token reappear.
+  A reissue of the same token needs operator review. A missing code is not an expiry vote, and
+  absence of a disagreement does not prove correctness or completeness. Both X timelines
   were reachable with no eligible recent code, and public Reddit fallbacks were unreachable; that
   Reddit result does not exercise the Devvit relay.
   Gachafeed's published game pages describe official Discord, official X and manual checks, and its

@@ -28546,7 +28546,6 @@ def test_code_only_unproven_trackers_and_ambiguous_delivery_hold():
         table["gachafeed:nte"].append(CodeHit("NewCode123", "gachafeed"))
         table["ntebuild:nte"] = [CodeHit("NewCode123", "ntebuild")]
         table["ogc-case:nte"] = [CodeHit("NewCode123", "ogc")]
-        table["reddit-case:NevernessToEverness"] = [CodeHit("NewCode123", "reddit")]
         table["fandom-nte:Redemption_Codes"] = [CodeHit("NewCode123", "fandom")]
         asyncio.run(codeposter.run(ctx))
         assert ctx.state.code_records("nte")["NewCode123"]["status"] == "pending"
@@ -29129,6 +29128,39 @@ def test_code_only_bootstrap_defers_explicit_active_expired_disagreement():
         asyncio.run(codeposter.run(ctx))
         assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
         assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "seeded"
+
+
+def test_code_only_bootstrap_records_dated_expiry_without_resurrecting_stale_codes():
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True})
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, BOOTSTRAP_POST="1", DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        deadline = ctx.now - 10
+        table = {"ogc-case:endfield": [CodeHit("ENDFIELDSTEAM", "ogc")],
+                 "gachafeed:endfield": [CodeHit("ENDFIELDSTEAM", "gachafeed", expired=True, expires_at=deadline),
+                                         CodeHit("ExpiredOnly1", "gachafeed", expired=True, expires_at=deadline)]}
+        ctx.code_sources.table = table
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert any("no active code without a passed deadline" in line for line in ctx.report)
+        table["ogc-case:endfield"].append(CodeHit("KnownActive1", "ogc"))
+        asyncio.run(codeposter.run(ctx))
+        records = ctx.state.code_records("endfield")
+        assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert records["KnownActive1"]["status"] == "seeded"
+        assert records["ENDFIELDSTEAM"]["status"] == records["ExpiredOnly1"]["status"] == "rejected"
+        assert records["ENDFIELDSTEAM"]["valid_until"] == deadline
+        assert ctx.state.save()
+        ctx.state = State.load(path)
+        table["gachafeed:endfield"] = None  # the dated witness is now unavailable
+        table["reddit-case:Endfield"] = [CodeHit("ENDFIELDSTEAM", "reddit"), CodeHit("ExpiredOnly1", "reddit")]
+        table["ogc-case:endfield"] += [CodeHit("ExpiredOnly1", "ogc")]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.webhook.sent
+        assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "rejected"
+        assert ctx.state.code_records("endfield")["ExpiredOnly1"]["status"] == "rejected"
+        assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["valid_until"] == deadline
 
 
 if __name__ == "__main__":

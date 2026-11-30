@@ -578,14 +578,14 @@ def test_code_reddit_title_patterns_do_not_turn_prose_into_codes():
 
 
 
-def test_new_relay_code_is_pending_until_official_confirmation():
+def test_new_relay_code_is_pending_until_another_family_confirms():
     from dataclasses import replace
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
 
     from gamexpress import codeposter
     from gamexpress.discord import WebhookClient
-    from gamexpress.models import CodeHit, Item
+    from gamexpress.models import CodeHit
     from gamexpress.runner import Ctx, reddit_targets
     from gamexpress.sources.codes import CodeSources
     from gamexpress.state import State
@@ -602,20 +602,21 @@ def test_new_relay_code_is_pending_until_official_confirmation():
     real_codes = CodeSources(fetcher, reddit=client)
 
     class Sources:
+        tracker_active = False
+
         async def fetch(self, spec):
             if spec == "reddit-case:NevernessToEverness":
                 return await real_codes.fetch(spec)
             if spec == "gachafeed:nte":
-                return [CodeHit("MixCase123", "gachafeed")]
+                return [CodeHit("MixCase123", "gachafeed")] if self.tracker_active else []
             return None
 
     async def scenario(ctx):
         await codeposter.run(ctx)
         assert not ctx.webhook.sent
         assert ctx.state.code_records("nte")["MixCase123"]["status"] == "pending"
-        assert set(ctx.state.code_records("nte")["MixCase123"]["sources"]) == {"reddit", "gachafeed"}
-        ctx.items["nte"] = [Item("x", "nte", "12345678", "https://x.com/NTE_GL/status/12345678", "",
-                                 "New code: MixCase123", int(NOW))]
+        assert set(ctx.state.code_records("nte")["MixCase123"]["sources"]) == {"reddit"}
+        ctx.code_sources.tracker_active = True
         await codeposter.run(ctx)
         assert len(ctx.webhook.sent) == 1
         from gamexpress.discord import webhook_fingerprint
@@ -633,6 +634,103 @@ def test_new_relay_code_is_pending_until_official_confirmation():
                   overrides={}, now=int(NOW))
         _run(scenario(ctx))
     assert len(fetcher.calls) == 1 and "discord.com" in fetcher.calls[0][0]
+
+
+def test_endfield_relay_waits_for_tracker_and_blocks_expiry_dispute():
+    from dataclasses import replace
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from gamexpress import codeposter
+    from gamexpress.discord import WebhookClient, webhook_fingerprint
+    from gamexpress.models import CodeHit
+    from gamexpress.runner import Ctx, reddit_targets
+    from gamexpress.sources.codes import CodeSources
+    from gamexpress.state import State
+
+    game = load_games()["endfield"]
+    game = replace(game, codes={**game.codes, "ready": True})
+    record = _rec(id="1end401", sub="Endfield", title="New code", body="Code: EndMix123",
+                  permalink="/r/Endfield/comments/1end401/example/", created=int(NOW - 100), full=True)
+    fetcher = _Fetcher(_msgs([record], [40]))
+    settings = _settings(DISCORD_WEBHOOK_NEWS_ENDFIELD="https://discord.com/api/webhooks/123456789012345678/test")
+    client = RedditClient(fetcher, settings, targets=reddit_targets([game]))
+    client.intake.now = NOW
+    real_codes = CodeSources(fetcher, reddit=client)
+
+    class Sources:
+        tracker = None
+
+        async def fetch(self, spec):
+            if spec == "reddit-case:Endfield":
+                return await real_codes.fetch(spec)
+            if spec == "ogc-case:endfield":
+                return self.tracker
+            return None
+
+    with TemporaryDirectory() as tmp, patch("gamexpress.sources.reddit.time.time", return_value=NOW):
+        state = State.load(Path(tmp) / "state.json")
+        state.mark_bootstrapped("codes", "endfield")
+        ctx = Ctx(settings=settings, games=[], code_games=[game], state=state, fetcher=fetcher,
+                  webhook=WebhookClient(None, dry_run=True), x=None, code_sources=Sources(),
+                  overrides={}, now=int(NOW))
+        _run(codeposter.run(ctx))
+        assert ctx.state.code_records("endfield")["EndMix123"]["status"] == "pending"
+        assert not ctx.webhook.sent
+        ctx.code_sources.tracker = [CodeHit("EndMix123", "ogc", expired=True)]
+        _run(codeposter.run(ctx))
+        assert not ctx.webhook.sent and "expired" in ctx.state.code_records("endfield")["EndMix123"]["gate"]
+        ctx.code_sources.tracker = [CodeHit("EndMix123", "ogc", expires_at=int(NOW + 3600))]
+        _run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        assert ctx.webhook.sent[0]["fp"] == webhook_fingerprint(settings.env["DISCORD_WEBHOOK_NEWS_ENDFIELD"])
+        assert "EndMix123" in json.dumps(ctx.webhook.sent[0]["payload"])
+        rec = ctx.state.code_records("endfield")["EndMix123"]
+        assert rec["status"] == "posted" and rec["valid_until"] == int(NOW + 3600)
+        assert rec["gate"] == "2 source families (provenance unverified)"
+        assert state.save()
+        ctx.state = State.load(Path(tmp) / "state.json")
+        _run(codeposter.run(ctx))
+        assert len(ctx.webhook.sent) == 1
+        assert ctx.state.code_records("endfield")["EndMix123"]["status"] == "posted"
+    assert len(fetcher.calls) == 1
+
+
+def test_candidate_reddit_cited_tracker_is_not_a_second_vote():
+    from unittest.mock import patch
+
+    from gamexpress.codeposter import gate, group_hits
+    from gamexpress.models import CodeHit
+    from gamexpress.runner import reddit_targets
+
+    records = [
+        _rec(id="1end301", sub="Endfield", title="New code", body="Code: CopyCode123\nSource: Game8",
+             permalink="/r/Endfield/comments/1end301/example/", created=int(NOW - 100), full=True),
+        _rec(id="1end302", sub="Endfield", title="New code", body="Code: CopyCode123\nhttps://gachafeed.moe/endfield/codes/",
+             permalink="/r/Endfield/comments/1end302/example/", created=int(NOW - 100), full=True),
+        _rec(id="1end303", sub="Endfield", title="New code", body="Code: MixCase123",
+             permalink="/r/Endfield/comments/1end303/example/", created=int(NOW - 100), full=True),
+        _rec(id="1end304", sub="Endfield", title="New code", body="Code: MixCase123\nFrom Mobalytics",
+             permalink="/r/Endfield/comments/1end304/example/", created=int(NOW - 100), full=True),
+    ]
+    fetcher = _Fetcher(_msgs(records, [20, 30, 40, 50]))
+    client = RedditClient(fetcher, _settings(), targets=reddit_targets([load_games()["endfield"]]))
+    client.intake.now = NOW
+    with patch("gamexpress.sources.reddit.time.time", return_value=NOW):
+        hits = _run(client.community_codes("Endfield", preserve_case=True))
+    assert [(h.code, h.origin) for h in hits].count(("CopyCode123", "unverified-trackers")) == 1
+    assert {(h.code, h.origin) for h in hits} == {("CopyCode123", "unverified-trackers"),
+                                                   ("MixCase123", ""), ("MixCase123", "unverified-trackers")}
+    tracker = [CodeHit("CopyCode123", "ogc"), CodeHit("MixCase123", "gachafeed")]
+    grouped = group_hits(hits + tracker, NOW, codes_only=True)
+    assert grouped["CopyCode123"]["families"] == {"unverified-trackers"}
+    assert not gate(grouped["CopyCode123"], 2)[0]
+    assert grouped["MixCase123"]["families"] == {"reddit", "unverified-trackers"}
+    assert gate(grouped["MixCase123"], 2)[0]
+    reddit_only = group_hits(hits, NOW, codes_only=True)
+    assert reddit_only["MixCase123"]["families"] == {"reddit"}
+    assert not gate(reddit_only["MixCase123"], 2)[0]
+    assert len(fetcher.calls) == 1
 
 
 def test_candidate_reddit_no_cross_target_quiet_assumption():

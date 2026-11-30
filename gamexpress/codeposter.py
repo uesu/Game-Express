@@ -74,9 +74,13 @@ def official_hits_from_items(items, *, preserve_case: bool = False, now: float |
     return hits
 
 
-def group_hits(hits: list[CodeHit], now: float | None = None) -> dict[str, dict]:
-    """code -> {sources (active), families, expired_by, hard_expired_by, expired_until,
-    verified, best_rewards, urls}. Aggregator hits (PromoGacha) count as their upstream family."""
+def group_hits(hits: list[CodeHit], now: float | None = None, *, codes_only: bool = False) -> dict[str, dict]:
+    """Group active and expired evidence; known copies count as their upstream family.
+
+    For the new code-only games, tracker ancestry is unknown, so all trackers share a
+    family. An uncited Reddit post is a separate publisher, not proof of independent
+    provenance; a post citing a tracked source joins the tracker family instead.
+    """
     now = time.time() if now is None else now
     grouped: dict[str, dict] = {}
     for h in hits:
@@ -90,7 +94,10 @@ def group_hits(hits: list[CodeHit], now: float | None = None) -> dict[str, dict]
                 g["expired_until"] = min(filter(None, (g["expired_until"], h.expires_at)))
             continue
         g["sources"].add(h.source)
-        g["families"].add(h.origin or family(h.source))
+        if codes_only and h.source in {"ogc", "gachafeed", "ntebuild", "fandom"}:
+            g["families"].add("unverified-trackers")
+        else:
+            g["families"].add(h.origin or family(h.source))
         if h.expires_at:
             g["valid_until"] = min(filter(None, (g["valid_until"], h.expires_at)))
         g["verified"] = g["verified"] or h.verified
@@ -99,6 +106,10 @@ def group_hits(hits: list[CodeHit], now: float | None = None) -> dict[str, dict]
         if h.url:
             g["urls"].append(h.url)
     for g in grouped.values():
+        if (codes_only and "reddit" in g["families"] and "unverified-trackers" in g["families"]
+                and not g["sources"] & {"ogc", "gachafeed", "ntebuild", "fandom"}):
+            # Cited and uncited posts from Reddit alone cannot become two witnesses.
+            g["families"].discard("unverified-trackers")
         g["best_rewards"] = next((g["rewards"][s] for s in REWARD_PREFERENCE if s in g["rewards"]), None)
     return grouped
 
@@ -168,15 +179,7 @@ async def run(ctx) -> None:
                 (ctx.report if game.codes.get("codes_only") else ctx.warnings).append(message)
             if not game.codes.get("codes_only") or not ctx.state.is_bootstrapped("codes", game.key):
                 continue
-        grouped = group_hits(hits, now)
-        if game.codes.get("codes_only"):
-            # Public trackers may copy one another or the same undisclosed upstream.
-            # Until per-code provenance is demonstrably independent, they are one vote.
-            tracker_sources = {"ogc", "gachafeed", "ntebuild", "fandom", "reddit"}
-            for info in grouped.values():
-                if info["sources"] & tracker_sources:
-                    info["families"] -= {family(src) for src in tracker_sources}
-                    info["families"].add("unverified-trackers")
+        grouped = group_hits(hits, now, codes_only=bool(game.codes.get("codes_only")))
         bootstrapped = ctx.state.is_bootstrapped("codes", game.key)
         seed_source = game.codes.get("seed_source")
         if not bootstrapped and seed_source:
@@ -188,7 +191,13 @@ async def run(ctx) -> None:
                 ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} is empty or unreachable")
                 continue
             if game.codes.get("codes_only"):
-                conflicts = sorted(code for code, info in grouped.items() if info["sources"] and info["expired_by"])
+                if not any(not h.expired and not grouped[h.code]["hard_expired_by"]
+                           for h in results.get(seed_source) or []):
+                    ctx.report.append(f"{game.short}: initial code seed deferred — {seed_source} has no "
+                                      "active code without a passed deadline")
+                    continue
+                conflicts = sorted(code for code, info in grouped.items()
+                                   if info["sources"] and info["expired_by"] and not info["hard_expired_by"])
                 if conflicts:
                     more = f" … +{len(conflicts) - 8} more" if len(conflicts) > 8 else ""
                     ctx.report.append(f"{game.short}: initial code seed deferred — active/expired source disagreement: "
@@ -203,7 +212,18 @@ async def run(ctx) -> None:
         expired_skipped = 0
         for code, info in sorted(grouped.items()):
             rec = records.get(code)
-            if rec and game.codes.get("codes_only") and info.get("valid_until"):
+            if (not rec and not bootstrapped and silent_seed and game.codes.get("codes_only")
+                    and info["hard_expired_by"]):
+                # Persist explicit past deadlines even if another source still calls the code
+                # active, or no active source mentions it. A stale source cannot resurrect it
+                # on the next run merely because the dated witness becomes unavailable.
+                _, why = gate(info, min_sources)
+                records[code] = {"status": "rejected", "first_seen": now, "last_seen": now,
+                                 "sources": sorted(info["sources"]), "rewards": info["best_rewards"],
+                                 "gate": why, "valid_until": info["expired_until"]}
+                expired_skipped += 1
+                continue
+            if rec and rec.get("status") != "rejected" and game.codes.get("codes_only") and info.get("valid_until"):
                 rec["valid_until"] = info["valid_until"]
             if (rec and rec.get("status") == "posted" and info["hard_expired_by"] and not rec.get("expired_at")
                     and s.codes_mark_expired):
@@ -242,6 +262,8 @@ async def run(ctx) -> None:
             else:
                 eval_info = info
             ok, why = gate(eval_info, min_sources)
+            if ok and game.codes.get("codes_only") and why.endswith(" independent sources"):
+                why = f"{len(eval_info['families'])} source families (provenance unverified)"
             if ok:
                 post_rewards = info["best_rewards"] or (rec or {}).get("rewards")
                 to_post.append({"code": code, "rewards": post_rewards, "sources": sorted(eval_info["sources"])})

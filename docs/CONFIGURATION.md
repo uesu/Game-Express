@@ -232,10 +232,14 @@ is needed. Generic code webhooks do not substitute for these routes; the existin
 `FORCE_WEBHOOK` test override remains available.
 
 The first ready run is silent even with `BOOTSTRAP_POST=1` and is deferred if its seed source is
-empty/unreachable, its route is missing, or available sources explicitly disagree whether a code
-is active or expired; existing codes are intentionally not posted. A source omitting a code is not
-an expiry vote. This does not prove the baseline is complete or independently validate each code,
-so inspect it before activation. Trackers with unverified
+empty/unreachable, has no active code without a passed deadline, its route is missing, or sources
+disagree on a code without a passed explicit expiry date. For a passed explicit deadline, the
+existing expiry rule wins: the draft records that
+code as rejected, even if another source still calls it active, and does not resurrect it when the
+dated source is unavailable. An actually reissued code with the same token needs operator review.
+Existing active codes are intentionally seeded silently. A source omitting a code is not an expiry
+vote. None of this proves the baseline is complete or independently validates each code, so inspect
+it before activation. Trackers with unverified
 common ancestry are one source family, and source outages cannot supply stale second votes. Exact
 case is retained; known explicit expiry dates can update a posted card even during an outage.
 The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine and
@@ -250,7 +254,12 @@ Per the operator's
 current decision and News-Express #163, unofficial `ArknightsEndfield` is not configured; any
 future addition needs a separate reviewed configuration change and confirmed relay coverage.
 Only an ID- and author-matched X detail from a third-party provider can be official evidence (not cryptographic authentication); Reddit posts remain
-unverified. Community trackers and Reddit count as one family until independence is demonstrated.
+unverified. As for existing games, Reddit alone is pending and needs another source family (or
+an official/validator hit). For these two games the community trackers share one conservative
+family; a Reddit post that mentions a configured tracker or its known Game8/Mobalytics upstream
+counts with that family, not as another vote. Other Reddit posts can corroborate that family,
+but an absent citation does not establish independent provenance and copied or undisclosed sources
+remain a risk. Stale witnesses are not carried across outages for these two games.
 For these newly scoped subreddits, no-record relay results fall back to the fleet even when
 `INTAKE_QUIET_TARGETS=1`; existing games' quiet behavior is unchanged. Scoped community-code
 patterns include labelled code lines, "New Code - TOKEN for 30k ..." titles, and versioned preview
