@@ -457,6 +457,35 @@ async def _verify_url(
     return ok
 
 
+async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, bool] | None = None) -> bool:
+    """A tier-1 clip must be a direct MP4/WebM, not just any valid CDN media.
+
+    The shared preflight records the bounded bytes it actually verified. Check
+    their kind without another request; a static image served from a `.mp4`
+    path must not be locked as a video. Fakes without prefix support retain the
+    generic verifier contract; production Fetcher always records a prefix.
+    This is a format check, not proof of Discord playback or version identity.
+    """
+    if not _is_video_url(url) or not await _verify_url(fetcher, url, now, cache=cache):
+        return False
+    prefixes = getattr(fetcher, "media_prefixes", None)
+    if not isinstance(prefixes, dict):
+        return True
+    result = prefixes.get(url)
+    if not isinstance(result, tuple) or len(result) != 2:
+        return False
+    raw, mime = result
+    if not isinstance(raw, bytes) or not isinstance(mime, str):
+        return False
+    mime = mime.strip().lower()
+    # AVIF/HEIF also use an ISO-BMFF ftyp box; they are not launch videos.
+    mp4 = len(raw) >= 12 and raw[4:8] == b"ftyp" and raw[8:12] not in (b"avif", b"avis", b"heic", b"heix", b"mif1", b"msf1")
+    webm = raw.startswith(b"\x1aE\xdf\xa3")
+    path = urlsplit(url).path.lower()
+    return ((mp4 and path.endswith(".mp4") and mime in ("video/mp4", "application/octet-stream"))
+            or (webm and path.endswith(".webm") and mime in ("video/webm", "video/x-matroska", "application/octet-stream")))
+
+
 def _repost_matches(repost: str, game_key: str, version: str, kind: str) -> bool:
     """Support explicit operator `REPOST` targets (`zzz:3.3`, `zzz:3.3:preload`, `all`)."""
     if not repost:
@@ -1020,12 +1049,12 @@ async def resolve_launch_media(
     locked_video = str(lock.get("video") or "").strip()
     locked_vmeta = lock.get("video_meta") if isinstance(lock.get("video_meta"), dict) else {}
     if locked_video:
-        if await _verify_url(ctx.fetcher, locked_video, now, cache=verified_cache):
+        if await _verify_launch_video(ctx.fetcher, locked_video, now, cache=verified_cache):
             return 1, locked_video
         # Locked video expired / unreachable: approve ONLY a corroborated renewal for the exact
         # same launch asset (never bare host/path equality alone).
         for cand_url, cand_meta in fresh_videos:
-            if _corroborated_same_asset(cand_url, cand_meta, locked_video, locked_vmeta, version) and await _verify_url(
+            if _corroborated_same_asset(cand_url, cand_meta, locked_video, locked_vmeta, version) and await _verify_launch_video(
                 ctx.fetcher, cand_url, now, cache=verified_cache
             ):
                 lock["video"] = cand_url
@@ -1051,7 +1080,7 @@ async def resolve_launch_media(
                 and not cand_meta.get("upload_ts")
             ):
                 continue
-            if await _verify_url(ctx.fetcher, cand_url, now, cache=verified_cache):
+            if await _verify_launch_video(ctx.fetcher, cand_url, now, cache=verified_cache):
                 lock["version"] = version
                 lock["video"] = cand_url
                 lock["video_meta"] = cand_meta
@@ -1599,7 +1628,8 @@ async def _run_game_maintenance(
                             auth_ts_upgrade = auth_ts_upgrade and timing_allowed
                             cur_url_unusable = False
                             if media_allowed and in_media_window and cur_tier in (1, 2, 3, 4) and cur_url:
-                                cur_url_unusable = not await _verify_url(
+                                verify_current = _verify_launch_video if cur_tier == 1 else _verify_url
+                                cur_url_unusable = not await verify_current(
                                     ctx.fetcher, cur_url, ctx.now, cache=verified_cache
                                 )
                             want_media_check = media_allowed and in_media_window and (cur_tier > 1 or cur_url_unusable)

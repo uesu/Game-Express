@@ -2,6 +2,12 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Harden Feature 4 tier-1 launch video selection and refresh: direct MP4/WebM URLs must pass the
+  existing bounded media preflight and match video bytes/MIME, so an image returned from a video URL
+  cannot remain locked as a clip. Offline tests follow synthetic successive versions and cover fallback
+  for an already-posted clip; they do not establish historical completeness or Discord playback.
+  The operator's screenshots confirm the synthetic private HNA/ANANTA/Silver cards and edits rendered;
+  their future dates use the simulated test clock. The previously queued CI attempt was approved and passed.
 - Add a disabled Silver Palace Feature 1 draft using the existing X source and a distinct
   `launch:official-preview` identity, with a silent dedicated game mirror and no invented version,
   launch hour or banner mechanics. Explicit launch-version headlines can update timing; other

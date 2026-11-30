@@ -214,13 +214,41 @@ before Discord requests; never reset it or automatically rerun after a failed/un
 The operator-approved [run 46357267999](https://github.com/uesu/Game-Express/actions/runs/46357267999)
 used code head `c76e94a`, claimed the lock in `c91aa93`, and confirmed six sends, six edits and
 no replay sends. All sent cards used the same private webhook. The edit uses a synthetic override,
-not a publisher correction; no visual inspection or production destination has been verified by this
-run. The run emitted identical annotations during both its offline self-test and live rehearsal;
-the successful live step and its assertion establish the six/six result, not annotation count.
+not a publisher correction; no production destination has been verified by this run. The operator's
+screenshots show the HNA, ANANTA and Silver Palace primary/mirror examples in the private test
+channel, including the `Synthetic test update` edit, test labels and expected YouTube/Twitch buttons.
+They do not verify clickable destinations or video playback. Blank artwork and TBA fields reflect
+the synthetic fixtures; the January 2027 clocks and `Updated in a month` use the simulated future
+test clock and are not announcements. The run emitted identical annotations during both its offline
+self-test and live rehearsal; the successful live step and its assertion establish the six/six result,
+not annotation count. The operator approved the previously queued CI attempt
+[#724](https://github.com/uesu/Game-Express/actions/runs/46357309284); attempt 2 passed at claim
+commit `c91aa93`, while the later exact-head CI is a separate run.
 
 The publisher lists [NTE's YouTube and Twitch channels](https://store.steampowered.com/news/app/4508340/view/677387230220653924)
 and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no
 unverified Endfield Twitch link is configured.
+
+## Feature 4 launch-video verification limits
+
+Feature 4 can use a matching-version launch video from supported structured HoYoPlay/Kuro sources
+or a reviewed per-version `launch_video` override; otherwise it falls back to qualifying artwork or
+omits the gallery. A Tier 1 candidate must now be a direct `.mp4`/`.webm` URL whose bounded
+preflight bytes and MIME agree with a video, not a PNG/JPEG/AVIF or an HTML/YouTube page. This is
+not a full decode, not proof of audio or Discord playback, and not a guarantee that every version's
+video is available. Prior per-version locks and corroborated renewal rules remain in effect.
+Endfield's [official video page](https://endfield.gryphline.com/en-us/video) lists version trailers
+alongside character and special trailers, but the public page listing alone is not a validated direct
+MP4/WebM endpoint or evidence of how to bind the full archive to maintenance versions; do not turn a
+YouTube page or a thumbnail into an automatic launch-video asset.
+
+The new offline regression follows three **synthetic**, successive versions across the six existing
+games plus disabled NTE/Endfield, exercises version isolation and renders all three milestone cards.
+For HNA it simulates a future launcher configuration; ANANTA/NTE/Endfield use synthetic reviewed
+overrides, not an invented automatic source. It does not reconstruct actual first-to-latest launch
+history or verify that a publisher video exists for every version. Existing regressions separately
+cover real-shaped ZZZ 3.2/3.3, GI 7.2 and signed WuWa 3.7 assets, with fake HTTP/Discord; those
+examples do not prove historical coverage or playback. Silver Feature 4 is not enabled or implemented.
 
 ## Remaining integration work and limits
 

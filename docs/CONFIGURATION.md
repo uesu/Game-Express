@@ -975,7 +975,8 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   with `[SHORT - VERSION] Pre-Load Started` / `Maintenance Started` / `Servers Live`; the optional
   configured role mention appears only on the first two milestones (`Servers Live` is always silent).
   Cards show `Date Time` (`<t:…:f>`) + `Hour Time` (`<t:…:R>`) or `End Time` (`<t:…:t>`),
-  optional version-verified gallery ((1) matching-version launch video `.webm`/`.mp4`,
+  optional version-verified gallery ((1) matching-version launch video `.webm`/`.mp4`, whose bounded
+  media preflight must also identify matching video bytes and a video/binary MIME, not a static image,
   (2) matching-version launcher artwork/WebP, (3) WuWa launcher carousel art with a matching version note,
   (4) matching-version Special Program art, (5) omitted cleanly), and the Citlali News section footer.
   WuWa reads the global English new-protocol index/background first (dated assets must fall inside

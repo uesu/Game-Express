@@ -486,6 +486,129 @@ def test_repost_target_accepts_the_live_kind():
     assert maintenance.MILESTONE_KINDS == ("preload", "maintenance", "live")
 
 
+def test_feature4_video_preflight_rejects_images_and_nonvideo_assets():
+    from gamexpress.http import Fetcher
+
+    async def run():
+        fetcher = Fetcher(session=None)
+        root = "https://fastcdn.hoyoverse.com/test/"
+        contents = {
+            root + "good.mp4?token=keep": (b"\x00\x00\x00\x18ftypisom" + b"0" * 16, "video/mp4"),
+            root + "good.webm": (b"\x1aE\xdf\xa3" + b"0" * 16, "application/octet-stream"),
+            root + "image.mp4": (b"\x89PNG\r\n\x1a\n" + b"0" * 16, "image/png"),
+            root + "avif.mp4": (b"\x00\x00\x00\x18ftypavif" + b"0" * 16, "application/octet-stream"),
+            root + "wrong-extension.webm": (b"\x00\x00\x00\x18ftypisom" + b"0" * 16, "video/mp4"),
+            root + "wrong-mime.mp4": (b"\x00\x00\x00\x18ftypisom" + b"0" * 16, "video/webm"),
+            root + "missing.mp4": None,
+        }
+        reads = []
+        async def prefix(url, **kwargs):
+            reads.append(url)
+            return contents.get(url)
+        fetcher._news_media_prefix = prefix
+        cache = {}
+        assert await maintenance._verify_launch_video(fetcher, root + "good.mp4?token=keep", 1, cache=cache)
+        assert await maintenance._verify_launch_video(fetcher, root + "good.mp4?token=keep", 1, cache=cache)
+        assert reads.count(root + "good.mp4?token=keep") == 1
+        assert await maintenance._verify_launch_video(fetcher, root + "good.webm", 1, cache=cache)
+        for name in ("image.mp4", "avif.mp4", "wrong-extension.webm", "wrong-mime.mp4", "missing.mp4", "poster.jpg"):
+            assert not await maintenance._verify_launch_video(fetcher, root + name, 1, cache=cache), name
+        assert root + "poster.jpg" not in reads
+        assert not await maintenance._verify_launch_video(fetcher, "https://youtube.com/watch?v=example", 1, cache=cache)
+    asyncio.run(run())
+
+
+def test_feature4_posted_video_that_becomes_an_image_falls_back_without_reposting():
+    from gamexpress.http import Fetcher
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _gi_ctx(Path(tmp) / "state.json", now=GI_PRE - 60)
+        video = GI_VIDEO
+        art = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/03/launch_7_2.webp"
+        bodies = {video: (b"\x00\x00\x00\x18ftypisom" + b"0" * 16, "video/mp4"),
+                  art: (b"RIFF" + b"0" * 4 + b"WEBP" + b"0" * 16, "image/webp")}
+        ctx.fetcher = Fetcher(session=None)
+        async def prefix(url, **kwargs):
+            return bodies.get(url)
+        ctx.fetcher._news_media_prefix = prefix
+        binfo = {"gopR6Cufr3": [{"id": "launch-72", "video": video, "background": art,
+                                 "links": ["https://hoyo.link/v7.2"]}]}
+        _run(ctx, binfo)
+        assert not ctx.webhook.sent
+        ctx.now = GI_PRE + 60
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "preload-72")])
+        _run(ctx, binfo)
+        entry = _vstate(ctx)["preload"]
+        assert entry["media_tier"] == 1 and entry["media_url"] == video
+        bodies[video] = (b"\x89PNG\r\n\x1a\n" + b"0" * 16, "image/png")
+        ctx.now += 60
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
+        _run(ctx, binfo)
+        assert not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        assert ctx.webhook.edits[0][0] == "preload-72"
+        assert _gallery_urls(ctx.webhook.edits[0][1]) == [art]
+        assert entry["media_tier"] == 2 and entry["media_url"] == art
+
+
+def test_feature4_video_version_isolation_across_synthetic_successive_releases():
+    from dataclasses import replace
+
+    from gamexpress.http import Fetcher
+
+    async def run():
+        # Simulated sequence, not a claim about any publisher's release history.
+        for key in ("genshin", "starrail", "zzz", "wuwa", "hna", "ananta", "nte", "endfield"):
+            game = GAMES[key]
+            if key == "hna":
+                game = replace(game, launcher={"type": "hoyoplay", "game_id": "synthetic"})
+            versions = ("name:First", "name:Second", "name:Latest") if key == "endfield" else ("1.0", "1.1", "1.2")
+            state = {}
+            fetcher = Fetcher(session=None)
+            base = "https://fastcdn.hoyoverse.com/test/"
+            async def prefix(url, **kwargs):
+                if url.endswith(".jpg"):
+                    return (b"\xff\xd8\xff" + b"0" * 16, "image/jpeg")
+                if url.endswith(".mp4"):
+                    return (b"\x00\x00\x00\x18ftypisom" + b"0" * 16, "video/mp4")
+                return None
+            fetcher._news_media_prefix = prefix
+            ctx = type("Context", (), {"fetcher": fetcher, "now": 1800000000, "versions": {}})()
+            for n, version in enumerate(versions):
+                start = 1800000000 + n * 42 * 86400
+                ctx.now = start
+                ctx.versions[key] = {"pre": version}
+                old = base + f"clip-{n - 1}.mp4"
+                video = base + f"clip-{n}.mp4"
+                art = base + f"art-{n}.jpg"
+                plan = {"preinstall_ts": start, "maint_start_ts": start + 86400,
+                        "schedule_images": [art], "override": {}}
+                vstate = state.setdefault(version, {})
+                binfo = {}
+                kmedia = None
+                if game.launcher.get("type") == "hoyoplay":
+                    gid = game.launcher["game_id"]
+                    # Wrong version has an explicit link, even if listed first.
+                    binfo[gid] = [{"id": "old", "video": old, "links": [f"https://hoyo.link/v{versions[max(0, n - 1)]}"]},
+                                  {"id": f"current-{n}", "video": video, "links": [f"https://hoyo.link/v{version}"]}]
+                    if n == 0:
+                        binfo[gid] = binfo[gid][1:]
+                elif game.launcher.get("type") == "kuro":
+                    ctx.versions[key]["pre_media"] = {"version": version, "video": video}
+                else:
+                    # No verified automatic launcher source: only an explicit reviewed override.
+                    plan["override"]["launch_video"] = video
+                tier, selected = await maintenance.resolve_launch_media(ctx, game, version, plan, vstate,
+                                    basic_info=binfo, program_pins={}, kuro_media=kmedia, versions_state=state)
+                assert (tier, selected) == (1, video), (key, version, tier, selected)
+                assert vstate["launch_media"]["version"] == version
+                for kind in ("preload", "maintenance", "live"):
+                    card = maintenance_payload(game, version, kind, start_ts=start, media_url=selected)
+                    assert not validate_payload(card) and _gallery_urls(card) == [video]
+                assert all((state[v].get("launch_media") or {}).get("video") == base + f"clip-{j}.mp4"
+                           for j, v in enumerate(versions[:n + 1]))
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):
