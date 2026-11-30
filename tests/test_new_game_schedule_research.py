@@ -334,6 +334,73 @@ def test_gather_new_official_source_and_reddit_failover():
     asyncio.run(run())
 
 
+def test_gather_uses_real_relay_records_and_legacy_fallback_for_both_games():
+    from test_reddit_intake import NOW, _Fetcher, _msgs, _rec, _settings
+    from test_smoke import make_ctx
+
+    from gamexpress.runner import _gather_game
+    from gamexpress.sources.reddit import RedditClient, parse_reddit_json
+
+    records = [
+        _rec(id="1nte001", sub="NevernessToEverness", author="nte_mod", distinguished="moderator",
+             flair="Official News", permalink="/r/NevernessToEverness/comments/1nte001/program/",
+             created=int(NOW) - 120, title="Version 1.5 Preview Special Program",
+             body="The Version 1.5 Preview Special Program airs November 5, 2026 at 19:30 (UTC+8).",
+             url="https://i.redd.it/ntesample.jpg", media=["https://i.redd.it/ntesample.jpg"]),
+        _rec(id="1end001", sub="Endfield", author="endfield_mod", distinguished="moderator",
+             flair="Official News", permalink="/r/Endfield/comments/1end001/program/",
+             created=int(NOW) - 90, title="[Sanctuary of Ink] Version Preview Special Program",
+             body="Arknights: Endfield [Sanctuary of Ink] Version Preview Special Program goes live on "
+                  "November 5, 2026 at 19:30 (UTC+8).", url="https://i.redd.it/endsample.jpg",
+             media=["https://i.redd.it/endsample.jpg"]),
+    ]
+
+    class OfflineX:
+        reachable = set()
+        avatars = {}
+
+        async def items(self, *args):
+            return []
+
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(Path(tmp) / "state.json", now=int(NOW), REDDIT_ENABLED="1")
+            fetcher = _Fetcher(_msgs(records, [120, 90]))
+            reddit = RedditClient(fetcher, _settings())
+            reddit.intake.now = NOW
+            ctx.x, ctx.reddit = OfflineX(), reddit
+            with patch.object(new_schedule, "fetch_items", new=AsyncMock(return_value=None)):
+                await _gather_game(ctx, GAMES["nte"], int(NOW) - 3600)
+                await _gather_game(ctx, GAMES["endfield"], int(NOW) - 3600)
+            assert ctx.reachable["nte"] and ctx.reachable["endfield"]
+            assert [it.id for it in ctx.items["nte"]] == ["1nte001"]
+            assert [it.id for it in ctx.items["endfield"]] == ["1end001"]
+            assert all(it.official for items in ctx.items.values() for it in items)
+            assert schedule.extract(GAMES["nte"], ctx.items["nte"][0]).version == "1.5"
+            e = schedule.extract(GAMES["endfield"], ctx.items["endfield"][0])
+            schedule.assign_endfield_identities(GAMES["endfield"], [e], {})
+            assert e.version == "name:Sanctuary of Ink" and e.fields["images"] == ["https://i.redd.it/endsample.jpg"]
+            assert len(fetcher.calls) == 1 and "discord.com" in fetcher.calls[0][0]
+
+            # The relay failure invokes the existing legacy chain; feed it actual
+            # Reddit JSON through the same parser rather than manufacturing Items.
+            rec = records[0]
+            data = {"data": {"children": [{"kind": "t3", "data": {
+                "id": rec["id"], "subreddit": rec["sub"], "author": rec["author"],
+                "title": rec["title"], "selftext": rec["body"], "permalink": rec["permalink"],
+                "created_utc": rec["created"], "distinguished": "moderator"}}]}}
+            entries = parse_reddit_json(data)
+            down = _Fetcher(fail="HTTP 503")
+            rc = RedditClient(down, _settings(REDDIT_INSTANCES="https://www.reddit.com",
+                                              REDDIT_FEED_TOKEN="0123456789abcdef0123456789abcdef01234567&user=example_user"))
+            rc.intake.now = NOW
+            with patch.object(rc, "_fetch_listing_on", new=AsyncMock(return_value=entries)) as legacy:
+                found = await rc.items(GAMES["nte"], schedule.wants(GAMES["nte"]), int(NOW) - 3600)
+            assert legacy.await_count == 1 and len(found) == 1 and found[0].official
+            assert schedule.extract(GAMES["nte"], found[0]).fields["program_ts"] == ts("2026-11-05T11:30:00")
+    asyncio.run(run())
+
+
 def test_schedule_nte_seed_post_edit_and_deduplicate():
     from test_smoke import ScriptedWebhook, make_ctx
 
@@ -428,6 +495,298 @@ def test_endfield_maintenance_seed_observe_start_live_once():
         assert not ctx.webhook.sends and not ctx.webhook.edits and not ctx.errors
 
 
+def test_real_reader_contract_through_schedule_adapter_with_bounded_requests():
+    from test_nte_candidate import article, listing
+
+    nte_path = "/en/article/news/gamenews/20260929/264409.html"
+    nte_title = "Ver. 1.4 Patch Notes"
+    listing_html = listing(article(nte_path, nte_title, "2026-09-29")) + \
+        '<ul class="pagination"><li><a href="#">1</a></li></ul>'
+    detail_html = ('<div class="articleContent"><p>NTE will undergo maintenance on '
+                   'September 30, 06:00 – 11:00 (UTC+8).</p>'
+                   '<p>● Maintenance Window: September 30, 2026, 06:00 – 11:00 (UTC+8)</p></div>')
+    etitle = "[Sanctuary of Ink] Version Update Notes"
+    timestamp = ts("2026-10-14T01:00:00")
+    erow = {"cid": "9560", "title": etitle, "displayTime": timestamp}
+    epage = {"code": 0, "data": {"current": 1, "pageSize": 20, "total": 1, "list": [erow]}}
+    edetail = {"code": 0, "data": {**erow, "data":
+        "■ Update & Maintenance TimeAsia Server: Oct. 15, 2026 at 06:00 – Oct. 15, 2026 at 12:00 (UTC+8)"
+        "Americas / Europe Server: Oct. 14, 2026 at 17:00 – Oct. 14, 2026 at 23:00 (UTC-5)"}}
+
+    class Fetcher:
+        def __init__(self):
+            self.calls = []
+            self.corrupt = False
+
+        async def get_text(self, url, **kw):
+            self.calls.append((url, kw))
+            if url.endswith("index.html"):
+                return listing_html
+            if url.endswith(nte_path):
+                return detail_html
+            raise AssertionError(url)
+
+        async def get_json(self, url, **kw):
+            self.calls.append((url, kw))
+            if url == endfield.BASE:
+                return epage
+            if url.endswith("/9560"):
+                return {"code": 0, "data": {**edetail["data"], "cid": "999"}} if self.corrupt else edetail
+            raise AssertionError(url)
+
+    async def run():
+        f = Fetcher()
+        n = await new_schedule.fetch_items(f, GAMES["nte"], schedule.wants(GAMES["nte"]),
+                                           ts("2026-09-28T00:00:00"), ts("2026-09-30T00:00:00"))
+        assert len(f.calls) == 5 and all(call[1]["allow_redirects"] is False for call in f.calls)
+        assert len(n) == 1 and n[0].published_ts == 0 and n[0].reference_ts == ts("2026-09-29T00:00:00")
+        assert schedule.extract(GAMES["nte"], n[0]).fields["maint_start_ts"] == ts("2026-09-29T22:00:00")
+        f = Fetcher()
+        e = await new_schedule.fetch_items(f, GAMES["endfield"], schedule.wants(GAMES["endfield"]),
+                                           timestamp - 3600, timestamp + 3600)
+        assert len(f.calls) == 3 and all(call[1]["allow_redirects"] is False for call in f.calls)
+        assert len(e) == 1 and schedule.extract(GAMES["endfield"], e[0]).fields["maint_start_ts"] == ts("2026-10-14T22:00:00")
+        f = Fetcher()
+        f.corrupt = True
+        assert await new_schedule.fetch_items(f, GAMES["endfield"], schedule.wants(GAMES["endfield"]),
+                                               timestamp - 3600, timestamp + 3600) is None
+        assert len(f.calls) == 3
+    asyncio.run(run())
+
+
+def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
+    from test_nte_candidate import article, listing
+    from test_smoke import HOOK
+
+    from gamexpress import runner
+    from gamexpress.config import load_settings
+    from gamexpress.discord import SendResult
+
+    npath = "/en/article/news/gamenews/20261109/264948.html"
+    ntitle = "Version 1.5 [Once Upon a Glitched Call] Patch Notes"
+    etitle = "[Sanctuary of Ink] Version Pre-Download & Update Notice"
+    pub = ts("2026-11-09T00:00:00")
+    start = ts("2026-11-10T22:00:00")
+    done = ts("2026-11-11T02:00:00")
+    state = {"stage": 0}
+    class Fetcher:
+        def __init__(self, *args, **kwargs):
+            self.calls = []
+        def summary(self):
+            return "offline"
+        async def verify_media(self, url):
+            self.calls.append(url)
+            return True
+        async def get_text(self, url, **kw):
+            self.calls.append(url)
+            if url.endswith("index.html"):
+                path, title, day = ((npath, ntitle, "2026-11-09") if state["stage"] >= 2 else
+                                    ("/en/article/news/gamenews/20261001/12345.html", "General News", "2026-10-01"))
+                return listing(article(path, title, day)) + '<ul class="pagination"><li><a href="#">1</a></li></ul>'
+            if url.endswith(npath):
+                return ('<div class="articleContent"><p>NTE will undergo maintenance on Nov 11, '
+                        '06:00 – 11:00 (UTC+8).</p><p>● Maintenance Period: Nov 11, 2026, '
+                        '06:00 – 11:00 (UTC+8)</p></div>')
+            raise AssertionError(url)
+        async def get_json(self, url, **kw):
+            self.calls.append(url)
+            row = {"cid": "1234", "title": etitle, "displayTime": pub}
+            if url == endfield.BASE:
+                rows = [row] if state["stage"] >= 2 else []
+                return {"code": 0, "data": {"current": 1, "pageSize": 20, "total": len(rows), "list": rows}}
+            if url.endswith("/1234"):
+                text = ("Pre-download for the [Sanctuary of Ink] version is now available."
+                        "▼// Version Maintenance TimeAsia Server: Nov. 11, 2026 at 06:00 – Nov. 11, 2026 at 11:00 (UTC+8)"
+                        "Americas / Europe Server: Nov. 10, 2026 at 17:00 – Nov. 10, 2026 at 22:00 (UTC-5)▼// How to Update")
+                return {"code": 0, "data": {**row, "data": text}}
+            raise AssertionError(url)
+    class X:
+        def __init__(self, *args):
+            self.reachable = {"nte_gl", "akendfield"}
+            self.avatars = {}
+        async def program_tweet(self, game, version):
+            return None
+        async def items(self, game, want, since):
+            if state["stage"] == 1:
+                text = ("Version 1.5 Preview Special Program airs November 5, 2026 at 19:30 (UTC+8)."
+                        if game.key == "nte" else
+                        "Arknights: Endfield [Sanctuary of Ink] Version Preview Special Program goes live on "
+                        "November 5, 2026 at 19:30 (UTC+8).")
+                post = item(game.key, "", text, published="2026-11-02T00:00:00")
+                post.url = f"https://x.com/{game.x_accounts[0]}/status/123456789"
+                post.images = [f"https://pbs.twimg.com/media/{game.key}.jpg"]
+                return [post]
+            if state["stage"] == 4:
+                title = ("Version 1.5 Maintenance Completion Notice" if game.key == "nte" else
+                         "[Sanctuary of Ink] Version Update Completion Notice")
+                return [item(game.key, title, "Update maintenance has been completed.",
+                             published="2026-11-11T02:00:00")]
+            return []
+    class Hook:
+        def __init__(self, *args, **kwargs):
+            self.sends, self.edits = [], []
+            self.unconfirmed_post = False
+        async def send(self, url, payload, **kwargs):
+            self.sends.append((url, payload))
+            return SendResult(True, 200, message_id=f"msg-{state['stage']}-{len(self.sends)}")
+        async def edit(self, url, mid, payload):
+            self.edits.append((url, mid, payload))
+            return SendResult(True, 200)
+    games = {k: replace(GAMES[k], enabled=True, codes={**GAMES[k].codes, "codes_only": False})
+             for k in ("nte", "endfield")}
+    with tempfile.TemporaryDirectory() as tmp:
+        opts = {"STATE_PATH": str(Path(tmp) / "state.json"), "ONLY": "schedule,maintenance", "NEWS_ENABLED": "0",
+                "MAINTENANCE_GAMES": "nte,endfield", "DISCORD_WEBHOOK_SCHEDULE": HOOK,
+                "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK + "-nte", "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": HOOK + "-end",
+                "REDDIT_ENABLED": "0", "COUNTDOWN_ESTIMATES": "0", "PROGRAM_MEDIA": "0", "BANNER_FEED": "0",
+                "BANNER_SEARCH": "0", "BANNER_CALENDAR": "0", "GACHA_WIKI": "0"}
+        settings = load_settings(opts)
+        async def step(stage, now):
+            state["stage"] = stage
+            with patch.object(runner, "Fetcher", Fetcher), patch.object(runner, "XClient", X), \
+                 patch.object(runner, "WebhookClient", Hook), patch.object(runner.time, "time", return_value=now):
+                ctx = await runner.run_once(settings, games_all=games, overrides={}, session=object())
+            assert not ctx.errors, ctx.errors
+            assert not ctx.warnings, ctx.warnings
+            return ctx
+        seed = asyncio.run(step(0, ts("2026-11-01T00:00:00")))
+        assert not seed.webhook.sends and all(seed.state.is_bootstrapped("schedule", k) for k in games)
+        programs = asyncio.run(step(1, ts("2026-11-02T01:00:00")))
+        assert len(programs.webhook.sends) == 2 and all(u == HOOK for u, _ in programs.webhook.sends)
+        articles = asyncio.run(step(2, pub + 3600))
+        assert len(articles.webhook.edits) == 2 and len(articles.webhook.sends) == 1
+        assert articles.webhook.sends[0][0].endswith("-end") and "Pre-Load Started" in json.dumps(articles.webhook.sends[0][1])
+        ncard = next(p for _, _, p in articles.webhook.edits if "Neverness" in json.dumps(p))
+        assert "Pre-Install" not in json.dumps(ncard)
+        began = asyncio.run(step(3, start + 60))
+        assert len(began.webhook.sends) == 2 and all("Maintenance Started" in json.dumps(p) for _, p in began.webhook.sends)
+        for key, ver in (("nte", "1.5"), ("endfield", "name:Sanctuary of Ink")):
+            sent = next(p for url, p in began.webhook.sends if url.endswith("-nte" if key == "nte" else "-end"))
+            assert f"https://pbs.twimg.com/media/{key}.jpg?name=orig" in json.dumps(sent)
+            assert began.state.maintenance_record(key)["versions"][ver]["maintenance"]["media_tier"] == 4
+        reopened = asyncio.run(step(4, done + 60))
+        assert len(reopened.webhook.sends) == 2 and all("Servers Live" in json.dumps(p) for _, p in reopened.webhook.sends)
+        assert all(p["allowed_mentions"] == {"parse": []} for _, p in reopened.webhook.sends)
+        assert len(reopened.webhook.edits) == 2
+        again = asyncio.run(step(4, done + 120))
+        assert not again.webhook.sends and not again.webhook.edits
+
+
+def test_nte_real_ver_patch_and_mid_version_maintenance_guard():
+    g = GAMES["nte"]
+    body = ('NTE will undergo maintenance on September 30, 06:00 – 11:00 (UTC+8).\n'
+            '● Maintenance Window: September 30, 2026, 06:00 – 11:00 (UTC+8)\n'
+            '● New Limited S-Class Character: Blackbird\n'
+            'Available: September 30 (after update) – October 21, 05:59 (UTC+8)\n'
+            'Board Details: The "Foretold Finale" Limited Board features S-class character Blackbird, '
+            'alongside A-class characters Mint, Edgar, and Adler.\n'
+            '● Limited S-Class Character Lacrimosa Returns\n'
+            'Available: September 30 (after update) – October 21, 05:59 (UTC+8)\n'
+            'Board Details: The "Fading Reverie" Limited Board features S-class character Lacrimosa, '
+            'alongside A-class characters Mint, Edgar, and Adler.')
+    title = "Ver. 1.4 「For Whom the Verses Mourn」 Patch Notes"
+    post = item("nte", title, body, source="nte", published="2026-09-29T00:00:00")
+    assert schedule.wants(g)(title)
+    extracts = schedule.extract_all(g, post)
+    assert [(e.kind, e.version) for e in extracts] == [("maintenance", "1.4"), ("banner", "1.4")]
+    assert extracts[1].fields["banner_five"] == ["Blackbird", "Lacrimosa"]
+    first = item("nte", 'Version 1.1 "Dreamwalk Corridor" Update Notes',
+                 "NTE will undergo version maintenance on June 3, 2026 from 06:00 to 11:00 (UTC+8).\n"
+                 "[Maintenance & Compensation]\n● Duration: June 3, 2026, 06:00–11:00 (UTC+8)",
+                 source="nte", published="2026-06-02T00:00:00")
+    assert schedule.wants(g)(first.title) and schedule.extract(g, first).version == "1.1"
+    mid = item("nte", "Server Maintenance Notice: October 21",
+               "NTE will undergo maintenance on October 21, from 06:00 to 11:00 (UTC+8). "
+               "Eligibility: Appraisers who have created a character and unlocked the Mail feature before Version 1.4 ends.",
+               source="nte", published="2026-10-19T00:00:00")
+    assert schedule.extract(g, mid) is None
+    assert schedule.extract_all(g, mid) == []
+
+
+def test_nte_midversion_board_requires_explicit_previous_locked_phase():
+    g = GAMES["nte"]
+    start_notes = item("nte", "Ver. 1.4 Patch Notes",
+                       "NTE will undergo maintenance on September 30, 06:00 – 11:00 (UTC+8).\n"
+                       "● New Limited S-Class Character: Blackbird\n"
+                       "Available: September 30 (after update) – October 21, 05:59 (UTC+8)\n"
+                       'Board Details: The "Foretold Finale" Limited Board features S-class character Blackbird, '
+                       "alongside A-class characters Mint, Edgar, and Adler.",
+                       source="nte", published="2026-09-29T00:00:00")
+    mid = item("nte", "Server Maintenance Notice: October 21",
+               "NTE will undergo maintenance on October 21, from 06:00 to 11:00 (UTC+8).\n"
+               '※ Blackbird\'s "Foretold Finale" Limited Board is available until October 21, 2026, 05:59 (UTC+8).\n'
+               "[Maintenance & Compensation]\n● Duration: October 21, 2026, 06:00 – 11:00 (UTC+8)\n"
+               "Eligibility: Appraisers who have created a character and unlocked the Mail feature before Version 1.4 ends.\n"
+               "● New Limited S-Class Character: Akane Rin\n"
+               "Available: October 21 (after update) – November 11, 05:59 (UTC+8)\n"
+               'Board Details: The "Dazzling Star" Limited Board features S-class character Akane Rin, '
+               "alongside A-class characters Haniel, Aurelia, and Skia.",
+               source="nte", published="2026-10-19T00:00:00")
+    assert schedule.extract(g, mid) is None  # do not overwrite launch maintenance
+    es = schedule.extract_all(g, mid)
+    assert len(es) == 1 and es[0].kind == "banner" and es[0].version == "1.4"
+    record = {}
+    initial = schedule.merge(g, "1.4", schedule.extract_all(g, start_notes), record, {}, {}, mid.published_ts, [])
+    record["data"] = initial
+    merged = schedule.merge(g, "1.4", es, record, {}, {}, mid.published_ts, [])
+    assert merged["maint_start_ts"] == initial["maint_start_ts"]
+    assert merged["banners"]["phase2"] == ["Akane Rin"]
+    assert merged["banners"]["phase2_4"] == ["Haniel", "Aurelia", "Skia"]
+    unanchored = schedule.merge(g, "1.4", es, {}, {}, {}, mid.published_ts, [])
+    assert not (unanchored.get("banners") or {}).get("phase2")
+    mismatch = replace(mid, text=mid.text.replace("Blackbird's", "Linko's"))
+    assert not schedule.merge(g, "1.4", schedule.extract_all(g, mismatch), record, {}, {},
+                              mid.published_ts, []).get("banners", {}).get("phase2")
+    assert not schedule.extract_all(g, replace(mid, text=mid.text.replace("October 21 (after update)", "October 22 (after update)")))
+
+
+def test_endfield_update_notes_separate_chartered_and_refactor_banners():
+    from gamexpress.textutil import news_blocks
+
+    raw = ("Welcome to the new version, [Sanctuary of Ink]!▼// Maintenance Update & Compensation Details"
+           "■ Update & Maintenance TimeAsia Server: Oct. 15, 2026 at 06:00 – Oct. 15, 2026 at 12:00 (UTC+8)"
+           "Americas / Europe Server: Oct. 14, 2026 at 17:00 – Oct. 14, 2026 at 23:00 (UTC-5)"
+           "■ Maintenance Update & Bug Fix Compensation Details· Update & Maintenance Compensation: [Oroberyl]×900"
+           "· Bug Fix Compensation: [Oroberyl]×900▼// New Version Content■ New Headhunting Events and Issues"
+           "1. [Rejuvenation] Chartered Headhunting· Availability: After [Sanctuary of Ink] version update – Nov. 5, 2026 at 11:59 (server time)"
+           "· Headhunting Details: [Rejuvenation] Chartered Headhunting features the Rate-UP 6★ operator [Si]. "
+           "6★ operators that may appear include: Si / Typhoeus / Liino."
+           "2. [Seal of Jade] Arsenal Issue Open· Issue Details: Rate-UP 6★ weapon [Jade Vessel]."
+           "3. [Ancestral Spring] RE-Factor Headhunting #1· Availability: Oct. 29, 2026 at 12:00 – Nov. 19, 2026 at 11:59 (server time)"
+           "· Headhunting Details: [Ancestral Spring] RE-Factor #1 Headhunting features the Rate-UP 6★ operator [Tangtang]."
+           "4. [Other Issue] RE-Factor Issue #1 Open· Issue Details: Rate-UP 6★ weapon [Brigand]."
+           "5. [The Hearth Fire] Chartered Headhunting· Availability: Nov. 5, 2026 at 12:00 (server time) – Before version update and maintenance"
+           "· Headhunting Details: [The Hearth Fire] Chartered Headhunting features the Rate-UP 6★ operator [Argent Flow]."
+           "■ New Events1. [Other] Narrative Event· Rate-UP 6★ operator [Ember].")
+    post = item("endfield", "[Sanctuary of Ink] Version Update Notes", "", source="endfield",
+                published="2026-10-14T01:00:00")
+    post.article_blocks = news_blocks(raw)
+    post = new_schedule._normalize(post)
+    g = GAMES["endfield"]
+    assert schedule.wants(g)(post.title)
+    extracts = schedule.extract_all(g, post)
+    schedule.assign_endfield_identities(g, extracts, {})
+    assert [e.kind for e in extracts] == ["maintenance", "banner", "banner", "banner"]
+    assert all(e.version == "name:Sanctuary of Ink" for e in extracts)
+    assert extracts[0].fields["compensation"] == "Oroberyl ×900"
+    assert [e.fields.get("banner_five") for e in extracts[1:]] == [["Si"], ["Argent Flow"], ["Tangtang"]]
+    data = schedule.merge(g, "name:Sanctuary of Ink", extracts, {}, {}, {}, ts("2026-10-14T02:00:00"), [])
+    assert data["banners"]["phase1"] == ["Si"] and data["banners"]["phase2"] == ["Argent Flow"]
+    assert data["banners"]["special"] == {"RE-Factor — Ancestral Spring": ["Tangtang"]}
+    rendered = cards.banners_block(g, data)
+    assert "Chartered Headhunting: Si" in rendered and "RE-Factor — Ancestral Spring: Tangtang" in rendered
+    assert "5-Star Operators" not in rendered and "Typhoeus" not in rendered and "Jade Vessel" not in rendered
+    unrelated = replace(post, text=post.text.replace("[Rejuvenation] Chartered Headhunting features", "[Other] Chartered Headhunting features"))
+    assert not [e for e in schedule.extract_all(g, unrelated) if e.fields.get("banner_phase") == 1]
+
+
+def test_new_games_omit_preload_without_evidence():
+    for game in (GAMES["nte"], GAMES["endfield"]):
+        assert "Pre-Install" not in cards.maintenance_block(game, {})
+        assert "Pre-Install" in cards.maintenance_block(game, {"preinstall_ts": ts("2026-11-23T00:00:00")})
+    assert "Pre-Install" in cards.maintenance_block(GAMES["genshin"], {})
+
+
 def test_nte_same_day_conflicting_timing_never_depends_on_listing_order():
     g = GAMES["nte"]
     day = ts("2026-11-09T00:00:00")
@@ -449,6 +808,93 @@ def test_nte_same_day_conflicting_timing_never_depends_on_listing_order():
     rec["data"] = original
     retained = schedule.merge(g, "1.5", [b], rec, {}, {}, day, [])
     assert retained["maint_start_ts"] == original["maint_start_ts"]
+    assert retained["nte_timing_hold_day"] == day
+    assert "Timing held" in cards.maintenance_block(g, retained)
+    assert str(original["maint_start_ts"]) not in cards.maintenance_block(g, retained)
+
+
+def test_endfield_disagreeing_regions_hold_across_outage_until_newer_notice():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    key = "name:Sanctuary of Ink"
+    start = ts("2026-10-14T22:00:00")
+    good = item("endfield", "[Sanctuary of Ink] Version Update Notes",
+                "Asia Server: Oct. 15, 2026 at 06:00 – Oct. 15, 2026 at 12:00 (UTC+8)\n"
+                "Americas / Europe Server: Oct. 14, 2026 at 17:00 – Oct. 14, 2026 at 23:00 (UTC-5)",
+                source="endfield", published="2026-10-12T00:00:00")
+    bad = replace(good, id="bad", published_ts=good.published_ts + 3600,
+                  text=good.text.replace("23:00 (UTC-5)", "22:00 (UTC-5)"))
+    opts = {"ONLY": "maintenance", "MAINTENANCE_GAMES": "endfield", "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def ctx_at(now, items, sends=()):
+            ctx = make_ctx(path, items={"endfield": items}, now=now, **opts)
+            ctx.games = [GAMES["endfield"]]
+            ctx.webhook = ScriptedWebhook([], list(sends))
+            return ctx
+        ctx = ctx_at(good.published_ts + 60, [good])
+        asyncio.run(maintenance.run(ctx))
+        assert ctx.state.maintenance_record("endfield")["versions"][key]["timing_notice"]["start_ts"] == start
+        ctx.state.save()
+        ctx = ctx_at(bad.published_ts + 60, [bad])
+        asyncio.run(maintenance.run(ctx))
+        state = ctx.state.maintenance_record("endfield")["versions"][key]
+        assert state["endfield_regional_hold_ts"] == bad.published_ts and not ctx.webhook.sends
+        assert any("unresolved regional" in warning for warning in ctx.warnings)
+        ctx.state.save()
+        ctx = ctx_at(start + 60, [])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and ctx.state.maintenance_record("endfield")["versions"][key]["endfield_regional_hold_ts"]
+        ctx.state.save()
+        corrected = replace(good, id="corrected", published_ts=bad.published_ts + 3600)
+        ctx = ctx_at(start + 120, [bad, corrected], [SendResult(True, 200, message_id="m")])
+        asyncio.run(maintenance.run(ctx))
+        state = ctx.state.maintenance_record("endfield")["versions"][key]
+        assert "endfield_regional_hold_ts" not in state and state["timing_notice"]["ts"] == corrected.published_ts
+        assert len(ctx.webhook.sends) == 1 and "Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+
+
+def test_nte_conflicting_day_holds_maintenance_across_outage_until_newer_notice():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    first_day = ts("2026-11-09T00:00:00")
+    start = ts("2026-11-10T22:00:00")
+    def notice(clock, day=first_day):
+        post = item("nte", "Version 1.5 Patch Notes",
+                    f"NTE will undergo maintenance on Nov 11, {clock} – 11:00 (UTC+8).", source="nte")
+        return replace(post, published_ts=0, reference_ts=day)
+    opts = {"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte", "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def ctx_at(now, items, sends=()):
+            ctx = make_ctx(path, items={"nte": items}, now=now, **opts)
+            ctx.games = [GAMES["nte"]]
+            ctx.webhook = ScriptedWebhook([], list(sends))
+            return ctx
+        ctx = ctx_at(first_day + 3600, [notice("06:00")])
+        asyncio.run(maintenance.run(ctx))
+        assert ctx.state.maintenance_record("nte")["versions"]["1.5"]["timing_notice"]["start_ts"] == start
+        ctx.state.save()
+        ctx = ctx_at(first_day + 7200, [notice("07:00")])
+        asyncio.run(maintenance.run(ctx))
+        state = ctx.state.maintenance_record("nte")["versions"]["1.5"]
+        assert state["nte_timing_hold_day"] == first_day and not ctx.webhook.sends
+        assert any("timing held" in warning for warning in ctx.warnings)
+        ctx.state.save()
+        ctx = ctx_at(start + 60, [])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and ctx.state.maintenance_record("nte")["versions"]["1.5"]["nte_timing_hold_day"] == first_day
+        ctx.state.save()
+        next_day = first_day + 86400
+        ctx = ctx_at(start + 120, [notice("06:00", next_day)], [SendResult(True, 200, message_id="m")])
+        asyncio.run(maintenance.run(ctx))
+        state = ctx.state.maintenance_record("nte")["versions"]["1.5"]
+        assert "nte_timing_hold_day" not in state and state["timing_notice"]["ts"] == next_day
+        assert len(ctx.webhook.sends) == 1 and "Maintenance Started" in json.dumps(ctx.webhook.sends[0])
 
 
 def test_nte_day_only_completion_requires_an_explicit_dated_clock():

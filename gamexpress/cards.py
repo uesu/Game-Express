@@ -351,19 +351,31 @@ def banners_block(game: Game, d: dict) -> str:
             notes.append(f"※ {label}: {names(who, disp)}")
     if notes:
         lines += ["", *notes]
-    four = game.card.four_star_label
-    lines += ["", f"✦ First Half/Phase: {names(b.get('phase1'), disp)}",
-              f"- {four}: {names(b.get('phase1_4'), disp)}", "",
-              f"✦ Second Half/Phase: {names(b.get('phase2'), disp)}",
-              f"- {four}: {names(b.get('phase2_4'), disp)}"]
+    if game.key == "endfield":
+        # Chartered and RE-Factor have distinct schedules; the numbered lines
+        # describe only the Chartered notices, while RE-Factor is listed above.
+        lines += ["", f"✦ First Chartered Headhunting: {names(b.get('phase1'), disp)}",
+                  f"✦ Second Chartered Headhunting: {names(b.get('phase2'), disp)}"]
+    else:
+        four = game.card.four_star_label
+        lines += ["", f"✦ First Half/Phase: {names(b.get('phase1'), disp)}",
+                  f"- {four}: {names(b.get('phase1_4'), disp)}", "",
+                  f"✦ Second Half/Phase: {names(b.get('phase2'), disp)}",
+                  f"- {four}: {names(b.get('phase2_4'), disp)}"]
     return "\n".join(lines)
 
 
 def maintenance_block(game: Game, d: dict) -> str:
     lines = [f"**{game.card.maintenance_heading}**", ""]
     pre, start, end = d.get("preinstall_ts"), d.get("maint_start_ts"), d.get("maint_end_ts")
+    held = ((game.key == "nte" and bool(d.get("nte_timing_hold_day"))) or
+            (game.key == "endfield" and bool(d.get("endfield_regional_hold_ts"))))
+    if held:
+        pre = start = end = None
+    show_pre = bool(pre) or game.key not in ("nte", "endfield")
     if game.card.maintenance_style == "range":
-        lines.append(f"✦ Pre-Install: {discord_ts(pre, 'F')}")
+        if show_pre:
+            lines.append(f"✦ Pre-Install: {discord_ts(pre, 'F')}")
         if start and end:
             lines.append(f"✦ Maintenance: {discord_ts(start, 'f')} to {discord_ts(end, 't')}")
         elif start:
@@ -371,9 +383,12 @@ def maintenance_block(game: Game, d: dict) -> str:
         else:
             lines.append(f"✦ Maintenance: {TBA}")
     else:
-        lines += [f"✦ Pre-Install: {discord_ts(pre, 'F')}",
-                  f"✦ Start: {discord_ts(start, 'F')}",
-                  f"✦ End: {discord_ts(end, 'F')}"]
+        if show_pre:
+            lines.append(f"✦ Pre-Install: {discord_ts(pre, 'F')}")
+        lines += [f"✦ Start: {discord_ts(start, 'F')}", f"✦ End: {discord_ts(end, 'F')}"]
+    if held:
+        reason = "conflicting same-day official notices" if game.key == "nte" else "regional windows disagree or are incomplete"
+        lines.append(f"-# Timing held: {reason}")
     if d.get("compensation"):
         lines.append(f"✦ Compensation: {d['compensation']}")
     return "\n".join(lines)

@@ -35,6 +35,12 @@ def _normalize(item, reference_ts=0):
     text = _text(item)
     if not text or len(text) > MAX_TEXT:
         return None
+    if item.game == "endfield":
+        # The official API may concatenate adjacent sections without whitespace
+        # (e.g. `TimeAsia Server:` and `Issues1. [Banner]`). Insert delimiters
+        # only in this separate parser copy; Feature 3's article stays unchanged.
+        text = re.sub(r"(?<!\n)(?=(?:▼//|■|·|Asia\s+Server\s*:|"
+                      r"Americas\s*/\s*Europe\s+Server\s*:|(?<!\d)\d+\.\s*\[))", "\n", text, flags=re.I)
     images = list(item.images)
     if not images:
         images = [b.get("url") for b in item.article_blocks

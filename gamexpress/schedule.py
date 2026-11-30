@@ -392,7 +392,9 @@ def wants(game: Game):
     pats = program_patterns(game) + [MAINT_RE.pattern, DEFAULT_BANNER_RE] + game.banner_patterns + \
         [r"redemption\s+codes?|redeem\s+codes?|\bcodes?\s*[:：]"]
     if game.key == "nte":
-        pats.append(r"\bversion\s+\d+\.\d+\b[^\n]{0,100}\bpatch\s+notes\b")
+        pats.append(r"\b(?:version|ver\.?)\s+\d+\.\d+\b[^\n]{0,100}\b(?:patch|update)\s+notes\b")
+    elif game.key == "endfield":
+        pats.append(r"\bversion\s+update\s+notes\b")
     rx = re.compile("|".join(f"(?:{p})" for p in pats), re.I)
     return lambda text: bool(rx.search(text or ""))
 
@@ -409,9 +411,11 @@ def classify(game: Game, item: Item) -> str | None:
     # though their title is only "Version 1.5 [...] Patch Notes". Require an
     # official item and maintenance in the opening, not an arbitrary event patch.
     nte_patch = (game.key == "nte" and item.official
-                 and re.search(r"\bversion\s+\d+\.\d+\b[^\n]{0,100}\bpatch\s+notes\b", title_str, re.I)
-                 and re.search(r"\b(?:undergo|undergoing|begin|start)\s+maintenance\b", lead, re.I))
-    if not is_subsys_maint and (nte_patch or MAINT_RE.search(title_str) or (item.source == "x" and MAINT_RE.search(lead))):
+                 and re.search(r"\b(?:version|ver\.?)\s+\d+\.\d+\b[^\n]{0,100}\b(?:patch|update)\s+notes\b", title_str, re.I)
+                 and re.search(r"\b(?:undergo|undergoing|begin|start)\s+(?:version\s+|server\s+)?maintenance\b", lead, re.I))
+    endfield_patch = (game.key == "endfield" and item.official
+                      and re.search(r"\bversion\s+update\s+notes\b", title_str, re.I))
+    if not is_subsys_maint and (nte_patch or endfield_patch or MAINT_RE.search(title_str) or (item.source == "x" and MAINT_RE.search(lead))):
         return "maintenance"
     if not is_subsys_maint and maintenance_completed(item):
         return "maintenance"
@@ -573,6 +577,14 @@ def extract_maintenance(item: Item) -> dict:
         # A completion post may quote the window it just closed; those are not a new schedule.
         return extract_completion(item, completed)
     f: dict = extract_labelled(text, ref)   # labelled values win; the loop only setdefaults
+    if item.game == "nte" and item.official:
+        # Earlier publisher notes label the first line merely `Duration` under
+        # [Maintenance & Compensation], not `Maintenance Period`.
+        section = re.search(r"\[Maintenance\s*&\s*Compensation\]\s*(?:●\s*)?Duration\s*:\s*([^\n]+)", text, re.I)
+        ranges = find_time_ranges(section.group(1), ref) if section else []
+        if len(ranges) == 1:
+            f.setdefault("maint_start_ts", ranges[0][0])
+            f.setdefault("maint_end_ts", ranges[0][1])
     for s in sentences(text):
         extension = MAINT_EXTEND_RE.search(s)
         if extension:
@@ -617,9 +629,10 @@ def extract_maintenance(item: Item) -> dict:
         west = re.search(r"\bAmericas\s*/\s*Europe\s+Server\s*:", text, re.I)
         if asia or west:
             ar = find_time_ranges(text[asia.end():west.start()], ref) if asia and west and asia.end() < west.start() else []
-            wr = find_time_ranges(text[west.end():].split("▼", 1)[0], ref) if west else []
+            wr = find_time_ranges(re.split(r"▼//|■", text[west.end():], maxsplit=1)[0], ref) if west else []
             if len(ar) == len(wr) == 1 and ar[0] == wr[0]:
                 f["maint_start_ts"], f["maint_end_ts"] = ar[0]
+                f["regional_windows_agree"] = True
             else:
                 f.pop("maint_start_ts", None)
                 f.pop("maint_end_ts", None)
@@ -684,8 +697,9 @@ def extract_maintenance(item: Item) -> dict:
             f["compensation"] = comp
     if item.game == "endfield":
         comp = re.search(
-            r"\bUpdate\s*&\s*Maintenance\s+Compensation\b[\s\S]{0,150}?"
-            r"Compensation\s+Details\s*:\s*\[([^\]\n]{2,40})\]\s*[×x]\s*([\d,]+)", text, re.I)
+            r"\bUpdate\s*&\s*Maintenance\s+Compensation\b\s*"
+            r"(?::\s*|[\s\S]{0,150}?Compensation\s+Details\s*:\s*)"
+            r"\[([^\]\n]{2,40})\]\s*[×x]\s*([\d,]+)", text, re.I)
         if comp:
             f["compensation"] = f"{comp.group(1).strip()} ×{comp.group(2)}"
     if item.images:
@@ -888,9 +902,9 @@ def extract_banner(item: Item) -> dict:
 
 _ENDFIELD_RATEUP = re.compile(
     r"(?:Rate[- ]?UP\s+6\s*[★⭐]\s+operator\s+\[([^\]\n]{1,60})\]|"
-    r"6\s*[★⭐]\s+operator\s+\[([^\]\n]{1,60})\]\s+is\s+Rate[- ]?UP)", re.I)
+    r"6\s*[★⭐]\s+operator\s+\[([^\]\n]{1,60})\]\s+is\s+(?:on\s+)?Rate[- ]?UP)", re.I)
 _ENDFIELD_BANNER_VERSION = re.compile(
-    r"\bAvailability\s*:\s*(?:opens\s+)?after\s+\[([^\]\n]{2,80})\]\s+version\s+update\b", re.I)
+    r"\bAvailability\s*:\s*(?:opens\s+)?after\s+\[([^\]\n]{2,80})\]\s+version\s+(?:update|release)\b", re.I)
 
 
 def _extract_endfield_banner(item: Item) -> dict:
@@ -904,6 +918,65 @@ def _extract_endfield_banner(item: Item) -> dict:
         return {}  # a server-time date alone does not prove which version or phase
     return {"banner_five": list(matches), "banner_four": [], "banner_four_unsure": False,
             "banner_phase": 1, "version_name": association.group(1).strip()}
+
+
+_ENDFIELD_UPDATE_TITLE = re.compile(r"^\s*\[([^\]\n]{2,80})\]\s+version\s+update\s+notes\b", re.I)
+_ENDFIELD_SECTION = re.compile(r"(?<!\d)\d+\.\s*\[([^\]\n]{1,100})\]\s+"
+                               r"(Chartered\s+Headhunting|RE-Factor\s+Headhunting(?:\s*#\d+)?)\b", re.I)
+_ENDFIELD_ANY_SECTION = re.compile(r"(?<!\d)\d+\.\s*\[[^\]\n]{1,100}\]|■|▼//", re.I)
+
+
+def _endfield_update_banners(item: Item) -> list[Extract]:
+    """Read explicitly rate-up operators from the publisher's numbered update sections.
+
+    Chartered banners and RE-Factor banners have separate schedules. Do not use
+    operator-pool lists, weapons, or assume a RE-Factor shares the Chartered phase.
+    """
+    title = _ENDFIELD_UPDATE_TITLE.search(item.title or "")
+    if not item.official or not title:
+        return []
+    version_name = title.group(1).strip()
+    text = item.text or ""
+    head = re.search(r"\bNew\s+Headhunting\s+Events\s+and\s+Issues\b", text, re.I)
+    if not head:
+        return []
+    text = text[head.end():]
+    end = re.search(r"■\s*New\s+Events\b|▼//", text, re.I)
+    if end:
+        text = text[:end.start()]
+    found = []
+    for section in _ENDFIELD_SECTION.finditer(text):
+        stop = _ENDFIELD_ANY_SECTION.search(text, section.end())
+        body = text[section.end():stop.start() if stop else len(text)]
+        rateups = {_clean_name(m.group(1) or m.group(2)) for m in _ENDFIELD_RATEUP.finditer(body)}
+        if len(rateups) != 1 or not all(plausible_name(n) for n in rateups):
+            continue
+        # The rate-up must be stated as details for this exact banner, not a
+        # quoted operator appearing later in an unrelated description.
+        details = re.search(r"\bHeadhunting\s+Details\s*:\s*\[([^\]\n]+)\]", body, re.I)
+        if not details or details.group(1).strip().casefold() != section.group(1).strip().casefold():
+            continue
+        availability = re.search(r"\bAvailability\s*:\s*([^·\n]{1,250})", body, re.I)
+        if not availability:
+            continue
+        association = _ENDFIELD_BANNER_VERSION.search("Availability: " + availability.group(1))
+        first = bool(association and association.group(1).strip().casefold() == version_name.casefold())
+        before_update = bool(re.search(r"\bbefore\s+(?:the\s+)?(?:next\s+)?version\s+update\s+and\s+maintenance\b",
+                                       availability.group(1), re.I))
+        found.append((section.group(1).strip(), section.group(2).lower(), next(iter(rateups)), first, before_update))
+    chartered = [row for row in found if row[1].startswith("chartered")]
+    out = []
+    if len(chartered) in (1, 2) and chartered[0][3] and (len(chartered) == 1 or chartered[1][4]):
+        for phase, row in enumerate(chartered, 1):
+            out.append(Extract(item=item, kind="banner", version=None,
+                               fields={"banner_five": [row[2]], "banner_four": [], "banner_phase": phase,
+                                       "banner_four_unsure": False, "version_name": version_name}))
+    for banner_name, family, operator, _, _ in found:
+        if family.startswith("re-factor"):
+            out.append(Extract(item=item, kind="banner", version=None,
+                               fields={"banner_five": [operator], "banner_special": f"RE-Factor — {banner_name}",
+                                       "version_name": version_name}))
+    return out
 
 
 def extract(game: Game, item: Item) -> Extract | None:
@@ -921,11 +994,20 @@ def extract(game: Game, item: Item) -> Extract | None:
         if vn:
             fields["version_name"] = vn
     elif kind == "maintenance":
+        if (game.key == "nte" and item.official and not maintenance_completed(item)
+                and not re.search(r"\b(?:version|ver\.?)\s+\d+\.\d+\b[^\n]{0,100}\b(?:patch|update)\s+notes\b",
+                                  item.title or "", re.I)
+                and re.search(r"\bbefore\s+(?:the\s+)?version\s+\d+\.\d+\s+ends\b", item.full[:5000], re.I)):
+            # NTE's publisher also schedules maintenance INSIDE an existing
+            # version (e.g. Oct 21 in v1.4). It must not replace that version's
+            # launch window or be posted as a new version's maintenance.
+            return None
         fields = extract_maintenance(item)
         if (
             not fields.get("maint_start_ts")
             and not fields.get("preinstall_ts")
             and not fields.get("preinstall_available")
+            and not fields.get("regional_windows_unresolved")
             and not (fields.get("maint_extended") and fields.get("maint_end_ts"))
             and not fields.get("maint_postponed")
             and not fields.get("maint_completed_ts")
@@ -944,6 +1026,53 @@ _NTE_BOARD = re.compile(
     r"A[-\s]class\s+characters\s+([^.;\n]{1,100})", re.I)
 
 
+def _nte_midversion_board(item: Item) -> list[Extract]:
+    """Accept the publisher's mid-version board only with an explicit transition.
+
+    A maintenance notice that says the current version has not ended is not
+    that version's launch maintenance. Preserve the board as a candidate; merge
+    requires its ending board's operator to match the locked phase-one roster.
+    """
+    if not item.official or item.source != "nte" or not re.search(r"\bmaintenance\b", item.title or "", re.I):
+        return []
+    version = re.search(r"\bbefore\s+(?:the\s+)?version\s+(\d+\.\d+)\s+ends\b", item.full, re.I)
+    previous = re.search(
+        r"(?:^|\n)\s*(?:※\s*)?(?:the\s+current\s+)?([A-Za-z][A-Za-z -]{0,40})['’]s\s+"
+        r'["“][^"”\n]+["”]\s+Limited\s+Board\s+(?:is\s+)?(?:available\s+until|ends?\s+on)\s+([^\n]+)',
+        item.text or "", re.I)
+    if not version or not previous:
+        return []
+    start = extract_maintenance(item).get("maint_start_ts")
+    prior_times = find_datetimes(previous.group(2), item.published_ts or item.reference_ts or None)
+    if not start or len(prior_times) != 1 or not (0 <= start - prior_times[0].ts <= 2 * 3600):
+        return []
+    leads, fours = [], None
+    for match in _NTE_BOARD.finditer(item.text or ""):
+        before = (item.text or "")[max(0, match.start() - 450):match.start()]
+        section = re.split(r"\b(?:New|Limited|Returning)\s+(?:Limited\s+)?S[-\s]Class\s+(?:Character|Arc)\b",
+                           before, flags=re.I)[-1]
+        available = re.search(r"\b(?:Available|Availability)\s*:\s*([A-Za-z]+\.?\s+\d{1,2})\s*"
+                              r"\(after\s+(?:the\s+)?update\)", section, re.I)
+        dates = find_datetimes(f"{available.group(1)} 00:00 (UTC+8)", item.published_ts or item.reference_ts or None) if available else []
+        if len(dates) != 1 or datetime.fromtimestamp(dates[0].ts, timezone(timedelta(hours=8))).date() != \
+                datetime.fromtimestamp(start, timezone(timedelta(hours=8))).date():
+            continue
+        lead = _clean_name(match.group(1))
+        names = [_clean_name(n) for n in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", match.group(2), flags=re.I)]
+        if not plausible_name(lead) or not names or any(not plausible_name(n) for n in names):
+            continue
+        if fours is not None and not _same_names(fours, names):
+            return []
+        fours = names
+        if lead not in leads:
+            leads.append(lead)
+    if not leads or not fours:
+        return []
+    return [Extract(item=item, kind="banner", version=version.group(1),
+                    fields={"banner_five": leads, "banner_four": fours, "banner_phase": 2,
+                            "banner_four_unsure": False, "nte_previous_operator": previous.group(1).strip()})]
+
+
 def extract_all(game: Game, item: Item) -> list[Extract]:
     """An NTE version patch can describe maintenance and several first-phase boards.
 
@@ -953,8 +1082,12 @@ def extract_all(game: Game, item: Item) -> list[Extract]:
     """
     primary = extract(game, item)
     out = [primary] if primary else []
+    if game.key == "endfield":
+        return out + _endfield_update_banners(item)
+    if game.key == "nte" and not primary:
+        return _nte_midversion_board(item)
     if (game.key != "nte" or not item.official or not primary or primary.kind != "maintenance"
-            or not primary.version or not re.search(r"\bpatch\s+notes\b", item.title or "", re.I)):
+            or not primary.version or not re.search(r"\b(?:patch|update)\s+notes\b", item.title or "", re.I)):
         return out
     five, four = [], None
     for match in _NTE_BOARD.finditer(item.text or ""):
@@ -2267,8 +2400,30 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                 prov.get("maint_postponed") == [PRIORITY["nte"], day] and prev.get("maint_postponed"))
             if has_start and has_postponement:
                 ambiguous_days.add(day)
-        if ambiguous_days and notes is not None:
-            notes.append(f"⚠️ {game.short} {version}: conflicting day-only timing notices require review.")
+        hold_day = max(int(data.get("nte_timing_hold_day") or 0), max(ambiguous_days, default=0))
+        latest_clear = max((day for day, fields in by_day.items() if day not in ambiguous_days
+                            and any(f.get("maint_start_ts") or f.get("maint_postponed") for f in fields)), default=0)
+        if hold_day and latest_clear <= hold_day:
+            data["nte_timing_hold_day"] = hold_day
+            if notes is not None:
+                notes.append(f"⚠️ {game.short} {version}: conflicting day-only timing notices held; review required.")
+        elif hold_day:
+            # A later dated publisher notice supersedes the ambiguous day. An
+            # outage or a single re-read from that day must not clear the hold.
+            data.pop("nte_timing_hold_day", None)
+
+    if game.key == "endfield":
+        regional = [e for e in extracts if e.kind == "maintenance" and e.item.source == "endfield"
+                    and e.item.official and e.item.published_ts > 0]
+        bad_ts = max((e.item.published_ts for e in regional if e.fields.get("regional_windows_unresolved")), default=0)
+        good_ts = max((e.item.published_ts for e in regional if e.fields.get("regional_windows_agree")), default=0)
+        hold_ts = max(int(data.get("endfield_regional_hold_ts") or 0), bad_ts)
+        if hold_ts and good_ts <= hold_ts:
+            data["endfield_regional_hold_ts"] = hold_ts
+            if notes is not None:
+                notes.append(f"⚠️ {game.short} {version}: regional timing disagreement held; review required.")
+        elif hold_ts:
+            data.pop("endfield_regional_hold_ts", None)
 
     program_items = []
     for e in sorted(extracts, key=lambda x: x.item.published_ts):
@@ -2327,6 +2482,10 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                 put(k, f.get(k), src, ts)
         elif e.kind == "banner":
             banners = dict(data.get("banners") or {})
+            previous_operator = f.get("nte_previous_operator")
+            if previous_operator and (not _official_owned(prov, "phase1") or not any(
+                    _same_person(previous_operator, name) for name in (banners.get("phase1") or []))):
+                continue  # a mid-version notice needs the locked preceding board as its anchor
             label = f.get("banner_special")
             if label:
                 # The Reverb Convene / Chronicled Wish notice: its own `※` line, never a phase.

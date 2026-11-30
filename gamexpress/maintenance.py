@@ -573,6 +573,22 @@ def resolve_version_plans(
                 if prior_end and prior_end_prov and tuple(prior_end_prov) >= saved_key:
                     official_seed_data["maint_end_ts"] = prior_end
                     official_seed_prov["maint_end_ts"] = prior_end_prov
+        if game.key == "nte":
+            saved_hold = int(persisted_vstate.get("nte_timing_hold_day") or 0)
+            schedule_hold = int(raw_prev_data.get("nte_timing_hold_day") or 0)
+            # A maintenance-only run may already have resolved an older schedule
+            # hold with a newer day while schedule itself is not running.
+            if schedule_hold and saved_key[0] == schedule.PRIORITY["nte"] and saved_key[1] > schedule_hold:
+                schedule_hold = 0
+            if saved_hold or schedule_hold:
+                official_seed_data["nte_timing_hold_day"] = max(saved_hold, schedule_hold)
+        if game.key == "endfield":
+            saved_hold = int(persisted_vstate.get("endfield_regional_hold_ts") or 0)
+            schedule_hold = int(raw_prev_data.get("endfield_regional_hold_ts") or 0)
+            if schedule_hold and saved_key[0] == schedule.PRIORITY["endfield"] and saved_key[1] > schedule_hold:
+                schedule_hold = 0
+            if saved_hold or schedule_hold:
+                official_seed_data["endfield_regional_hold_ts"] = max(saved_hold, schedule_hold)
         official_rec = {"data": official_seed_data, "prov": official_seed_prov}
 
         # Merge official items ONLY onto official provenance so prior rank-100 overrides can never
@@ -721,8 +737,18 @@ def resolve_version_plans(
                 if live_ts is None or done_ts < live_ts:
                     live_ts, live_src = done_ts, e.item.source
 
+        timing_hold_key = {"nte": "nte_timing_hold_day", "endfield": "endfield_regional_hold_ts"}.get(game.key)
+        timing_hold = int(merged_official.get(timing_hold_key) or 0) if timing_hold_key else 0
+        if timing_hold:
+            # Keep the retained notice in state for reconciliation, but never
+            # send, edit, or seed a milestone using contested timing.
+            pre_ts = start_ts = end_ts = live_ts = None
+            timing_notice = None
+
         plans[ver] = {
             "version": ver,
+            "timing_hold_key": timing_hold_key,
+            "timing_hold": timing_hold,
             "live_ts": live_ts,
             "live_provenance": "official" if live_ts else "",
             "live_source": live_src,
@@ -1383,6 +1409,19 @@ async def _run_game_maintenance(
         # and restarts never move an observation timestamp forward with `ctx.now`.
         obs_changed = False
         for ver, plan in plans.items():
+            hold_key = plan.get("timing_hold_key")
+            hold = int(plan.get("timing_hold") or 0)
+            if hold:
+                reason = "conflicting day-only notices" if game.key == "nte" else "unresolved regional windows"
+                ctx.warnings.append(f"{game.short} {ver}: maintenance timing held due to {reason}")
+            previous_hold = int((versions_state.get(ver) or {}).get(hold_key) or 0) if hold_key else 0
+            if hold_key and hold != previous_hold:
+                vstate = versions_state.setdefault(ver, {})
+                if hold:
+                    vstate[hold_key] = hold
+                else:
+                    vstate.pop(hold_key, None)
+                obs_changed = True
             notice = plan.get("timing_notice")
             if timing_notice_key(notice) > (0, 0):
                 vstate = versions_state.setdefault(ver, {})
@@ -1470,6 +1509,8 @@ async def _run_game_maintenance(
 
         for ver, plan in sorted(plans.items(), key=lambda pair: version_key(pair[0])):
             vstate = versions_state.setdefault(ver, {})
+            if plan.get("timing_hold"):
+                continue
             live_ts, live_obs, live_prov, live_src = await _resolve_live_signal(
                 ctx, game, ver, plan, vstate, record, ephemeral=ephemeral,
             )
