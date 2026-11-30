@@ -446,6 +446,18 @@ async def codes_runtime():
             except TimeoutError:
                 return "historical NTE detail: timed out"
 
+        async def current_endfield_reader():
+            # The actual configured Feature 2 adapter, including its double listing walk.
+            try:
+                hits = await asyncio.wait_for(sources.fetch("endfield-news"), 70)
+                if hits is None:
+                    return "current Endfield official reader: unavailable or incomplete"
+                return (f"current Endfield official reader: active_hits={sum(not h.expired for h in hits)} "
+                        f"expired_hits={sum(h.expired for h in hits)} "
+                        "(recent text only; not a complete baseline)")
+            except TimeoutError:
+                return "current Endfield official reader: timed out"
+
         async def known_endfield_article():
             # Fixed official article: exercise real detail + the Feature 2 text/expiry parser.
             # This deliberately does not exercise listing discovery or current code validity.
@@ -488,7 +500,8 @@ async def codes_runtime():
         import time
         social = await asyncio.gather(*(check_x(key) for key in ("nte", "endfield")),
                                       *(check_reddit(sub) for sub in ("NevernessToEverness", "Endfield")),
-                                      known_endfield_detail(), known_nte_detail(), known_endfield_article(), hna_material())
+                                      known_endfield_detail(), known_nte_detail(), current_endfield_reader(),
+                                      known_endfield_article(), hna_material())
         print("::notice title=Runtime social sources::" + " | ".join(social))
 
 
