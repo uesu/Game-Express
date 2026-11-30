@@ -237,12 +237,18 @@ async def run(ctx) -> None:
                 if not info["hard_expired_by"]:
                     continue
                 rec = records.get(code)
+                _, why = gate(info, int(game.codes.get("min_sources") or s.codes_min_sources))
                 if not rec:
-                    _, why = gate(info, int(game.codes.get("min_sources") or s.codes_min_sources))
                     records[code] = {"status": "rejected", "first_seen": now, "last_seen": now,
                                      "sources": sorted(info["sources"]), "rewards": info["best_rewards"],
                                      "gate": why, "durable": True}
                     rec = records[code]
+                elif rec.get("status") in ("pending", "seeded") and not bootstrapped:
+                    # A passed explicit deadline settles even a previously held
+                    # undated disagreement; retain the deadline, not a dead hold.
+                    rec.update(status="rejected", gate=why, durable=True)
+                    rec.pop("seed_expiry_conflict", None)
+                    rec.pop("expiry_conflict_specs", None)
                 remember_guarded_deadline(rec, info)
         if strict and not bootstrapped:
             # Preserve undated disagreements across a deferred seed as well. A

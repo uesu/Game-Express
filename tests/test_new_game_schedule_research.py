@@ -2549,6 +2549,33 @@ def test_guarded_seed_disagreement_survives_outage_and_never_backfills():
         assert not ctx.webhook.sent
 
 
+def test_seed_explicit_deadline_resolves_prior_undated_disagreement():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True,
+                                             "sources": ["ogc-case:endfield", "gachafeed:endfield", "official:test"]})
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=1_800_000_000,
+                       codes_table={"ogc-case:endfield": [CodeHit("BaseCode1", "ogc"), CodeHit("OldCode12", "ogc")],
+                                    "gachafeed:endfield": [CodeHit("OldCode12", "gachafeed", expired=True)],
+                                    "official:test": []}, DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+        ctx.games, ctx.code_games = [], [game]
+        asyncio.run(codeposter.run(ctx))
+        assert not ctx.state.is_bootstrapped("codes", "endfield")
+        assert ctx.state.code_records("endfield")["OldCode12"]["seed_expiry_conflict"]
+        ctx.code_sources.table["gachafeed:endfield"] = None
+        ctx.code_sources.table["official:test"] = [CodeHit("OldCode12", "endfield_official", expired=True,
+                                                          expires_at=ctx.now - 60)]
+        asyncio.run(codeposter.run(ctx))
+        rec = ctx.state.code_records("endfield")["OldCode12"]
+        assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
+        assert rec["status"] == "rejected" and rec["valid_until"] == ctx.now - 60
+        assert "seed_expiry_conflict" not in rec and "expiry_conflict_specs" not in rec
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
