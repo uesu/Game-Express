@@ -1361,6 +1361,66 @@ def test_endfield_catalogue_later_phase2_is_silent_and_never_historical_backfill
         asyncio.run(run())
 
 
+def test_wuwa_38_recorded_carousel_stays_tier3_then_automatically_upgrades_to_recorded_video():
+    # Real URLs and timestamps from production state; HTTP, clock and webhooks are mocked.
+    from gamexpress.sources import kuro
+
+    art = ("https://hw-pcdownload-qcloud.aki-game.net/launcher/game/50004/G153/official/assets/"
+           "news/20261111/193a51a500414696b6b919670f9b266b.png")
+    video = ("https://hw-pcdownload-qcloud.aki-game.net/launcher/game/50019/G153/steam/assets/"
+             "background/20261106/ff0934ed0155490ebee95201b758e07a.mp4")
+    bg_art = "https://hw-pcdownload-qcloud.aki-game.net/launcher/test/20261106/fixture.webp"
+    start, pre, end = 1794427200, 1794276000, 1794452400
+    slide = {"url": art, "version": "3.8", "asset_date": "2026-11-11"}
+    bg = {"video": video, "video_meta": {"bg_hash": "d5f20901184c427d97817dfa289b4cbd", "slot": "background"}}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=start - 3600, ONLY="maintenance",
+                       MAINTENANCE_GAMES="wuwa", DISCORD_WEBHOOK_MAINTENANCE_WUWA=HOOK)
+        ctx.games = [GAMES["wuwa"]]
+        ctx.versions["wuwa"] = {"live": "3.7", "pre": "3.8"}
+        ctx.items["wuwa"] = []
+        ctx.overrides = {}  # prove no per-version manual media override is required
+        ctx.fetcher = _Fetcher(available={art, video, bg_art})
+        ctx.state.schedule_records("wuwa")["3.8"] = {
+            "status": "posted", "data": {"version": "3.8", "preinstall_ts": pre,
+                                           "maint_start_ts": start, "maint_end_ts": end},
+            "prov": {"preinstall_ts": [50, 1], "maint_start_ts": [50, 1], "maint_end_ts": [50, 1]}}
+        with (patch.object(kuro, "launcher_media", new=AsyncMock(return_value={})) as media,
+              patch.object(kuro, "launcher_slides", new=AsyncMock(return_value=[slide]))):
+            asyncio.run(maintenance.run(ctx))  # silent baseline
+            ctx.now = start + 33
+            ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "maint")])
+            asyncio.run(maintenance.run(ctx))
+            state = ctx.state.maintenance_record("wuwa")["versions"]["3.8"]
+            assert not ctx.errors and len(ctx.webhook.sends) == 1
+            assert _gallery_urls(ctx.webhook.sends[0]) == [art]
+            assert state["maintenance"]["media_tier"] == 3
+            ctx.now = start + 619
+            ctx.webhook = ScriptedWebhook([])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.webhook.edits and not ctx.webhook.sends
+            assert state["maintenance"]["media_tier"] == 3
+            # A genuine newly matched launcher artwork may outrank the carousel.
+            plan = {"preinstall_ts": pre, "maint_start_ts": start, "schedule_images": [], "override": {}}
+            scratch = {"launch_media": dict(state["launch_media"])}
+            artwork = {"version": "3.8", "artwork": bg_art}
+            tier = asyncio.run(maintenance.resolve_launch_media(ctx, GAMES["wuwa"], "3.8", plan, scratch,
+                               basic_info={}, program_pins={}, kuro_media=artwork))
+            assert tier == (2, bg_art) and scratch["launch_media"]["artwork"] == bg_art
+            media.return_value = bg
+            ctx.now = start + 3454
+            ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+            mid, payload = ctx.webhook.edits[0]
+            assert mid == "maint" and _gallery_urls(payload) == [video] and not validate_payload(payload)
+            assert state["maintenance"]["media_tier"] == 1 and state["maintenance"]["media_url"] == video
+            assert state["launch_media"]["video_meta"]["bg_hash"] == bg["video_meta"]["bg_hash"]
+            ctx.webhook = ScriptedWebhook([])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.webhook.sends and not ctx.webhook.edits
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

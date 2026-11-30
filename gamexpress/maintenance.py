@@ -1164,7 +1164,11 @@ async def resolve_launch_media(
     # --- Priority 2: Matching-version launch artwork / WebP ---
     locked_art = str(lock.get("artwork") or "").strip()
     locked_ameta = lock.get("artwork_meta") if isinstance(lock.get("artwork_meta"), dict) else {}
-    if locked_art:
+    # Carousel art is tier 3 even when persisted under the shared artwork lock.
+    # It must not masquerade as tier 2 or block a matching launcher background.
+    locked_carousel = bool(locked_art and game.launcher.get("type") == "kuro"
+                           and locked_ameta.get("slot") == "carousel")
+    if locked_art and not locked_carousel:
         if await _verify_url(ctx.fetcher, locked_art, now, cache=verified_cache):
             return 2, locked_art
         for cand_url, cand_meta in fresh_artworks:
@@ -1186,6 +1190,8 @@ async def resolve_launch_media(
                 return 2, cand_url
 
     # --- Priority 3: Dated, version-matched Kuro launcher carousel artwork ---
+    if locked_carousel and await _verify_url(ctx.fetcher, locked_art, now, cache=verified_cache):
+        return 3, locked_art
     # Request only after the stronger background video/artwork could not be used. The callback
     # applies the same launch-window gate as background polling and memoizes once per run.
     if game.launcher.get("type") == "kuro" and callable(get_kuro_slides):
