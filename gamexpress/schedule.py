@@ -980,12 +980,14 @@ def _endfield_update_banners(item: Item) -> list[Extract]:
 
 
 def extract(game: Game, item: Item) -> Extract | None:
+    if game.key == "silverpalace" and not item.official:
+        return None
     kind = classify(game, item)
     if not kind:
         return None
     version = find_version(f"{item.title}\n{item.text}")
     if kind == "program":
-        if game.key in ("nte", "endfield") and not is_program_announcement(game, item.text, item.title):
+        if game.key in ("nte", "endfield", "silverpalace") and not is_program_announcement(game, item.text, item.title):
             return None
         fields = extract_program(game, item)
         if "program_ts" not in fields:
@@ -1280,6 +1282,59 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
 
 SILVER_LAUNCH_ID = "launch:official-preview"
 _SILVER_LAUNCH_PREVIEW = re.compile(r"\bofficial\s+launch\s+special\s+preview\b", re.I)
+_SILVER_PREVIEW_CORRECTION = re.compile(
+    r"\b(?:rescheduled|postponed|delayed|(?:air|broadcast|livestream|preview)\s+time\s+"
+    r"(?:has\s+been\s+|is\s+)?(?:changed|updated|adjusted))\b", re.I)
+
+
+def _silver_preview_correction(data: dict, prov: dict, items: list[Extract], now: int, put, notes) -> None:
+    """Apply only a later, explicit and unambiguous publisher rescheduling post.
+
+    The X clients provide no trustworthy revision ordering for a changed copy of
+    the same URL. Never let that overwrite a pinned time: a stale mirror could
+    then silently undo the correction. Distinct rescheduling posts have their own
+    publisher timestamps; ties or multiple stated dates are held for review.
+    """
+    original_url, original_ts = data.get("source_url"), int(data.get("announcement_ts") or 0)
+    if not original_url or not original_ts:
+        return
+    current = prov.get("program_ts")
+    last_ts = int(current[1]) if isinstance(current, (list, tuple)) and len(current) > 1 else original_ts
+    candidates: dict[int, list[Extract]] = {}
+    for e in items:
+        it = e.item
+        headline = it.title or (it.text or "").split("\n", 1)[0]
+        air = e.fields.get("program_ts")
+        if it.url == original_url:
+            if air and air != data.get("program_ts") and last_ts <= original_ts and notes is not None:
+                notes.append(f"⚠️ {it.game} launch preview: same-post time changed without ordered revision evidence; held")
+            continue
+        # The correction cue must qualify this preview, not some unrelated event
+        # mentioned elsewhere in the announcement.
+        correction = (_SILVER_PREVIEW_CORRECTION.search(headline) or any(
+            _SILVER_LAUNCH_PREVIEW.search(s) and _SILVER_PREVIEW_CORRECTION.search(s)
+            for s in sentences(it.full)))
+        if (it.source != "x" or not it.official or not it.url or not air
+                or not (original_ts < it.published_ts <= now + 3600)
+                or not _SILVER_LAUNCH_PREVIEW.search(headline) or not correction):
+            continue
+        dates = {d.ts for d in find_datetimes(it.full, it.published_ts)}
+        if dates != {air}:
+            if notes is not None:
+                notes.append(f"⚠️ {it.game} launch preview: ambiguous rescheduling dates; held")
+            continue
+        candidates.setdefault(it.published_ts, []).append(e)
+    if not candidates:
+        return
+    newest = max(candidates)
+    values = {e.fields["program_ts"] for e in candidates[newest]}
+    if len(values) != 1 or (newest == last_ts and next(iter(values)) != data.get("program_ts")):
+        if notes is not None:
+            notes.append("⚠️ silverpalace launch preview: conflicting rescheduling posts; held")
+        return
+    if newest > last_ts:
+        e = candidates[newest][0]
+        put("program_ts", e.fields["program_ts"], e.item.source, newest)
 
 
 def assign_silver_launch_identity(game: Game, extracts: list[Extract]) -> None:
@@ -1293,7 +1348,8 @@ def assign_silver_launch_identity(game: Game, extracts: list[Extract]) -> None:
     for e in extracts:
         if not e.item.official:
             continue
-        if e.kind == "program" and _SILVER_LAUNCH_PREVIEW.search(e.item.full):
+        headline = e.item.title or (e.item.text or "").split("\n", 1)[0]
+        if e.kind == "program" and _SILVER_LAUNCH_PREVIEW.search(headline):
             e.version = SILVER_LAUNCH_ID
             e.fields["program_name"] = "Official Launch Special Preview"
         elif (e.kind == "maintenance" and not e.version
@@ -2801,12 +2857,9 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                 (e for e in program_items if data.get("source_url") and e.item.url == data.get("source_url")),
                 None,
             )
+            if game.key == "silverpalace" and version == SILVER_LAUNCH_ID:
+                _silver_preview_correction(data, prov, program_items, now, put, notes)
             if pinned is not None:
-                # For the unnumbered Silver Palace launch preview, an edited
-                # announcement can correct its air time without creating a new card.
-                # A different post repeating the preview cannot change the lock.
-                if game.key == "silverpalace" and version == SILVER_LAUNCH_ID and pinned.item.official:
-                    put("program_ts", pinned.fields.get("program_ts"), pinned.item.source, pinned.item.published_ts)
                 for k in ("version_name", "youtube_video"):
                     put(k, pinned.fields.get(k), pinned.item.source, pinned.item.published_ts)
                 if not data.get("images") and pinned.fields.get("images"):

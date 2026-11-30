@@ -5,15 +5,22 @@
 - Add a disabled Silver Palace Feature 1 draft using the existing X source and a distinct
   `launch:official-preview` identity, with a silent dedicated game mirror and no invented version,
   launch hour or banner mechanics. Explicit launch-version headlines can update timing; other
-  unnumbered notices do not join by proximity. Same-URL preview corrections can edit both cards,
-  but stale X mirrors lack revision ordering. No Silver codes, maintenance alerts or production
-  switches are enabled; real source coverage and routes need review.
+  unnumbered notices do not join by proximity. Unordered same-URL airtime changes are held; a later
+  distinct explicit rescheduling post with one unambiguous date can update both cards, with stale
+  reads and conflicting equal-time notices unable to revert the stored correction. Prospective
+  rescheduling text is synthetic and actual publisher vocabulary remains unverified. No Silver
+  codes, maintenance alerts or production switches are enabled; real source coverage and routes
+  need review.
 - Preserve candidate-news opt-in validation when its game is registered for schedule. Record
   HNA/ANANTA prelaunch configuration and relevant merged Game-Express / News-Express history;
   existing configuration and historical tests do not prove actual per-game delivery.
 - Offline tests cover the publisher's preview wording/time, quiet bootstrap, primary/mirror sends,
   edits, replay, conservative notice association and routing isolation. Synthetic notices are not
-  source evidence. No production state, Discord sends, deployment or workflow dispatch is involved.
+  source evidence. The supplied ZZZ Monitor #7820/#7821 and screenshots document a preload post,
+  schedule/mirror and preload edits, official news deliveries, and persistence; a mocked regression
+  checks the screenshot's estimated-to-official preload upgrade. Those established-game observations
+  do not verify new-game delivery. No production state, Discord sends, deployment or workflow
+  dispatch is involved.
 
 ## 2026-11-27 — Opt-in candidate news release preparation
 

@@ -51,12 +51,16 @@ mirrors also do not fall back to `DISCORD_WEBHOOK_SCHEDULE_MIRROR`; a missing pe
 means no copy, rather than sending to a potentially unrelated shared channel. Feature 4 also
 requires explicit `MAINTENANCE_GAMES` entries; `all` retains the six established games and does
 not opt these draft games in. `FORCE_WEBHOOK` disables schedule mirrors and does not redirect
-maintenance. An earlier settings inventory listed NTE/Endfield news names and these games in
-`MAINTENANCE_GAMES`, but did not list the new mirror or maintenance secret names. The operator's
-subsequent screenshots show all four names in the Actions secret lists of both the development
-repository and the production repository. Screenshots show names only: they do not verify webhook
-values, channel destinations, permissions, or delivery. Do not change production settings or
-send test messages before review and separate authorization.
+maintenance. An earlier settings inventory listed NTE/Endfield in `MAINTENANCE_GAMES`; the later
+[user-supplied Monitor #7820/#7821 log](https://github.com/uesu/8mqzv4k2n7c/blob/main/Game-Express%20Monitor%20%237820.txt)
+shows **only `genshin,starrail,zzz,wuwa`** in that variable at those runs. Thus HNA, ANANTA, NTE and
+Endfield Feature 4 were not selected by that snapshot; recheck current settings before rollout.
+The same log shows the NTE/Endfield mirror and maintenance secret names masked in the production
+bundle, and the operator's earlier screenshots show all four names in both repository secret lists.
+Names alone do not verify values, channel destinations, permissions, or delivery. The log shows no
+`DISCORD_WEBHOOK_SCHEDULE_MIRROR_SILVERPALACE` name in that bundle; it is required for the draft
+mirror and must not be inferred from the Silver Palace news route. Do not change production settings
+or send test messages before review and separate authorization.
 
 Both new games still need a reviewed configuration change to join the full-game pipeline; adding
 secrets alone does not enable them. With the normal default silent schedule bootstrap, even a
@@ -80,10 +84,14 @@ uses the publisher's preview title, no invented banner system, and official YouT
 For an unnumbered launch maintenance notice, association requires an official headline (or X's
 first line) explicitly naming the “official launch version”; a mere body mention or date proximity
 is not enough. That prospective maintenance wording in the tests is **synthetic**, not a claim
-that a publisher notice exists. Other unnumbered notices remain unassociated. The launch preview's
-same-source, same-URL X edit can correct its airtime on both messages; another post repeating it
-cannot replace the pinned time. X provides no reliable edit ordering in this pipeline, so a stale
-mirror can revert such a same-URL correction; investigate before production use.
+that a publisher notice exists. Other unnumbered notices remain unassociated. Same-URL airtime
+changes from X are held and reported: its readers provide no trustworthy edit ordering, so a stale
+mirror cannot revert a correction. A later distinct official X post may update both cards only if
+its headline names the launch preview, it explicitly says it was rescheduled/postponed/delayed or
+the air time changed, and its full text gives one unambiguous parsed time. Conflicting equal-time
+posts and posts naming multiple dates are held; prior correction provenance prevents older reads
+from reverting a newer one. These prospective correction posts are synthetic tests, not publisher
+evidence; actual correction vocabulary and reliable same-post edit support still need investigation.
 
 The schedule mirror requires `DISCORD_WEBHOOK_SCHEDULE_MIRROR_SILVERPALACE`, never the generic
 mirror or a news webhook. Its channel and value have not been verified. The first-run silent seed
@@ -104,12 +112,21 @@ has no HoYoLAB/Kuro primary and hides the banner block. Game-Express
 [#61](https://github.com/uesu/Game-Express/pull/61) prelaunch maintenance hardening, and
 [#145](https://github.com/uesu/Game-Express/pull/145) the publisher-confirmed Servers Live milestone.
 These code/config facts do not prove both games' actual schedule mirrors, maintenance destinations,
-source coverage or card delivery. HNA's previously observed gid 9 returned zero parsed items; neither
-that nor a successful generic monitor demonstrates an announcement was captured. ANANTA's ordinary
+source coverage or card delivery. Monitor #7820 and #7821 each reported zero matching HNA and
+ANANTA schedule items in the 72-hour lookback, while the relay served records for both official
+subreddits. Neither observation proves an announcement was missed or captured, source completeness,
+or actual channel delivery. HNA's previously observed gid 9 returned zero parsed items. ANANTA's ordinary
 structured Feature 3 news remains inactive, not equivalent to the candidate-news path. HNA launcher
 and extra code sources are deliberately deferred in its config pending launch/source evidence; no
 launch clocks or cadence should be invented. The existing prelaunch maintenance fallback for HNA and
-ANANTA can use 1.0; that historical behavior is not proof a publisher has named that version.
+ANANTA can use 1.0; that historical behavior is not proof a publisher has named that version. In
+contrast, **schedule** has no such fallback: offline hypothetical unnumbered timed programs for either
+game are parsed but are not grouped into a card when there is no live version or matching record.
+This is a concrete prelaunch readiness gap, not evidence either publisher has actually made such an
+announcement. Do not make up 1.0 to close it: a stable unnumbered identity, safe later association,
+real publisher examples and rollout review are still required. In #7820/#7821 the maintenance
+selection excludes both HNA and ANANTA, and their dedicated maintenance secret names do not appear
+in that run's masked bundle.
 
 Cross-repository review: News-Express [#160](https://github.com/uesu/News-Express/pull/160) added the
 three games' social/relay targets, [#161](https://github.com/uesu/News-Express/pull/161) split Devvit
@@ -124,6 +141,18 @@ catch-up, status and offline relay/X compatibility; #180–#182 and the attended
 shared state. Preserve its ledger and holds. A genuine new candidate article after migration remains
 unobserved. Historical PR descriptions describe their state at that time; later merged changes and
 the actual current configuration take precedence.
+
+### Supplied ZZZ production reference
+
+The supplied Monitor #7820 file includes both #7820 and #7821. #7820 reports a ZZZ 3.4 preload
+post and one ZZZ news delivery; #7821 reports edits to the schedule primary and ZZZ mirror for
+compensation, a silent preload-card update, and two ZZZ news deliveries. Both sections report
+repository persistence committed and pushed. The screenshots show the schedule card in `#schedule`,
+a separate cadence-labelled preload alert and official news in `#zzz-news`, and the official
+pre-download notice's 12:00 UTC+8 start. This demonstrates the established game's observed sequence,
+not the new games' routes. An offline mocked-boundary regression reproduces an estimated ZZZ 3.4
+preload followed by that notice and a silent in-place official-time upgrade; it is not a production
+replay. No clock-only server-live claim is introduced.
 
 The separate `new-games-private` manual research scope is a **one-shot** synthetic rehearsal,
 not a route verification. It claims `tools/new_games_private_delivery_lock.json` on the development

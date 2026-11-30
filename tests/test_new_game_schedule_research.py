@@ -1711,24 +1711,31 @@ def test_silver_palace_launch_preview_post_mirror_edit_and_no_version_guess():
         assert "maint_start_ts" not in rec["data"] and "1.0" not in json.dumps(ctx.webhook.sends)
         assert "Silver Palace Official Launch Special Preview" in json.dumps(ctx.webhook.sends)
         assert ctx.state.save()
-        # A same-URL edit is synthetic: test correcting the preview without inventing a new identity.
+        # The same URL has no trustworthy edit sequence: a changed mirror read is held.
         revised = replace(post, text=text.replace("19:00", "20:00"))
         ctx = make_ctx(path, items={game.key: [revised]}, now=ts("2026-11-28T03:20:00"), **opts)
+        ctx.games = [game]
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.webhook.edits and not ctx.webhook.sends
+        assert any("ordered revision evidence" in msg for msg in ctx.report)
+        assert ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]["data"]["program_ts"] == ts("2026-12-05T11:00:00")
+        # A separately dated, explicit rescheduling post is synthetic and can update both copies.
+        correction = replace(post, id="2222222222222222222", url="https://x.com/SilverPalace_EN/status/2222222222222222222",
+                             published_ts=ts("2026-11-28T03:25:00"),
+                             text="Silver Palace Official Launch Special Preview | Rescheduled\n"
+                                  "The Official Launch Special Preview will air on 2026/12/05 20:00 (UTC+8).")
+        ctx = make_ctx(path, items={game.key: [post, correction]}, now=ts("2026-11-28T03:30:00"), **opts)
         ctx.games = [game]
         ctx.webhook = ScriptedWebhook([SendResult(True, 200), SendResult(True, 200)])
         asyncio.run(schedule.run(ctx))
         assert not ctx.errors and len(ctx.webhook.edits) == 2 and not ctx.webhook.sends
         assert ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]["data"]["program_ts"] == ts("2026-12-05T12:00:00")
         assert ctx.state.save()
-        ctx = make_ctx(path, items={game.key: [revised]}, now=ts("2026-11-28T03:30:00"), **opts)
-        ctx.games = [game]
-        ctx.webhook = ScriptedWebhook([])
-        asyncio.run(schedule.run(ctx))
-        assert not ctx.webhook.sends and not ctx.webhook.edits and not ctx.errors
-        # A different post repeating a different time cannot take over the pinned announcement.
-        other = replace(revised, id="other", url="https://x.com/SilverPalace_EN/status/2222222222222222222",
+        # Stale old copies and a different reminder cannot revert the corrected time.
+        other = replace(revised, id="other", url="https://x.com/SilverPalace_EN/status/3333333333333333333",
                         text=text.replace("19:00", "21:00"))
-        ctx = make_ctx(path, items={game.key: [other]}, now=ts("2026-11-28T03:40:00"), **opts)
+        ctx = make_ctx(path, items={game.key: [post, correction, other]}, now=ts("2026-11-28T03:40:00"), **opts)
         ctx.games = [game]
         ctx.webhook = ScriptedWebhook([])
         asyncio.run(schedule.run(ctx))
@@ -1807,3 +1814,124 @@ def test_silver_first_run_seeds_even_an_upcoming_launch_preview():
         ctx.games = [game]
         asyncio.run(schedule.run(ctx))
         assert not ctx.webhook.sent and ctx.state.schedule_records(game.key)[schedule.SILVER_LAUNCH_ID]["status"] == "seeded"
+
+
+def test_silver_correction_conflicts_and_stale_reads_do_not_revert():
+    game = GAMES["silverpalace"]
+    base = item(game.key, "", "Official Launch Special Preview | Livestream Announcement\n"
+                "The Official Launch Special Preview will air on 2026/12/05 19:00 (UTC+8).",
+                published="2026-11-28T03:00:00")
+    def program(post):
+        extracted = schedule.extract(game, post)
+        assert extracted is not None
+        schedule.assign_silver_launch_identity(game, [extracted])
+        assert extracted.version == schedule.SILVER_LAUNCH_ID
+        return extracted
+    def corrected(clock, *, pub="2026-11-28T04:00:00", ident="2", suffix=""):
+        return replace(base, id=ident, url="https://x.com/SilverPalace_EN/status/" + ident,
+                       published_ts=ts(pub), text="Official Launch Special Preview | Rescheduled\n"
+                       f"The Official Launch Special Preview will air on 2026/12/05 {clock} (UTC+8)." + suffix)
+    now = ts("2026-11-28T06:00:00")
+    record = {}
+    record["data"] = schedule.merge(game, schedule.SILVER_LAUNCH_ID, [program(base)], record, {}, {}, now)
+    assert record["data"]["program_ts"] == ts("2026-12-05T11:00:00")
+    a, b = corrected("20:00"), corrected("21:00", ident="3")
+    notes = []
+    record["data"] = schedule.merge(game, schedule.SILVER_LAUNCH_ID, [program(a), program(b)], record, {}, {}, now, notes)
+    assert record["data"]["program_ts"] == ts("2026-12-05T11:00:00")
+    assert any("conflicting rescheduling" in x for x in notes)
+    # A rescheduling cue for some other subject is not evidence the preview moved.
+    unrelated = replace(corrected("20:00", pub="2026-11-28T04:20:00"),
+                        text="Official Launch Special Preview | Livestream Announcement\n"
+                             "The Official Launch Special Preview will air on 2026/12/05 20:00 (UTC+8).\n"
+                             "A private appointment was postponed.")
+    record["data"] = schedule.merge(game, schedule.SILVER_LAUNCH_ID, [program(unrelated)], record, {}, {}, now)
+    assert record["data"]["program_ts"] == ts("2026-12-05T11:00:00")
+    notes = []
+    ambiguous = corrected("20:00", pub="2026-11-28T04:30:00",
+                          suffix=" Previously scheduled 2026/12/05 19:00 (UTC+8).")
+    record["data"] = schedule.merge(game, schedule.SILVER_LAUNCH_ID, [program(ambiguous)], record, {}, {}, now, notes)
+    assert record["data"]["program_ts"] == ts("2026-12-05T11:00:00")
+    assert any("ambiguous rescheduling dates" in x for x in notes)
+    later = corrected("22:00", pub="2026-11-28T05:00:00", ident="4")
+    record["data"] = schedule.merge(game, schedule.SILVER_LAUNCH_ID, [program(later)], record, {}, {}, now)
+    assert record["data"]["program_ts"] == ts("2026-12-05T14:00:00")
+    # Old pinned announcement, old rescheduling post, and a stale version of the
+    # new post cannot undo a newer official notice after reload.
+    record = json.loads(json.dumps(record))
+    stale_same_id = replace(later, text=later.text.replace("22:00", "18:00"))
+    record["data"] = schedule.merge(game, schedule.SILVER_LAUNCH_ID,
+                                    [program(base), program(a), program(stale_same_id)], record, {}, {}, now)
+    assert record["data"]["program_ts"] == ts("2026-12-05T14:00:00")
+
+
+def test_silver_discards_unofficial_and_giveaway_announcements():
+    game = GAMES["silverpalace"]
+    text = ("Official Launch Special Preview will air on 2026/12/05 19:00 (UTC+8).")
+    fake = item(game.key, "", text, published="2026-11-28T03:00:00", official=False)
+    giveaway = replace(fake, official=True, text="Giveaway Event: " + text)
+    assert schedule.extract(game, fake) is None
+    assert schedule.extract(game, giveaway) is None
+
+
+def test_zzz_observed_screenshot_preload_estimate_upgrades_from_official_notice():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    # The notice excerpt and timestamps are taken from the supplied ZZZ screenshot;
+    # Discord/API boundaries here are mocked, not a replay of production.
+    notice = item("zzz", 'Version 3.4 "The Finality of the Day" Pre-Download & Update Notice',
+                  "Dear Proxies,\nVersion 3.4 is now available for pre-download.\n"
+                  "[Pre-Download Period]\n2026/11/30 12:00 (UTC+8) – 2026/12/02 05:50 (UTC+8)",
+                  source="hoyolab", published="2026-11-30T04:05:00")
+    opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "zzz",
+            "DISCORD_WEBHOOK_MAINTENANCE_ZZZ": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def context(now, items, sends=(), edits=()):
+            ctx = make_ctx(path, items={"zzz": items}, now=now, versions={"zzz": {"live": "3.3"}}, **opts)
+            ctx.games = [GAMES["zzz"]]
+            ctx.webhook = ScriptedWebhook(list(edits), list(sends))
+            return ctx
+        with (patch.object(maintenance, "_ensure_inputs_for_games", new=AsyncMock()),
+              patch.object(maintenance.launcher, "hoyoplay_basic_info", new=AsyncMock(return_value={})),
+              patch.object(maintenance, "resolve_launch_media", new=AsyncMock(return_value=(5, None)))):
+            ctx = context(ts("2026-11-30T03:55:00"), [])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.webhook.sends and path.exists()
+            ctx = context(ts("2026-11-30T04:00:10"), [], [SendResult(True, 200, message_id="preload")])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors and len(ctx.webhook.sends) == 1
+            assert "Pre-Load Started" in json.dumps(ctx.webhook.sends)
+            assert "Estimated (version cadence)" in json.dumps(ctx.webhook.sends)
+            ctx.state.save()
+            ctx = context(ts("2026-11-30T04:10:00"), [notice], edits=[SendResult(True, 200)])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+            assert ctx.webhook.edits[0][0] == "preload"
+            assert "Estimated (version cadence)" not in json.dumps(ctx.webhook.edits)
+            assert str(ts("2026-11-30T04:00:00")) in json.dumps(ctx.webhook.edits)
+            assert ctx.state.maintenance_record("zzz")["versions"]["3.4"]["preload"]["provenance"] == "official"
+            ctx.state.save()
+            ctx = context(ts("2026-11-30T04:20:00"), [notice])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors and not ctx.webhook.sends and not ctx.webhook.edits
+
+
+def test_hna_ananta_unversioned_prelaunch_program_is_not_yet_trackable():
+    from test_smoke import make_ctx
+
+    # Prospective examples only. Without a version or matching existing record,
+    # schedule cannot safely join later notices to a newly invented 1.0.
+    cases = (("hna", "Honkai: Nexus Anima Special Program"), ("ananta", "ANANTA Livestream"))
+    for key, headline in cases:
+        post = item(key, "", f"{headline}\nThe {headline} will air on 2027/01/10 19:00 (UTC+8).",
+                    published="2027-01-01T00:00:00")
+        extracted = schedule.extract(GAMES[key], post)
+        assert extracted and extracted.kind == "program" and extracted.fields["program_ts"]
+        assert extracted.version is None
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(Path(tmp) / "state.json", items={key: [post]}, now=ts("2027-01-01T01:00:00"))
+            ctx.games = [GAMES[key]]
+            assert schedule.version_extracts(ctx, GAMES[key]) == {}
