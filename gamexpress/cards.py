@@ -697,6 +697,7 @@ def maintenance_payload(
     end_ts: int | None = None,
     ping: Ping | None = None,
     media_url: str | None = None,
+    additional_media_url: str | None = None,
     estimated: bool = False,
     estimate_source: str = "",
     observed: bool = False,
@@ -709,10 +710,12 @@ def maintenance_payload(
       * Type 10 header with `[SHORT - VERSION]` + approved emojis + configured ping
       * Type 14 divider (`spacing: 1`)
       * Type 10 timestamp line (`:f` + `:R` for preload and live; `:f` + known `:t` for maintenance)
-      * Optional type 12 media gallery (omitted cleanly when no valid version-matched media exists)
+      * Up to two separate type 12 media galleries, in order, for caller-verified media.
+        A secondary is only shown alongside a distinct valid primary; this builder does not
+        establish a version/phase association or check media bytes.
       * Type 9 Citlali News section footer with `starwardyayy` link button accessory
     """
-    if kind not in ("preload", "maintenance", "live"):
+    if kind not in ("preload", "maintenance", "live", "phase2"):
         raise ValueError(f"unsupported maintenance announcement kind: {kind!r}")
     ver = strip_invisible(_display_version(game, version)).strip()
     if not ver:
@@ -720,12 +723,15 @@ def maintenance_payload(
     # Servers Live is intentionally silent across every game. Keep this invariant at the
     # payload boundary so both initial posts and subsequent media/timing PATCHes cannot ping,
     # even though the runner passes the same configured maintenance Ping for each milestone.
-    ping_obj = Ping() if kind == "live" else (ping or Ping())
-    label = {"preload": "Pre-Load Started", "maintenance": "Maintenance Started", "live": "Servers Live"}[kind]
+    ping_obj = Ping() if kind in ("live", "phase2") else (ping or Ping())
+    label = {"preload": "Pre-Load Started", "maintenance": "Maintenance Started",
+             "live": "Servers Live", "phase2": "Phase 2 Dynamic Background"}[kind]
     headline = f"## [{game.short} - {ver}] {label} {MAINT_HEADING_EMOJIS}"
     if ping_obj:
         headline += f"\n{ping_obj.text}"
-    if kind in ("preload", "live"):
+    if kind == "phase2":
+        timing = f"※ **Observed:** <t:{int(start_ts)}:f> {MAINT_GEAR_EMOJI}"
+    elif kind in ("preload", "live"):
         timing = (
             f"※ **Date Time:** <t:{int(start_ts)}:f> "
             f"※ **Hour Time:** <t:{int(start_ts)}:R> {MAINT_GEAR_EMOJI}"
@@ -751,10 +757,12 @@ def maintenance_payload(
         sep(),
         text(timing),
     ]
-    if media_url:
-        safe_media = safe_url(media_url)
-        if safe_media:
-            children.append(gallery([safe_media]))
+    safe_media = safe_url(media_url) if media_url else None
+    if safe_media:
+        children.append(gallery([safe_media]))
+        safe_additional = safe_url(additional_media_url) if additional_media_url else None
+        if safe_additional and safe_additional != safe_media:
+            children.append(gallery([safe_additional]))
     footer_btn = link_button("Citlali News", NEWS_COMMUNITY, CITLALI_FOOTER_EMOJI)
     if footer_btn:
         children.append(section([CITLALI_FOOTER_TEXT], footer_btn))

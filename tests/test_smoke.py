@@ -8059,6 +8059,29 @@ def test_nte_exact_cdn_media_preflight_keeps_host_and_signature_guards():
     asyncio.run(run())
 
 
+def test_gryphline_launcher_cdn_preflight_exact_host_and_redirect_guard():
+    from gamexpress.http import Fetcher
+
+    async def run():
+        url = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/fixture/clip.mp4"
+        mp4 = b"\x00\x00\x00\x18ftypisom" + bytes(80)
+        session = _NewsGifMimeSession(_NewsGifMimeResponse(mp4, "video/mp4"))
+        assert await Fetcher(session).verify_media(url)
+        assert len(session.calls) == 1 and session.calls[0][1]["allow_redirects"] is False
+        session = _NewsGifMimeSession(_NewsGifMimeResponse(b"<html>error</html>", "video/mp4"))
+        assert not await Fetcher(session).verify_media(url)
+        for bad in ("http://gl-utils-public.hg-cdn.com/x.mp4", "https://hg-cdn.com/x.mp4",
+                    "https://sub.gl-utils-public.hg-cdn.com/x.mp4", "https://gl-utils-public.hg-cdn.com.evil.test/x.mp4",
+                    "https://u@gl-utils-public.hg-cdn.com/x.mp4", "https://gl-utils-public.hg-cdn.com:444/x.mp4"):
+            session = _NewsGifMimeSession()
+            assert not await Fetcher(session).verify_media(bad) and not session.calls
+        session = _NewsGifMimeSession(_NewsGifMimeResponse(
+            status=302, extra={"Location": "https://other.hg-cdn.com/private"}))
+        assert not await Fetcher(session).verify_media(url) and len(session.calls) == 1
+
+    asyncio.run(run())
+
+
 def test_endfield_exact_cdn_media_preflight_keeps_signature_and_redirect_guards():
     from gamexpress.http import Fetcher
 
@@ -10381,6 +10404,23 @@ def test_webhook_ambiguous_response_auth_key_redaction_and_video_preview_html():
 
             res_patch = await client.edit(HOOK, "999111", sample_payload)
             assert res_patch.ok is True and res_patch.ambiguous is False
+
+            # A 5xx can be returned after the message was accepted. Opt-in POSTs must
+            # hold after one request; default POST and idempotent PATCH retain retries.
+            for method, guarded in (("send", True), ("send", False), ("edit", False)):
+                replies = [_Resp(502, "gateway failure"), _Resp(200, '{"id":"later"}')]
+                calls = []
+                def next_response(*args, _calls=calls, _replies=replies, **kwargs):
+                    _calls.append(args)
+                    return _replies.pop(0)
+                c = discord_mod.WebhookClient(types.SimpleNamespace(request=next_response), dry_run=False)
+                result = (await c.send(HOOK, sample_payload, stop_on_ambiguous=guarded) if method == "send"
+                          else await c.edit(HOOK, "999111", sample_payload))
+                if guarded:
+                    assert not result.ok and result.ambiguous and result.status == 502
+                    assert len(calls) == 1 and len(replies) == 1
+                else:
+                    assert result.ok and not result.ambiguous and len(calls) == 2
 
             to_calls = 0
 

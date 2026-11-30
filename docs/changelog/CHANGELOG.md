@@ -2,6 +2,15 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Record the operator's Peebify screenshots and user-identified launcher media; third-party
+  feed URLs still lack version/phase binding. Add a strictly manual reviewed phase-two override:
+  two separate launch-card galleries if available initially, otherwise one silent later card,
+  with replay, peer and ambiguous-send holds. No automatic feed attribution or Peebify production
+  integration is claimed. Permit the exact GRYPHLINE launcher CDN through bounded media preflight
+  for reviewed overrides. Offline tests cover ZZZ 3.1–3.3 user-labelled assets and synthetic phase-two
+  delivery, not real historical source capture or Discord playback. No new private webhook or
+  production delivery was performed. Treat HTTP 5xx as ambiguous for explicitly guarded Discord
+  POSTs, rather than retrying a potentially accepted message; default POST and PATCH retries remain.
 - Document the scoped NTE delivery evidence in Monitor #7835 and the newly identified GRYPHLINE
   launcher-background archive and Perfect World ZIP-based launcher research. Add a tested parser for
   unbound GRYPHLINE observations; it is not called by maintenance or a network client and does not

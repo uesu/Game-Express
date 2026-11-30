@@ -375,6 +375,57 @@ real source adapters, relay and legacy Reddit shapes, and the full runner throug
 deduplication and media selection. They do not establish live coverage, runtime budgets, exhaustive
 publisher formats or activation readiness.
 
+### Launcher media and phase-two follow-up
+
+The operator's screenshots visually identify five archived Endfield channel-6 clips as 1.4, 1.5,
+1.6 phase one, 1.6 phase two and 1.7 respectively. The archived API observations do not carry
+those identities: neither the changed URL nor the image hash proves the version, phase, or when
+both clips were first available. The user was unsure whether the second 1.6 clip was available at
+preload. Do not derive a phase-two notification from a changed, unversioned URL. The NTE Drive
+archive is a user-confirmed source of historical launcher backgrounds, but its folder links are
+not direct Discord media; website backgrounds were explicitly rejected by the operator.
+
+[Peebify's configuration](https://peebify.net/launcher/api.json) points to its own wallpaper
+feeds for NTE, Endfield and existing games. The GPL-3.0
+[lite source](https://github.com/Peebify-Launcher/peebify-launcher-lite/blob/6052988b2ea449ebc3e48e9e27ba10e9a2a5d0f7/launcher/src/backend/system/wallpaper_cache.rs)
+reads `backgroundFile`, `staticFile`, and hashes from that feed, and caches them. Observed
+[NTE](https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpapers-slogan.json) and
+[Endfield](https://peebify.net/launcher/wallpaper/arknights-endfield/wallpapers-slogan.json)
+responses each supplied one hosted MP4 and hash, but no game version, phase, or original-source
+provenance. The operator's supplied Discord screenshots identify the observed NTE MP4 and image as version
+1.5 launcher media, the Endfield pair as the current 1.7 phase-one media, and the ZZZ pair as
+3.3 phase two. The screenshots show those specific videos embedded and images rendered; they do
+not prove future playback, first availability or server-side byte identity. The NTE screenshots
+show the Peebify download and community Drive file have the same displayed resolution and duration
+but different displayed sizes/bitrates; they do not prove original quality or identical bytes. The
+third-party feed hash is not a version. These mutable URLs may change, and the screenshots are
+operator observations, not independently executed playback tests. An observed WuWa feed also had
+one video, which does not establish that WuWa never has a second video. Similar HoYo snapshots
+contained varying image/video lists, not phase metadata. No Peebify code was copied or feed wired
+into production.
+
+A manually reviewed per-version phase-two override can now include a verified second video in
+separate galleries on launch cards, or send a separate no-ping card when first observed after the
+first posted milestone. See [configuration](CONFIGURATION.md#reviewed-phase-two-launcher-media-manual-not-automatic)
+for the strict recency, baseline and ambiguous-send holds. It does not automatically assign any
+Peebify, GRYPHLINE or HoYo video to a phase; it excludes Peebify's mutable URL from this mechanism.
+Offline tests exercise synthetic state transitions and user-identified ZZZ 3.1–3.3 URLs with mocked
+network and synthetic timing anchors; they are not historical feed captures or private Discord
+rehearsals. At archive commit `3ff930ba95ceb969c64ea849ab0629698eb8bad4`, the
+[HoYoPlay global text-background archive](https://github.com/UIGF-org/HoYoPlay-Launcher-Background/tree/3ff930ba95ceb969c64ea849ab0629698eb8bad4/output/hoyoplay_global_text/nap_global)
+contains the six user-supplied video and six image filenames under their respective July 27,
+August 17, September 7, September 28, October 19 and November 9 CDN-date directories. This
+corroborates archived filenames, not the numeric labels, first availability or whether a second
+video was present on a preload date. No new private webhook test or production change was made.
+
+The [News-Express WuWa probe](https://github.com/uesu/News-Express/pull/131) recorded on its runner
+that the global legacy 3.7 background and the new-protocol background were both still the September
+30 asset while the new game index advertised 3.8 pre-download. This supports retaining the guard
+against attributing a stale shared launcher slot to the upcoming version; it does not prove the two
+video URLs have identical bytes, nor that WuWa never rotates mid-version. The exact GRYPHLINE media
+CDN host is now permitted through the existing bounded, redirect-checked media preflight, allowing
+reviewed Endfield overrides to be checked. It does not itself bind those assets to versions.
+
 The live fallback depends on official
 account verification and availability. Current evidence does not justify predicting pre-loads,
 claiming exact preload opening from an “already available” article, or inferring servers live

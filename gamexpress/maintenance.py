@@ -46,7 +46,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
 from . import schedule
-from .cards import maintenance_payload
+from .cards import maintenance_payload, safe_url
 from .config import CONFIG_DIR, Game
 from .discord import webhook_fingerprint
 from .http import Probe
@@ -1299,6 +1299,75 @@ def _display_identity(game: Game, ver: str, plan: dict, vstate: dict) -> str:
     return ver
 
 
+def _reviewed_phase2(plan: dict, now: int) -> tuple[str, int] | None:
+    """A per-version operator assertion, not an automatic classification of a changed feed.
+
+    `observed_at` is the first observation of availability, not the phase start time. Mutable
+    third-party mirrors are excluded: a later replacement at the same URL invalidates the
+    reviewed association, and the bounded prefix preflight cannot verify a whole-file hash.
+    """
+    data = (plan.get("override") or {}).get("phase2_media")
+    if not isinstance(data, dict) or data.get("reviewed") is not True:
+        return None
+    video = data.get("video")
+    if (not isinstance(video, str) or not video or video != video.strip()
+            or safe_url(video) != video or not _is_video_url(video)):
+        return None
+    try:
+        parts = urlsplit(video)
+        if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
+                or parts.port not in (None, 443) or parts.fragment or "\\" in video
+                or any(ord(c) <= 32 or ord(c) == 127 for c in video)
+                or parts.hostname.lower() == "peebify.net" or parts.hostname.lower().endswith(".peebify.net")):
+            return None
+        raw_ts = data.get("observed_at")
+        if isinstance(raw_ts, bool):
+            return None
+        ts = schedule._to_ts(raw_ts)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not ts or ts <= 0 or ts > now:
+        return None
+    return video, int(ts)
+
+
+async def _send_reviewed_phase2(ctx, game: Game, ver: str, plan: dict, vstate: dict, hook: str,
+                                *, seeded_at: int, ephemeral: bool, verified_cache: dict) -> None:
+    """One silent later card, only after this installation posted a launch milestone."""
+    if vstate.get("phase2"):
+        return
+    pair = _reviewed_phase2(plan, ctx.now)
+    first = next((vstate.get(kind) for kind in ("preload", "maintenance")
+                  if (vstate.get(kind) or {}).get("status") == "posted"), None)
+    if not pair or not first:
+        return
+    video, observed_at = pair
+    posted_at = int(first.get("posted_at") or 0)
+    # No historical backfill or accidental duplicate of the launch clip.
+    if (not posted_at or observed_at <= seeded_at
+            or ctx.now - observed_at > ACTIVE_WINDOW_S
+            or video == first.get("media_url") or not await _verify_launch_video(
+                ctx.fetcher, video, ctx.now, cache=verified_cache)):
+        return
+    payload = maintenance_payload(game, _display_identity(game, ver, plan, vstate), "phase2",
+                                  start_ts=observed_at, media_url=video)
+    result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
+    if result.ambiguous or (result.ok and not result.message_id):
+        vstate["phase2"] = {"status": "ambiguous", "observed_at": observed_at,
+                            "attempted_at": ctx.now, "media_url": video}
+        if not ephemeral:
+            ctx.state.save()
+        ctx.warnings.append(f"{game.short} {ver} phase2: ambiguous webhook outcome; held to prevent duplicate repost")
+    elif result.ok:
+        vstate["phase2"] = {"status": "posted", "observed_at": observed_at, "posted_at": ctx.now,
+                            "message_id": result.message_id, "media_url": video}
+        if not ephemeral:
+            ctx.state.save()
+        ctx.report.append(f"🖼️ {game.short} {ver} phase2: posted silently ({result.message_id})")
+    else:
+        ctx.warnings.append(f"{game.short} {ver} phase2: Discord send failed ({result.status}); retry within active window")
+
+
 async def _correct_maintenance_end(ctx, game: Game, ver: str, plan: dict, vstate: dict, hook: str, ping,
                                    live_ts: int, *, ephemeral: bool) -> None:
     """Rewrite the posted Maintenance Started card's End Time to the actual reopening moment.
@@ -1327,6 +1396,7 @@ async def _correct_maintenance_end(ctx, game: Game, ver: str, plan: dict, vstate
     card = maintenance_payload(
         game, _display_identity(game, ver, plan, vstate), "maintenance", start_ts=start_ts, end_ts=int(live_ts), ping=ping,
         media_url=entry.get("media_url") or None,
+        additional_media_url=entry.get("additional_media_url") or None,
         estimated=bool(plan.get("maint_estimated")) and entry.get("provenance") == "estimated",
         estimate_source=plan.get("maint_source") or "",
     )
@@ -1684,6 +1754,7 @@ async def _run_game_maintenance(
                                         ),
                                         ping=ping,
                                         media_url=new_url,
+                                        additional_media_url=entry.get("additional_media_url") or None,
                                         estimated=is_est,
                                         estimate_source=est_src,
                                         observed=is_obs and not auth_ts_upgrade,
@@ -1756,6 +1827,19 @@ async def _run_game_maintenance(
                         if dst.get("seen_media") != s_state["seen_media"]:
                             dst["seen_media"] = s_state["seen_media"]
                             seen_changed = True
+                additional = None
+                phase2_included = vstate.get("phase2") or {}
+                if kind in ("preload", "maintenance"):
+                    if phase2_included.get("status") == "included":
+                        additional = phase2_included.get("media_url")
+                    elif not phase2_included and not any(
+                        (vstate.get(k) or {}).get("status") in ("posted", "ambiguous")
+                        for k in ("preload", "maintenance")
+                    ):
+                        reviewed = _reviewed_phase2(plan, ctx.now)
+                        if (safe_url(media_url) and reviewed and reviewed[0] != safe_url(media_url)
+                                and await _verify_launch_video(ctx.fetcher, reviewed[0], ctx.now, cache=verified_cache)):
+                            additional = reviewed[0]
                 payload = maintenance_payload(
                     game,
                     _display_identity(game, ver, plan, vstate),
@@ -1764,12 +1848,15 @@ async def _run_game_maintenance(
                     end_ts=int(end_ts) if (kind == "maintenance" and end_ts) else None,
                     ping=ping,
                     media_url=media_url,
+                    additional_media_url=additional,
                     estimated=is_est,
                     estimate_source=est_src,
                     observed=is_obs,
                 )
                 result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
                 if result.ambiguous or (result.ok and not result.message_id):
+                    if additional and not phase2_included:
+                        vstate["phase2"] = {"status": "ambiguous", "media_url": additional, "attempted_at": ctx.now}
                     vstate[kind] = {
                         "status": "ambiguous",
                         "ts": int(start_ts),
@@ -1793,6 +1880,9 @@ async def _run_game_maintenance(
                     continue
 
                 vstate["launch_media"] = staged_vstate.get("launch_media", {})
+                if additional and not phase2_included:
+                    vstate["phase2"] = {"status": "included", "media_url": additional,
+                                        "message_id": result.message_id, "included_in": kind}
                 vstate[kind] = {
                     "status": "posted",
                     "ts": int(start_ts),
@@ -1802,6 +1892,7 @@ async def _run_game_maintenance(
                     "message_id": result.message_id,
                     "media_tier": media_tier,
                     "media_url": media_url or "",
+                    "additional_media_url": additional or "",
                     "edit_attempts": 0,
                     "edit_count": 0,
                 }
@@ -1814,3 +1905,5 @@ async def _run_game_maintenance(
                     await _correct_maintenance_end(
                         ctx, game, ver, plan, vstate, hook, ping, int(start_ts), ephemeral=ephemeral,
                     )
+            await _send_reviewed_phase2(ctx, game, ver, plan, vstate, hook, seeded_at=seeded_at,
+                                        ephemeral=ephemeral, verified_cache=verified_cache)

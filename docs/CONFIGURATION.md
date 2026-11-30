@@ -334,6 +334,46 @@ you've confirmed, or times you want pinned:
 
 Edit it straight on GitHub (✏️ button). An empty list shows `TBA`.
 
+### Reviewed phase-two launcher media (manual, not automatic)
+
+Only after verifying a direct publisher video belongs to the exact game, version and phase, an
+operator may add a `phase2_media` object under that version. This **synthetic** example is not a
+real publisher clip or a configured release:
+
+```json
+{
+  "zzz": {
+    "3.2": {
+      "launch_video": "https://fastcdn.hoyoverse.com/example/launch.webm",
+      "phase2_media": {
+        "reviewed": true,
+        "video": "https://fastcdn.hoyoverse.com/example/phase-two.webm",
+        "observed_at": "2026-09-28T12:00:00Z"
+      }
+    }
+  }
+}
+```
+
+`observed_at` is when availability was actually observed, **not** the banner start or CDN upload
+date. The operator must retain the evidence outside this config; `reviewed: true` is an assertion,
+not automatic proof. Only HTTPS MP4/WebM with a successful existing allowlisted bounded video
+preflight can be sent. Peebify's mutable paths are excluded from this mechanism: its hash/query
+cannot prove future responses will serve the reviewed bytes. Do not set a future timestamp or
+use a URL change, proximity, current launcher version or an image hash to infer phase identity.
+
+If present and verified when this installation first posts a preload (or maintenance if it
+posted no preload), the phase-two video appears in a separate gallery alongside the selected
+launch media (video or fallback image). Without a valid primary media URL it is not included. The maintenance
+card also retains them, and timing/media edits preserve the second gallery. If phase two is
+first observed after the first posted milestone, it posts a separate **silent** phase-two card
+within 12 hours of observation. A recently observed clip that could not pass verification at
+first can likewise post separately once verified. A failed definite send retries within that window; ambiguous
+outcomes are held. Replays and peer imports preserve included/posted/ambiguous state; a new
+installation does not backfill historical cards. There is no automatic phase-two discovery,
+late backfill, phase-two URL renewal or guarantee of playback. The controls do not replace the
+existing production writer and ambiguous-outcome procedures. No game is enabled by this setting.
+
 ### Reviewed Endfield program association
 
 An unnamed Endfield program uses `program:<air-time Unix seconds>` as its permanent identity.
@@ -825,7 +865,7 @@ ceiling is lifted up to an explicit operational safety bound (`NEWS_EXPAND_MAX_P
   `Excerpt — …` single card rather than truncating silently or claiming to be full.
 - Confirmed per-page message IDs save after each send; official-news and maintenance-alert
   `POST`s pass `stop_on_ambiguous=True` so if a webhook `POST` returns HTTP `2xx` without a
-  parseable `message_id` or fails after dispatch ambiguously, it stops after 1 attempt, marks
+  parseable `message_id`, returns `5xx`, or fails after dispatch ambiguously, it stops after 1 attempt, marks
   `ambiguous = True`, and holds rather than blindly re-posting duplicates (existing `schedule`
   and `codes` callers retain baseline `stop_on_ambiguous=False` retries).
 

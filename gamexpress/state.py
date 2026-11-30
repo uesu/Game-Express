@@ -303,6 +303,11 @@ class State:
                             if isinstance(loc, str) and loc and loc not in merged_seen:
                                 merged_seen.append(loc)
                         dst["seen_media"] = merged_seen[-12:]
+                    other_phase2 = vrec.get("phase2")
+                    if (not dst.get("phase2") and isinstance(other_phase2, dict)
+                            and other_phase2.get("status") in ("included", "posted", "ambiguous")):
+                        dst["phase2"] = copy.deepcopy(other_phase2)
+                        imported += 1
                     for kind in ("preload", "maintenance"):
                         src_a = vrec.get(kind)
                         if not isinstance(src_a, dict):
