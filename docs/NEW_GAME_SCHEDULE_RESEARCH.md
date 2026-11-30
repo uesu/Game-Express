@@ -7,6 +7,28 @@ retains strict code handling when a later reviewed configuration enables full-ga
 it does not open `codes.ready`. Offline coverage also verifies that maintenance-only execution
 gathers publisher notices without enabling schedule or codes.
 
+## Configuration planning (not an activation instruction)
+
+The running monitor is in `uesu/8mqzv4k2n7c`, not this development repository. When a reviewed
+rollout is authorized, check its **current** Actions settings and target channels directly; do not
+publish webhook values or paste them into issues/chat. Existing secret names in old logs do not
+establish the values or destinations. Adding or changing a route can itself affect the next monitor
+run: HNA/ANANTA are already enabled, and adding a mirror can backfill an existing unsettled card.
+Do not add or change production settings merely to rehearse this draft.
+
+| Purpose | Secret name(s) | Scope / gate |
+| --- | --- | --- |
+| Schedule primary | `DISCORD_WEBHOOK_SCHEDULE` (or `DISCORD_WEBHOOK_SCHEDULE_<GAME>`) | Existing schedule routing; per-game route moves the primary. |
+| Silent schedule copies | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_HNA`, `_ANANTA`, `_NTE`, `_ENDFIELD`, `_SILVERPALACE` (each with the full prefix) | Separate optional game-channel copies. NTE/Endfield/Silver do not use generic mirror fallback; HNA/ANANTA can. |
+| Feature 4 | `DISCORD_WEBHOOK_MAINTENANCE_HNA`, `_ANANTA`, `_NTE`, `_ENDFIELD` (each with the full prefix) | Dedicated game route plus the `MAINTENANCE_GAMES` **variable** selecting the game; HNA/ANANTA retain a legacy unnumbered `1.0` fallback. |
+| NTE/Endfield codes | `DISCORD_WEBHOOK_CODES_NTE`, `_ENDFIELD` (full prefix), optional overrides of the existing dedicated `DISCORD_WEBHOOK_NEWS_NTE`, `_ENDFIELD` routes | Draft games and code readiness remain gated; adding a secret alone does not enable codes. |
+| Private rehearsal | `FEATURE3_TEST_WEBHOOK` in the development repository | Private test only; all simulated routes terminate at that one channel. |
+
+Silver Feature 4/codes are not included in this draft. `ENABLE_GAMES`/`MAINTENANCE_GAMES` are
+variables, not secrets; do not change them before review and an attended rollout plan. Changing
+`BOOTSTRAP_POST` globally can affect other games. An unnumbered HNA/ANANTA program still needs
+real-source verification and a reviewed decision before its game-level experimental flag is enabled.
+
 ## Official examples
 
 - [NTE 1.5 announcement](https://x.com/NTE_GL/status/2113193643674681498) says the Preview
@@ -180,6 +202,15 @@ coverage or actual production channel destinations. The fixture uses artificial 
 banner details or key art, so its TBA fields and absent artwork are not evidence about real feeds.
 Its schedule cards retain the planned 11:00 end while the maintenance cards show a synthetic
 confirmed reopening at 10:00 after correction; those are different meanings, not a live claim.
+
+A separate one-shot `prelaunch-private` scope rehearses HNA, ANANTA and Silver Palace Feature 1
+with synthetic programs, opt-in in-memory game copies and temporary state. It sends at most six
+private cards (three simulated primaries and three simulated mirrors), silently edits those six
+with a synthetic human override, and checks replay. Its only actual destination is
+`FEATURE3_TEST_WEBHOOK`; it cannot prove production routing or source intake, and the override
+does not test publisher corrections. Every card is marked private/synthetic and mentions are
+suppressed. `tools/prelaunch_private_delivery_lock.json` is claimed on the development branch
+before Discord requests; never reset it or automatically rerun after a failed/uncertain response.
 
 The publisher lists [NTE's YouTube and Twitch channels](https://store.steampowered.com/news/app/4508340/view/677387230220653924)
 and [Endfield's English YouTube channel](https://endfield.gryphline.com/en-us/news/5229); no
