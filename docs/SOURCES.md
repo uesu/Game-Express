@@ -616,7 +616,11 @@ with one body image and unchanged production state; the test is locked against r
   Reddit post without a known tracker citation can provide a second family, following the existing
   engine's two-source model, but an absent citation does not prove independence. Adding a
   destination does not enable fetching, seeding or sending. No game-account redemption has been
-  tested. Other platform/region restrictions may not be captured.
+  tested. Other platform/region restrictions may not be captured. In full-feature mode, guarded
+  official code items must match the target game, have a recognized source and a nonfuture
+  publication timestamp. NTE's day-only schedule items have no publication instant and are held;
+  do not assume they can supply code evidence. Synthetic tests check the news-source labels and
+  these holds, not publisher coverage or redemption.
 - [Read-only runner parser test 46260836957](https://github.com/uesu/Game-Express/actions/runs/46260836957)
   ran the actual adapters. OGC returned five Endfield codes and an empty NTE list; Gachafeed returned
   two active NTE codes and no active Endfield codes, with `ENDFIELDSTEAM` expired on Nov 25;

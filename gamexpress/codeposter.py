@@ -47,7 +47,7 @@ MAX_GUARDED_CODE_RECORDS = 10_000  # fail closed rather than evicting dedup/ambi
 
 REWARD_PREFERENCE = ("seria", "ennead", "gachafeed", "ntebuild", "ogc", "hoyolab", "codehub", "wuthering.gg", "fandom", "humbao",
                      "x", "kuro", "reddit_official", "reddit")
-OFFICIAL = {"hoyolab", "x", "kuro", "reddit_official", "endfield_official"}
+OFFICIAL = {"hoyolab", "x", "kuro", "reddit_official", "nte_official", "endfield_official"}
 PENDING_DAYS = 14
 LAST_SEEN_GRANULARITY = 12 * 3600
 
@@ -59,13 +59,24 @@ def guarded_codes(game: Game) -> bool:
 
 def official_hits_from_items(items, *, preserve_case: bool = False, now: float | None = None) -> list[CodeHit]:
     hits: list[CodeHit] = []
+    current = time.time() if now is None else now
     for it in items:
         if not it.official:
             continue
+        if preserve_case and (type(it.published_ts) not in (int, float) or not 0 < it.published_ts <= current):
+            continue
         if it.source == "reddit":
             src = "reddit_official"
+        elif it.source in ("nte", "endfield"):
+            if it.game != it.source:
+                continue
+            src = f"{it.source}_official"
         elif it.source in OFFICIAL:
             src = it.source
+        elif preserve_case:
+            # Guarded code evidence must come from a known official adapter,
+            # never relabel an unknown source as HoYoLAB.
+            continue
         else:
             src = "hoyolab"
         extractor = extract_exact_social_codes if preserve_case else extract_codes_from_text
@@ -199,6 +210,8 @@ async def run(ctx) -> None:
             # Keep them for schedules, but only use separately checked code tweets here.
             official_items = ([it for it in official_items if it.source != "x"]
                               + (getattr(ctx, "code_social_items", {}) or {}).get(game.key, []))
+        if guarded_codes(game):
+            official_items = [it for it in official_items if it.game == game.key]
         official = official_hits_from_items(official_items, preserve_case=guarded_codes(game), now=now)
         hits.extend(official)
         if not reachable and not official:

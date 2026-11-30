@@ -235,7 +235,11 @@ schedule, maintenance and regular news are not enabled by this integration. `cod
 keeps the strict code corroboration, case, expiry and ambiguous-delivery rules even if a later,
 separately reviewed rollout changes `codes_only` to false to enable schedule and maintenance.
 In that full-feature mode, code-specific X discovery still validates post details separately and
-never replaces the schedule's gathered items. This adds a separate timeline/detail lookup when
+never replaces the schedule's gathered items. Guarded code candidates from gathered official items
+must match the game, have a known source and a positive publication timestamp no later than the
+current run. Day-only NTE schedule items without a publication instant are therefore not accepted
+as code evidence. Accepted NTE and Endfield news items are labelled as their own official news,
+not HoYoLAB. This adds a separate timeline/detail lookup when
 codes are ready; it does not prove baseline completeness. Once reviewed and
 ready, each game's existing `DISCORD_WEBHOOK_NEWS_NTE` or `DISCORD_WEBHOOK_NEWS_ENDFIELD`
 route is used for its code cards, as requested by the operator. An optional per-game

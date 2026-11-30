@@ -2,6 +2,10 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Correct guarded NTE/Endfield official news code attribution, and hold unknown, cross-game,
+  undated or future-dated gathered code items. NTE day-only schedule items lack a publication
+  instant and remain unavailable as code evidence. Synthetic source-to-card tests do not establish
+  live code coverage or validate redemption; readiness remains closed.
 - Harden HoYoPlay's branch/background parsers against malformed entries and explicit error envelopes;
   valid neighboring games remain usable. Hold tied Kuro v2 resource-pack versions instead of choosing
   JSON order or a possibly stale legacy index. These are conservative synthetic-error regressions, not

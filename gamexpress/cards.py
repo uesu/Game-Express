@@ -624,6 +624,7 @@ SOURCE_LABELS = {
     "hoyolab": "HoYoLAB (official)",
     "x": "Official X",
     "kuro": "Kuro official news",
+    "nte_official": "NTE official news",
     "endfield_official": "Endfield official news",
     "reddit_official": "Official Reddit",
     "reddit": "Reddit",

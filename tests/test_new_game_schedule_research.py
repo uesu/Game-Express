@@ -434,6 +434,46 @@ def test_full_feature_games_keep_guarded_code_discovery_and_dedup():
     asyncio.run(run())
 
 
+def test_guarded_official_news_code_provenance_and_publication_time():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import codeposter
+    from gamexpress.models import CodeHit
+
+    for key, seed, tracker, label in (("nte", "gachafeed:nte", "gachafeed", "NTE official news"),
+                                      ("endfield", "ogc-case:endfield", "ogc", "Endfield official news")):
+        game = replace(GAMES[key], enabled=True, codes={**GAMES[key].codes, "codes_only": False,
+                                                        "ready": True, "sources": [seed]})
+        now = ts("2026-11-23T00:00:00")
+        news = item(key, "", "Redeem Code: NewsCode123\nExpires November 24, 2026 23:59 UTC",
+                    source=key, published="2026-11-22T23:00:00")
+        future = replace(news, text="Redeem Code: FutureCode123", published_ts=now + 1)
+        unknown = replace(news, source="unknown", text="Redeem Code: Unknown123")
+        wrong_game = replace(news, game="other", text="Redeem Code: WrongGame123")
+        wrong_social = replace(news, source="x", game="other", text="Redeem Code: WrongSocial123")
+        undated = replace(news, published_ts=0, text="Redeem Code: Undated123")
+        nonofficial = replace(news, official=False, text="Redeem Code: Unofficial123")
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(Path(tmp) / "state.json", now=now, codes_table={seed: [CodeHit("Baseline1", tracker)]},
+                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+            ctx.games = ctx.code_games = [game]
+            asyncio.run(codeposter.run(ctx))
+            assert ctx.state.is_bootstrapped("codes", key) and not ctx.webhook.sent
+            ctx.items[key] = [news, future, unknown, wrong_game, undated, nonofficial]
+            ctx.code_social_items = {key: [wrong_social]}
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 1
+            rendered = json.dumps(ctx.webhook.sent[0]["payload"])
+            assert "NewsCode123" in rendered and label in rendered and "HoYoLAB" not in rendered
+            records = ctx.state.code_records(key)
+            assert records["NewsCode123"]["status"] == "posted"
+            assert records["NewsCode123"]["sources"] == [f"{key}_official"]
+            assert not any(code in records for code in
+                           ("FutureCode123", "Unknown123", "WrongGame123", "WrongSocial123", "Undated123", "Unofficial123"))
+            asyncio.run(codeposter.run(ctx))
+            assert len(ctx.webhook.sent) == 1
+
+
 def test_guarded_code_deadlines_survive_outage_and_cannot_be_extended():
     from test_smoke import HOOK, make_ctx
 
