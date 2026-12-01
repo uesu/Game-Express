@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T21:20:57.258402+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T21:22:21.170421+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-zzz-banner-history-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "deb48aeaa47d61505e2cc80a34aaeba62e4cecc9",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
