@@ -1194,3 +1194,18 @@ remote ledger before resuming. Do not clear it blindly. The current sandbox
 cannot retrieve the artifact or job logs from GitHub's signed blob host. An
 open PR is not deployed; the main-only dedicated delivery workflows also cannot
 run this proposed code until it is reviewed and merged.
+
+The diagnostic upload commit `190a3b31` was recorded during that run (19:00:53
+UTC, within 19:00:28–19:01:19 UTC). The existing exact-HEAD and publisher
+checks make a concurrent upload a plausible cause of the stale-ledger and
+persistence failures, but the unavailable logs leave their exact timing
+unconfirmed. The uploaded state and seed match the held remote snapshots; this
+alone cannot establish what Discord accepted during the failed monitor run.
+
+The proposed shared-state change allows only the explicitly identified upload
+files to advance independently; runtime, dependency, workflow, configuration,
+and actual state changes remain fail-closed. It preserves the shared run hold,
+and a later concurrent remote change can still cause a safe hold. This is not
+a substitute for reconciling the existing failed run: pause all writers and
+external schedulers, inspect affected Discord destinations, and review held
+state before attended release. Prior TEST delivery claims must not be reset.
