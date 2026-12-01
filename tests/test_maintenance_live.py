@@ -2337,6 +2337,63 @@ def test_endfield_bound_program_uses_linked_launcher_art_and_observed_video():
     asyncio.run(exercise())
 
 
+
+def test_endfield_bound_program_runtime_upgrades_existing_card_without_reposting():
+    response, art, _, _ = _endfield_launcher_archive_fixture()
+    base = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/"
+    old = base + "96/b5/96b543cae04aaf6fe69e795c86602536.mp4"
+    new = base + "1a/ac/1aaccbf685888149b299a1a854d68546.mp4"
+    start, ver, name = 1795568400, "program:1795260600", "Meeting You in the World o'Shrooms"
+    receipt = {"name": name, "announcement_url": "https://x.com/AKEndfield/status/2122162758519025850",
+               "notice_url": "https://endfield.gryphline.com/en-us/news/3835",
+               "proof_url": "https://www.youtube.com/live/7YZ4VIUwn5c"}
+    class Fetcher(_Fetcher):
+        def __init__(self):
+            super().__init__(available={art, old, new})
+            self.video = old
+        async def post_json_readonly(self, endpoint, **kwargs):
+            kinds = [row["kind"] for row in kwargs["payload"]["proxy_reqs"]]
+            assert endpoint == launcher_mod.GRYPHLINE_WEB_PROXY
+            if kinds == ["get_main_bg_image"]:
+                return {"proxy_rsps": [{"kind": kinds[0], "get_main_bg_image_rsp": {
+                    "main_bg_image": {"url": art, "video_url": self.video}}}]}
+            assert kinds == ["get_banner", "get_announcement"]
+            return response
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=start - 3600, ONLY="maintenance",
+                       MAINTENANCE_GAMES="endfield", DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD=HOOK)
+        ctx.games, ctx.items["endfield"], ctx.fetcher = [GAMES["endfield"]], [], Fetcher()
+        ctx.state.schedule_records("endfield")[ver] = {
+            "status": "posted", "data": {"version": ver, "maint_start_ts": start,
+                "maint_end_ts": start + 3600, "endfield_bound_name": name, "endfield_link_evidence": receipt},
+            "prov": {"maint_start_ts": [50, 1], "maint_end_ts": [50, 1]}}
+        asyncio.run(maintenance.run(ctx))
+        records = ctx.state.schedule_records("endfield")
+        conflict = {ver: {"endfield_bound_name": "Other", "endfield_link_evidence": receipt}}
+        plans = maintenance.resolve_version_plans(GAMES["endfield"], records, [], {}, {}, ctx.now,
+                                                   maintenance_versions=conflict)
+        assert not plans[ver]["endfield_bound_name"] and not plans[ver]["endfield_link_evidence"]
+        ctx.now = start + 1
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "maint")])
+        asyncio.run(maintenance.run(ctx))
+        rec = ctx.state.maintenance_record("endfield")["versions"][ver]
+        assert not ctx.errors and _gallery_urls(ctx.webhook.sends[0]) == [art]
+        assert rec["maintenance"]["media_tier"] == 2
+        ctx.state = type(ctx.state).load(Path(tmp) / "state.json")
+        ctx.fetcher.video = new
+        ctx.now += 60
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)])
+        asyncio.run(maintenance.run(ctx))
+        rec = ctx.state.maintenance_record("endfield")["versions"][ver]
+        assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        mid, payload = ctx.webhook.edits[0]
+        assert mid == "maint" and _gallery_urls(payload) == [new]
+        assert "version unconfirmed" in _flat(payload) and rec["maintenance"]["media_inferred"]
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

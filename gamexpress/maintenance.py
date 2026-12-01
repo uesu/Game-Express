@@ -1151,10 +1151,25 @@ def resolve_version_plans(
                         if len(fallback_images) >= 12:
                             break
 
+        bound_name, link_evidence = None, None
+        if game.key == "endfield":
+            # Identity receipts are not timing fields and therefore are not in
+            # the official timing seed above. Carry them from either feature's
+            # persisted state as well as fresh extracts, but never reconcile a
+            # conflicting name or receipt by choosing one arbitrarily.
+            sources = (merged_official, raw_prev_data, persisted_vstate)
+            names = {data.get("endfield_bound_name") for data in sources
+                     if isinstance(data.get("endfield_bound_name"), str) and data.get("endfield_bound_name")}
+            receipts = [data["endfield_link_evidence"] for data in sources
+                        if isinstance(data.get("endfield_link_evidence"), dict)]
+            if len(names) == 1 and (not receipts or all(r == receipts[0] for r in receipts)):
+                bound_name = next(iter(names))
+                link_evidence = copy.deepcopy(receipts[0]) if receipts else None
+
         plans[ver] = {
             "version": ver,
-            "endfield_bound_name": merged_official.get("endfield_bound_name") if game.key == "endfield" else None,
-            "endfield_link_evidence": merged_official.get("endfield_link_evidence") if game.key == "endfield" else None,
+            "endfield_bound_name": bound_name,
+            "endfield_link_evidence": link_evidence,
             "timing_hold_key": timing_hold_key,
             "timing_hold": timing_hold,
             "live_ts": live_ts,
@@ -2102,12 +2117,52 @@ def _nte_event_version(plans: dict, start: int) -> str:
     return next(iter(matches)) if len(matches) == 1 else ""
 
 
+def _nte_history_version(game: Game, items: list, start: int, now: int) -> str:
+    """Display-only association from a complete bounded official patch-note scan."""
+    by_version: dict[str, set[int]] = {}
+    if not isinstance(items, list):
+        return ""
+    for item in items:
+        if not nte_maintenance._official(item, now):
+            return ""
+        extract = schedule.extract(game, item)
+        if (extract is None or extract.kind != "maintenance" or not extract.version
+                or version_key(extract.version) == (0, 0)
+                or type(extract.fields.get("maint_start_ts")) is not int
+                or extract.fields.get("maint_postponed")):
+            return ""  # an unreadable newer patch must not promote an older one
+        by_version.setdefault(extract.version, set()).add(extract.fields["maint_start_ts"])
+    if any(len(starts) != 1 for starts in by_version.values()):
+        return ""
+    plans = {ver: {"maint_start_ts": next(iter(starts)), "maint_provenance": "official"}
+             for ver, starts in by_version.items()}
+    return _nte_event_version(plans, start)
+
+
 async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, verified_cache):
     """Deliver distinct official NTE maintenance events without inventing a version."""
     changed = nte_maintenance.observe(record, ctx.items.get("nte", []), ctx.now)
     events = record["nte_events"]
     seeded_at = ctx.now if "seeded_at" not in record or record.get("paused") else int(record["seeded_at"])
     record.setdefault("route", fp)
+    # Only when an imminent/just-posted standalone event lacks an official
+    # numbered plan, consult a separate bounded archive scan. These historical
+    # items are never added to the schedule or milestone pipeline.
+    needs_version = any(isinstance(event, dict) and not event.get("hold")
+                        and event.get("status") in (None, "posted") and not event.get("display_version")
+                        and type(event.get("start_ts")) is int
+                        and 0 <= ctx.now - event["start_ts"] <= ACTIVE_WINDOW_S
+                        and not _nte_event_version(plans, event["start_ts"])
+                        for event in events.values())
+    history = None
+    last_probe = record.get("nte_version_probe_at")
+    if needs_version and (type(last_probe) is not int or last_probe > ctx.now or ctx.now - last_probe >= 3600):
+        record["nte_version_probe_at"] = ctx.now
+        changed = True
+        try:
+            history = await new_schedule.fetch_nte_launch_history(ctx.fetcher, game, ctx.now)
+        except Exception as exc:  # noqa: BLE001 — an optional display lookup must not block maintenance
+            log.warning("NTE numbered launch history unavailable: %s", type(exc).__name__)
     completions = {}
     for item in getattr(ctx, "nte_completion_items", []):
         identity = nte_maintenance.completion_identity(item, ctx.now)
@@ -2133,8 +2188,10 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
             changed = True
             for _, plan in same_day:
                 plan["nte_event_suppressed"] = True
-        display_version = (event.get("display_version") if "display_version" in event
-                           else _nte_event_version(plans, start)) or ""
+        display_version = event.get("display_version") or ""
+        candidate = (_nte_event_version(plans, start) or _nte_history_version(game, history, start, ctx.now))
+        if not display_version and candidate:
+            display_version = candidate
         status = event.get("status")
         if status == "posting":
             event["status"] = status = "ambiguous"
@@ -2167,6 +2224,26 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
         if event.get("hold"):
             ctx.warnings.append(f"{game.short} maintenance event {key}: conflicting or postponed notice; held")
             continue
+        if status == "posted" and not event.get("display_version") and display_version and event.get("message_id"):
+            # Correct the existing message in place, never repost or re-ping.
+            # Retain the recorded event image and scheduled window; the version
+            # is explicitly labelled as an inference, not a notice assertion.
+            payload = maintenance_payload(game, display_version, "maintenance", start_ts=start, end_ts=end,
+                                          ping=ctx.settings.ping("maintenance", game.key),
+                                          media_url=event.get("media_url") or None,
+                                          scheduled_end=True, version_inferred=True)
+            payload["allowed_mentions"] = {"parse": []}
+            result = await ctx.webhook.edit(hook, event["message_id"], payload)
+            if result.ok:
+                event["display_version"] = display_version
+                event["display_version_inferred"] = True
+                changed = True
+                if not ephemeral:
+                    ctx.state.save()
+                ctx.report.append(f"✏️ {game.short} maintenance event {key}: version label updated without ping")
+            else:
+                ctx.warnings.append(f"{game.short} maintenance event {key}: version label edit failed ({result.status})")
+                display_version = ""  # do not claim the edit succeeded
         if event.get("completion_hold"):
             ctx.warnings.append(f"{game.short} maintenance event {key}: completion correction held for review")
         elif status == "posted" and not live_status:
@@ -2176,7 +2253,7 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                 observed_at, source_url = min(eligible)
                 payload = maintenance_payload(game, display_version, "live", start_ts=observed_at,
                                               observed=True, observed_source="official completion post",
-                                              unversioned=not bool(display_version))
+                                              unversioned=not bool(display_version), version_inferred=bool(display_version))
                 event.update(live_status="posting", live_evidence_url=source_url, live_observed_at=observed_at)
                 if not ephemeral:
                     ctx.state.save()
@@ -2208,7 +2285,8 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                 break
         payload = maintenance_payload(game, display_version, "maintenance", start_ts=start, end_ts=end,
                                       ping=ctx.settings.ping("maintenance", game.key), media_url=media,
-                                      scheduled_end=True, unversioned=not bool(display_version))
+                                      scheduled_end=True, unversioned=not bool(display_version),
+                                      version_inferred=bool(display_version))
         # A crash or unknown outcome after intent is written is never retried.
         event["status"] = "posting"
         if not ephemeral:
@@ -2219,7 +2297,7 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
             ctx.warnings.append(f"{game.short} maintenance event {key}: ambiguous delivery; held")
         elif result.ok:
             event.update(status="posted", posted_at=ctx.now, message_id=result.message_id, media_url=media or "",
-                         display_version=display_version)
+                         display_version=display_version, display_version_inferred=bool(display_version))
             ctx.report.append(f"🚀 {game.short} maintenance event {key}: posted ({result.message_id})")
         else:
             # A definite rejection is retryable; uncertain outcomes are not.
