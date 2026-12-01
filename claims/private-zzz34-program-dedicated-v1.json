@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-01T22:37:20.810733+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-zzz34-program-dedicated-v1",
+  "nonce": "658c16eaf8bc4995b3f3bb968dd728ac",
+  "run_id": "46761614109",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "9f55e4457c9828fc17d6d41f933f96cee75f6f4a",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
