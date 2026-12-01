@@ -1,5 +1,14 @@
 # Changelog — current entries
 
+## 2026-12-01 — Fresh workflow execution diagnostic
+
+- Add a temporary, manual, no-Discord workflow to compare a fresh workflow identity
+  before/after a reviewed update. It records only selected execution metadata and
+  cannot alter monitor state or deliver cards. Production monitor/scheduler remain
+  unchanged; this is an experiment, not an approval bypass or guaranteed fix.
+- Cover the workflow permissions, actual report execution, metadata selection and
+  protected-state sync with offline regression tests.
+
 ## 2026-12-01 — PR-head-safe workflow rehearsal claims
 
 - Separate public research, no-Discord claim rehearsal and reviewed-main private delivery.
