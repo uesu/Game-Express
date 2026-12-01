@@ -105,7 +105,7 @@ run reports it as an error. Test: `test_a_source_dumping_hundreds_of_codes_canno
 * Discord error bodies are truncated to 500 characters and never include the URL.
 * Actions masks every secret value in logs as a second line of defence.
 
-**Named runtime credentials:** `monitor.yml` and `game_express.yml` explicitly list supported
+**Named runtime credentials:** `game_express.yml` explicitly lists supported
 webhooks (including canonical names, aliases, mirrors and dedicated candidate routes), feed
 credentials, the existing read-only Discord intake-reader token, its optional authority-ledger
 token, and FORCE_WEBHOOK. They do not serialize the repository-wide secrets context or expose

@@ -3,7 +3,7 @@
 Every switch Game-Express reads, in one place: repository **secrets**, repository **variables**,
 and the two JSON files in [`config/`](../config).
 
-The monitor workflows pass supported **runtime secrets by explicit name** and non-secret
+The monitor workflow passes supported **runtime secrets by explicit name** and non-secret
 repository variables through `GE_VARS_JSON`. Existing documented webhook routes, aliases,
 mirrors and reader tokens need no operator YAML edit: add them in *Settings → Secrets and
 variables → Actions*. A new adapter/alias/credential name must extend the workflow inventory
@@ -115,7 +115,7 @@ Not secret, one-click switches — *Settings → Secrets and variables → Actio
 | `PING_ROLE_ID` | *(unset)* | role ID(s) to ping. **Unset = no ping.** Comma-separate for several; `everyone` / `here` allowed |
 | `PING_SCHEDULE` / `PING_CODES` | inherit | per-feature override; `none` = explicitly no ping |
 | `PING_<FEATURE>_<GAME>` | inherit | e.g. `PING_SCHEDULE_GENSHIN=111…` |
-| `NO_PING` | off | `1` = never ping, whatever the other ping variables say. `monitor.yml` sets it per run: `1` for a test started without ⑥, `0` otherwise (never blank — a blank value would be re-filled from a stale repo variable by the `GE_VARS_JSON` catch-all) |
+| `NO_PING` | off | `1` = never ping, whatever the other ping variables say. `game_express.yml` sets it per run: `1` for a test started without ⑥, `0` otherwise (never blank — a blank value would be re-filled from a stale repo variable by the `GE_VARS_JSON` catch-all) |
 
 **Where the mention appears.** Inside the card, not above it — on the legend line of a schedule
 card (`-# STC — Subject to Change • TBA — To be Announced @role`) and on the count line of a

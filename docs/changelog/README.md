@@ -1,6 +1,8 @@
 # Changelog
 
-Latest: [Named monitor runtime credentials](CHANGELOG.md#2026-12-01--named-monitor-runtime-credentials).
+Latest: [Verified live acceptance and final endpoint retirement](CHANGELOG.md#2026-12-01--verified-live-acceptance-and-final-endpoint-retirement).
+
+Previous: [Named monitor runtime credentials](CHANGELOG.md#2026-12-01--named-monitor-runtime-credentials).
 
 Previous: [Attended full monitor replacement preparation](CHANGELOG.md#2026-12-01--attended-full-monitor-replacement-preparation).
 

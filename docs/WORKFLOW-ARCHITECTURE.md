@@ -349,3 +349,52 @@ approval/rerun. If blocked again, stop and attach the result to the prepared Sup
 escalation, rather than trying permutations or weakening security. If it executes,
 verify durable state before resuming the single scheduler; one success does not
 establish universal exemption. PR #183 remains separate and undeployed.
+
+## Final attended cutover acceptance — 2026-12-01
+
+The named-runtime-credential change (#189, source `d6a0439`) synced to production
+`d7f2c6870f4b2341a14b849ac168c505c2d9bc51`. Owner dispatched the existing disabled
+cron job against `game_express.yml`. Screenshot shows HTTP 200 and the new endpoint;
+GitHub API independently confirms [run 46621703289](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46621703289)
+**attempt 1 SUCCESS**, `workflow_dispatch`, exact corrected SHA, 09:57:21–09:58:15 UTC.
+Owner reports **no approval**, consistent with screenshots showing the real monitor
+job executing and the earlier attempt still held. This is specific successful
+first-attempt acceptance of the credential correction, not proof of GitHub's
+private detection logic or a no-future-approval guarantee.
+
+Read the full owner-uploaded `Game-Express Live Monitor #2.txt` and independently
+checked production state. Both ZZZ deliveries are `posted` with persisted messages:
+
+| HoYoLAB article | Discord message | Evidence |
+|---|---|---|
+| 47620104 | 1577262443036545216 | Gameplay details; screenshot + log + durable state |
+| 47620291 | 1577262451555176491 | Thundering Feather event; screenshot + log + durable state |
+| 47620030 | 1577240556524929166 | Earlier recovered delivery retained unchanged |
+
+Preflight/live/persistence outcomes all succeeded; persistence result `pushed`.
+Monitor hold commit `c2bdaae263fe6cda818941afbc59f4d24cb39041` was followed by
+publish `eb58100209cdaeeaad4b0b0cc8d766c0ff0bf610`. Current state has no monitor
+hold; the three candidate ledgers remain intact. Intake served five targets,
+HNA quiet, and Endfield/NTE/Silver Palace were up-to-date, not replayed. Sources
+summary reported no fetch failures. Discord screenshots corroborate the two new
+articles; neither delivery is inferred merely from a green workflow badge.
+The additional owner News-Express Reddit/Twitter log was also inspected; it is
+comparison evidence, not a substitute for Game's observed first-attempt result.
+
+Owner authorized final update/merge after this check. Final retirement removes
+only `monitor.yml` (plus the already-retired diagnostic via exact cleanup), moves
+the committed recovery protocol check to `game_express.yml`, updates its digest
+for the actual file bytes, and updates bump inventories/tests/active operator
+instructions. The working live workflow bytes remain unchanged. This completes
+the second checked retirement, superseding staging/old-endpoint rollback advice
+above. Rollback now requires reviewed code deployment with writers paused, **not**
+reverting production state or dispatching a deleted endpoint.
+
+**Still pending:** owner saves the existing cron configuration, enables only that
+job, and verifies its first timed run and durable state. A Test run proves the
+configured dispatch path works but does not prove the URL was saved or recurrence
+is active. Do not claim scheduled acceptance until observed. PR #183 remains
+separate, OPEN and undeployed. The old blocked **run #1** (`46616929297`) is distinct
+from the retired **workflow file** `monitor.yml`: deleting that run is optional UI
+cleanup after evidence recording, not a fix and not required. Do not approve or
+rerun it. We retain it for diagnosis unless the owner explicitly requests deletion.
