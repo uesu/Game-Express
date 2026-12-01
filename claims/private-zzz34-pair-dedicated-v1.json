@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T20:27:24.136858+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T20:27:33.883203+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-zzz34-pair-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "f42c124aca96d9d91b1a770ade4731380896c913",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
