@@ -872,10 +872,11 @@ secrets and does not constitute a 3.1/3.2 send.
 The pinned [UIGF archive tree](https://github.com/UIGF-org/HoYoPlay-Launcher-Background/tree/3ff930ba95ceb969c64ea849ab0629698eb8bad4/output/hoyoplay_global_text/nap_global/video)
 contains an earliest *listed* ZZZ video path dated November 24, 2025; it is not
 proof of the earliest ever publisher availability or of that asset's game version.
-Independent third-party reports link ZZZ [3.1](https://www.animonlifeofficial.com/zenless-zone-zero-info/39jf3pfmpbwrn4cpol96zukljxkvdk)
-and [3.2](https://gpdsgameshop.com/blog/zzz-3-2-patch-notes) to their respective
-maintenance and pre-download windows, but do not establish which archived files
-were active or prove the user-labelled launch/phase-two associations. A separate
+The official HoYoLAB notices for [3.1](https://www.hoyolab.com/article/46015487)
+and [3.2](https://www.hoyolab.com/article/46604333) give their respective
+pre-download and maintenance start times, and estimate five hours of maintenance;
+they do not establish which archived files were active, prove actual reopening,
+or prove the user-labelled launch/phase-two media associations. A separate
 bounded sender, live source preflight, and a fresh one-shot lock are still required
 before any historical ZZZ channel tests. The previously claimed lock must not be
 reused. Sparse archives and synthetic replays do not establish full historical coverage.
