@@ -1252,3 +1252,14 @@ supporting evidence, but neither absent receipts nor matching state alone is an
 independent inspection of Discord. The persistence step reports only that its
 shared-state safety check held. Continue to preserve the evidence and do not
 assert Discord reconciliation or all-writers-paused from these facts alone.
+
+#### Historical new-game media preview
+
+Read-only Actions run [46736039616](https://github.com/uesu/Game-Express/actions/runs/46736039616)
+replayed the early-version planner with current official source responses,
+simulated historical clocks, isolated state and fake transport. The nine
+preload/maintenance payloads for Endfield 1.3–1.4 and NTE 1.1–1.5 each
+contained a publisher image from the corresponding notice. This preview sent
+nothing to Discord and does not establish historical image availability or
+prove playback or delivery. The already-executed dedicated rehearsal used a
+no-media fetcher and its one-shot claim remains spent.
