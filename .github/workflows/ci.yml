@@ -31,11 +31,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A new commit on the same PR/branch makes the previous CI run pointless, so cancel it: the
-  # reviewer gets the answer for the newest commit sooner and no runner minute is spent proving
-  # something about a commit nobody will merge. Safe here and NOT in monitor.yml — this workflow
-  # only reads; it never posts to Discord and never writes state.
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Cancel duplicate runs for the same commit only. An older bot-triggered PR run may be
+  # approved later than a newer human-triggered run; a PR-wide group lets that stale run
+  # cancel validation of the current head. This workflow is read-only and never posts.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
