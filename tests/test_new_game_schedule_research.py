@@ -400,7 +400,7 @@ def test_full_feature_games_keep_guarded_code_discovery_and_dedup():
             with tempfile.TemporaryDirectory() as tmp:
                 ctx = make_ctx(Path(tmp) / "state.json", now=now, items={key: [program, raw]},
                                codes_table={seed: [CodeHit("Baseline1", tracker)]},
-                               **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+                               **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK}, CODES_MARK_EXPIRED="1")
                 ctx.games = ctx.code_games = [game]
                 ctx.x = X()
                 await codeposter.run(ctx)  # nonempty baseline seeds silently
@@ -533,7 +533,7 @@ def test_guarded_posted_expiry_and_bounded_durable_code_ledger():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"
         ctx = make_ctx(path, now=1_800_000_000, codes_table={seed: [CodeHit("Baseline1", "ogc")]},
-                       DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+                       DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK, CODES_MARK_EXPIRED="1")
         ctx.games, ctx.code_games = [], [game]
         asyncio.run(codeposter.run(ctx))
         ctx.code_sources.table["official:test"] = [CodeHit("NewCode12", "endfield_official", verified=True,
@@ -553,7 +553,7 @@ def test_guarded_posted_expiry_and_bounded_durable_code_ledger():
 
     with tempfile.TemporaryDirectory() as tmp, patch.object(codeposter, "MAX_GUARDED_CODE_RECORDS", 2):
         ctx = make_ctx(Path(tmp) / "state.json", codes_table={seed: [CodeHit("Baseline1", "ogc"),
-                       CodeHit("Baseline2", "ogc"), CodeHit("Baseline3", "ogc")]}, DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
+                       CodeHit("Baseline2", "ogc"), CodeHit("Baseline3", "ogc")]}, DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK, CODES_MARK_EXPIRED="1")
         ctx.games, ctx.code_games = [], [game]
         asyncio.run(codeposter.run(ctx))
         assert not ctx.state.is_bootstrapped("codes", key) and not ctx.state.code_records(key)
@@ -668,7 +668,7 @@ def test_guarded_undated_expiry_edit_retries_after_failure_and_outage():
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state.json"
             ctx = make_ctx(path, now=1_800_000_000, codes_table={seed: [CodeHit("Baseline1", tracker)]},
-                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK})
+                           **{f"DISCORD_WEBHOOK_NEWS_{key.upper()}": HOOK}, CODES_MARK_EXPIRED="1")
             ctx.games, ctx.code_games = [], [game]
             asyncio.run(codeposter.run(ctx))
             ctx.code_sources.table["official:test"] = [CodeHit("NewCode12", official, verified=True)]
@@ -707,7 +707,7 @@ def test_guarded_missing_posted_message_id_does_not_claim_expiry_edit():
     with tempfile.TemporaryDirectory() as tmp:
         ctx = make_ctx(Path(tmp) / "state.json", now=1_800_000_000,
                        codes_table={"gachafeed:nte": [CodeHit("NoMessage1", "gachafeed", expired=True)]},
-                       DISCORD_WEBHOOK_NEWS_NTE=HOOK)
+                       DISCORD_WEBHOOK_NEWS_NTE=HOOK, CODES_MARK_EXPIRED="1")
         ctx.games, ctx.code_games = [], [game]
         ctx.state.mark_bootstrapped("codes", "nte")
         rec = ctx.state.code_records("nte").setdefault("NoMessage1", {"status": "posted"})

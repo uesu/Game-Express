@@ -162,7 +162,7 @@ being dropped. A codes drop split across several messages mentions the role on *
 | `BANNER_SEARCH` | on | `0` = never look banner notices up by title (HoYoLAB search, Kuro's article menu) — see [BANNER_DATABASE.md](BANNER_DATABASE.md#finding-the-notice-by-title) |
 | `GACHA_WIKI` | on | `0` = never fill banner line-ups from the game wikis ([BANNER_DATABASE.md](BANNER_DATABASE.md)) |
 | `CODES_MIN_SOURCES` | 2 | independent community sources needed for an unverified code |
-| `CODES_MARK_EXPIRED` | on | strike through posted codes once every source lists them as expired |
+| `CODES_MARK_EXPIRED` | off | set to `1` to opt in globally to striking through posted codes when expiry is confirmed; missing and explicit `off` behave alike |
 | `EDIT_ON_UPDATE` | on | silent in-place edits when official info arrives |
 | `POST_ON_MAINTENANCE_NOTICE` | on | a maintenance notice may also post the card — only for a version whose announcement is already known |
 
@@ -295,6 +295,11 @@ deadline; later evidence cannot silently extend it. Explicit passed deadlines ar
 for codes observed only as expired, including while an initial seed is deferred; such a record
 cannot serve as a usable seed later. Once a retained deadline passes, pending codes are rejected
 even during outages and posted cards are marked expired when `CODES_MARK_EXPIRED` is on.
+With the default off, confirmed expiry still prevents a new guarded code from posting, but the
+posted message remains unchanged for expiry. A newly learned future deadline may still trigger a
+silent card edit independently of this setting. If expiry edits are later enabled, a retained dated
+deadline can trigger an edit during an outage; an undated expiry observed only while edits were
+off is not necessarily retained and may require the source to report it again.
 For posted cards, observed expiry without a date is retained if an edit fails, so the same card
 can be retried during a source outage. A missing message ID or different webhook prevents the edit
 and requires review; it is not recorded as a successful edit. A genuine extension or same-token

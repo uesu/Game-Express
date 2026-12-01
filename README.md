@@ -162,9 +162,9 @@ same run share a card.
   before it lapses. The headline emoji and the Redeem-button emoji are `EMOJI_REDEEM` /
   `EMOJI_REDEEM_BUTTON` (defaults: `<a:starwarddonut:1483083005361913959>` and
   `<a:starwardthink:1573969377038958644>`).
-- **Expired codes are struck through automatically.** When every source that still lists a posted
-  code says it expired, the same message is edited silently: `~~CODE~~ · expired`, and its button
-  is removed. No second ping. `CODES_MARK_EXPIRED=off` disables it.
+- **Expiry edits are opt-in.** Set `CODES_MARK_EXPIRED=1` to silently strike through confirmed
+  expired codes on the same message and remove their buttons, without a second ping. By default,
+  posted cards are not marked expired; expiry checks still protect new-code eligibility.
 - At most **10 codes per card**; a bigger drop continues on a second card (`part 2/2`) and only
   part 1 pings.
 - Codes only post after passing the [accuracy gate](#-how-it-decides-to-post).

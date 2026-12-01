@@ -18,7 +18,7 @@ PromoGacha is an aggregator: its entries count as the upstream they were copied 
 
 Posted cards stay accurate: when a posted code's valid-until date passes, or every source
 that still mentions it lists it as EXPIRED, the original message is edited silently — the
-code is struck through and its Redeem button removed (CODES_MARK_EXPIRED, default on).
+code is struck through and its Redeem button removed when CODES_MARK_EXPIRED is explicitly enabled.
 """
 
 from __future__ import annotations

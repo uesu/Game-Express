@@ -19,10 +19,13 @@ repositories have `DISCORD_WEBHOOK_SCHEDULE`, `DISCORD_WEBHOOK_SCHEDULE_MIRROR_N
 `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD`, `DISCORD_WEBHOOK_MAINTENANCE_NTE`,
 `DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD`, `DISCORD_WEBHOOK_NEWS_NTE` and
 `DISCORD_WEBHOOK_NEWS_ENDFIELD`. Names do not verify values or destinations. The dedicated
-code-secret names were not visible; they are optional when the NEWS routes already target the
-intended game channels. Both screenshots show `MAINTENANCE_GAMES=genshin,starrail,zzz,wuwa`,
-which excludes these two games, and `CODES_MARK_EXPIRED=off`, which disables editing posted codes
-to mark expiry globally. Turning it on affects existing games too. The monitor workflow passes
+code-secret names were not visible in the earlier screenshots. The later operator-supplied settings
+file `variables and secrets for game express.txt` lists both code-secret names in each repository,
+and lists `MAINTENANCE_GAMES=genshin,starrail,zzz,wuwa,nte,endfield` and `CODES_MARK_EXPIRED=off`
+for each. This file is a settings inventory, not proof of current live configuration or secret
+values. Code-specific secrets are optional when the NEWS routes already target the intended game
+channels; when present, the code-specific secret takes precedence. Expiry edits now default off;
+turning them on affects existing games too. The monitor workflow passes
 repository secrets and variables through JSON, as does the current production `monitor.yml`;
 actual values, destinations and any environment-scoped secrets still need separate verification.
 `ENABLE_GAMES` alone cannot bypass `codes_only`, and

@@ -2,6 +2,9 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
+- Default `CODES_MARK_EXPIRED` to off globally. Removing an explicit `off` variable after deploying
+  this version preserves expiry-edit behavior; set it to `1` to opt in. This does not disable
+  expiry admission checks or guarded future-deadline card updates.
 - For guarded new-game codes, allow a usable alternate snapshot tracker to seed silently when the
   preferred tracker is unavailable; two parsed empty tracker snapshots can also seed without an
   invented active code. A delayed tracker's first nonempty snapshot is recorded silently so old

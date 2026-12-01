@@ -363,7 +363,7 @@ release = Phase 1, `startsAt` ~3 weeks later = Phase 2).
 5. Otherwise the code stays pending for 14 days, and the reason is shown in the job summary.
 
 A posted code that every source now lists as expired is struck through on the posted card
-(`CODES_MARK_EXPIRED`, default on).
+(`CODES_MARK_EXPIRED`, default off; set to `1` to enable expiry edits globally).
 
 All code sources are fetched **in parallel, each URL once per run**, even when several games
 share it.

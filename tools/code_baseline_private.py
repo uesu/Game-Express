@@ -115,7 +115,8 @@ class Sources:
 async def exercise(boundary):
     games = load_games()
     games = [replace(games[k], codes={**games[k].codes, "ready": True}) for k in ("nte", "endfield")]
-    settings = load_settings({"DISCORD_WEBHOOK_CODES_NTE": NTE, "DISCORD_WEBHOOK_CODES_ENDFIELD": END})
+    settings = load_settings({"DISCORD_WEBHOOK_CODES_NTE": NTE, "DISCORD_WEBHOOK_CODES_ENDFIELD": END,
+                              "CODES_MARK_EXPIRED": "1"})
     now = 1_800_000_000  # synthetic clock, not a prediction
     table = {"gachafeed:nte": None, "ogc-case:nte": [CodeHit("BaselineNTE123", "ogc")],
              "ogc-case:endfield": None, "gachafeed:endfield": [CodeHit("BaselineAKE123", "gachafeed")]}
