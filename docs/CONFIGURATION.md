@@ -66,6 +66,14 @@ instead:
 DISCORD_WEBHOOK_<FEATURE>_MIRROR_<GAME>  →  DISCORD_WEBHOOK_<FEATURE>_MIRROR
 ```
 
+For NTE, Endfield and the draft Silver Palace schedule cards the generic mirror is **not** a
+fallback: each requires `DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE`,
+`DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD` or `DISCORD_WEBHOOK_SCHEDULE_MIRROR_SILVERPALACE`,
+respectively. This prevents a shared mirror intended for a different game from receiving their
+cards. The URL's actual channel still needs operator verification; a correctly named secret alone
+does not prove it. Silver Palace's schedule adapter remains disabled and incomplete; see
+[the research handoff](NEW_GAME_SCHEDULE_RESEARCH.md#silver-palace-feature-1-draft).
+
 | | |
 |---|---|
 | Example | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ZZZ` → `#schedule` **and** `#zzz-news` |
@@ -159,7 +167,6 @@ being dropped. A codes drop split across several messages mentions the role on *
 | `BANNER_SEARCH` | on | `0` = never look banner notices up by title (HoYoLAB search, Kuro's article menu) — see [BANNER_DATABASE.md](BANNER_DATABASE.md#finding-the-notice-by-title) |
 | `GACHA_WIKI` | on | `0` = never fill banner line-ups from the game wikis ([BANNER_DATABASE.md](BANNER_DATABASE.md)) |
 | `CODES_MIN_SOURCES` | 2 | independent community sources needed for an unverified code |
-| `CODES_MARK_EXPIRED` | on | strike through posted codes once every source lists them as expired |
 | `EDIT_ON_UPDATE` | on | silent in-place edits when official info arrives |
 | `POST_ON_MAINTENANCE_NOTICE` | on | a maintenance notice may also post the card — only for a version whose announcement is already known |
 
@@ -223,6 +230,102 @@ subtitle.
 
 ---
 
+### NTE and Endfield redemption codes
+
+NTE and Endfield are enabled in this development branch for the full-game pipeline, with guarded
+codes ready. Production remains unchanged until deployment and dedicated destinations require
+verification. `codes.guarded: true` retains case, evidence and ambiguous-delivery protections.
+In that full-feature mode, code-specific X discovery still validates post details separately and
+never replaces the schedule's gathered items. Guarded code candidates from gathered official items
+must match the game, have a known source and a positive publication timestamp no later than the
+current run. Day-only NTE schedule items without a publication instant are therefore not accepted
+as code evidence. Accepted NTE and Endfield news items are labelled as their own official news,
+not HoYoLAB. This adds a separate timeline/detail lookup when
+codes are ready; it does not prove baseline completeness. Once reviewed and
+ready, each game's existing `DISCORD_WEBHOOK_NEWS_NTE` or `DISCORD_WEBHOOK_NEWS_ENDFIELD`
+route is used for its code cards, as requested by the operator. An optional per-game
+`DISCORD_WEBHOOK_CODES_NTE` / `DISCORD_WEBHOOK_CODES_ENDFIELD` takes precedence if explicitly set.
+The monitor's existing JSON catch-all passes those secrets to the runtime; no new workflow binding
+is needed. Generic code webhooks do not substitute for these routes; the existing explicit
+`FORCE_WEBHOOK` test override remains available.
+
+The first ready run is silent even with `BOOTSTRAP_POST=1`. A configured snapshot tracker can
+establish a silent baseline; two successfully parsed empty snapshots can also establish one.
+Delayed snapshot trackers are seeded silently. A missing route, unavailable sources or insufficient
+active evidence can still defer delivery. NTE and Endfield active/expired disagreements no longer
+block a silent baseline or an otherwise eligible code: the active sources must still independently
+pass the normal gate, and the deadline is shown as `Expiry: TBA`. The disagreement marker is
+durable and remains TBA across outages and peer imports, rather than claiming the code is active
+or redeemable. An expired-only code or an unopposed passed deadline remains ineligible. Legacy
+seed-conflict holds migrate to silent seeds, without backfilling. Pending candidates still age out
+and first observations retain normal replay and source-family protections.
+
+Posted codes are not automatically marked expired. The former `CODES_MARK_EXPIRED` setting is
+ignored and can be removed after this runtime is deployed; the default-off behavior of established
+games remains unchanged. Existing explicit `1` no longer enables strike-through edits. Guarded
+cards can still be silently corrected when a future deadline is learned or a conflict changes a
+previously displayed deadline to TBA. A missing message ID or changed webhook prevents edits and
+requires review. A genuine extension or same-token
+reissue requires review; the conservative rule can suppress a legitimate correction. Older records
+without a retained deadline cannot recover one from an unavailable source.
+
+Guarded code records, including rejected and ambiguous outcomes, are not age-pruned. Admission is
+bounded to 10,000 records per game: an oversized initial seed is deferred, and later new codes are
+held with a warning when full; existing records are never evicted to make space. Peer imports can
+exceed the admission limit to avoid discarding evidence; existing over-cap state is retained for
+operator review. Peer-state import preserves guarded holds and the earliest retained deadline, but
+is not a distributed lock. A guarded successful response without a message ID is held as ambiguous
+and stops remaining cards that run. A Discord-accepted POST followed by a crash before state is
+durably persisted can still have an uncertain outcome; inspect and reconcile it rather than blindly
+retrying. These controls do not prove initial baseline completeness.
+The guarded code pipeline connects `NTE_GL` / `AKEndfield` via the existing X engine and
+`NevernessToEverness` / `Endfield` via the existing Reddit/Devvit reader. Endfield also has an
+`endfield-news` source that uses the validated official bulletin reader for recent text articles.
+It performs two complete listing walks (up to 20 pages each), at most 24 recent detail reads
+and at most one additional reviewed historical detail, with three detail requests in flight. That
+historical article (3838) can supply only an explicit passed deadline for `ENDFIELDSTEAM` after
+its ID, timestamp and detail are revalidated; it never backfills an old active announcement. If
+the article is missing, unavailable or its contents change, the old deadline is not invented.
+Mismatched walks, too many recent articles, an invalid lookback
+(outside 1–168 hours), or a missing/mismatched detail make this source unavailable for the run.
+Future-dated articles within the one-hour listing tolerance are deferred until their timestamp;
+a larger future discrepancy makes the snapshot unavailable. The resulting official text codes can
+satisfy the official gate without a second community vote;
+they do not prove a complete initial baseline. It does not use or alter the Feature 3 ledger.
+Per the operator's
+current decision and News-Express #163, unofficial `ArknightsEndfield` is not configured; any
+future addition needs a separate reviewed configuration change and confirmed relay coverage.
+Only an ID- and author-matched X detail from a third-party provider can be official evidence (not cryptographic authentication); Reddit posts remain
+unverified. As for existing games, Reddit alone is pending and needs another source family (or
+an official/validator hit). For these two games the community trackers share one conservative
+family; this includes the NTE Prydwen active-card reader. It rejects an unsupported page or an
+update date more than seven days old, only reads explicitly active general cards, and treats an
+absent code as unknown. A Reddit post that mentions a configured tracker or its known
+Game8/Mobalytics upstream counts with that family, not as another vote. Other Reddit posts can corroborate that family,
+but an absent citation does not establish independent provenance and copied or undisclosed sources
+remain a risk. Stale witnesses are not carried across outages for these two games.
+For these newly scoped subreddits, no-record relay results fall back to the fleet even when
+`INTAKE_QUIET_TARGETS=1`; existing games' quiet behavior is unchanged. Scoped community-code
+patterns include labelled code lines, "New Code - TOKEN for 30k ..." titles, and versioned preview
+or "All currently active codes to redeem" titles with standalone body tokens. Question/help posts,
+truncated relay bodies and passed/unparseable deadlines are not
+active evidence; a parseable passed deadline is retained as expired evidence. Known unsupported
+region/platform restrictions are suppressed for the new social and official-news sources; only
+Endfield's `ENDFIELD4PC` PC-only restriction has a supported label. Comments and image text are
+not searched. Image-only or ambiguously formatted codes and undocumented region/platform restrictions may be missed. NTE's Fandom revision
+must be fresh and parseable to be used. The new social/wiki date parser requires a single valid,
+explicitly zoned 24-hour deadline. Social and official-news text may omit the year only for a
+strict month/day/time/zone shape, using the trusted publication timestamp and a deadline within
+180 days after publication; missing or ambiguous publication dates remain unavailable. The known
+Endfield two-server format is accepted only when both windows resolve to the same start and end
+instants. Unsupported formats are conservatively unavailable
+and do not create an expired vote. The new card renderer already supports `CODES_THUMBNAIL`
+and `CODES_MEDIA`; the earlier private test omitted those options, so its screenshot has no artwork.
+Restrictions and source coverage are incomplete. See [the research](SOURCES.md#research-crimson-witch-hoyocodes-and-prospective-games-2026-11-27).
+No production route or state is changed by this PR.
+
+---
+
 ## `config/overrides.json`
 
 Human-verified corrections. Overrides win over **every** automatic source, and the posted card is
@@ -241,6 +344,121 @@ you've confirmed, or times you want pinned:
 ```
 
 Edit it straight on GitHub (✏️ button). An empty list shows `TBA`.
+
+### Confirmed NTE 1.5 launcher video
+
+The operator-confirmed NTE 1.5 Peebify MP4 is configured as a reviewed `launch_video` for that
+exact version. Before selecting it, the runtime downloads and hashes the complete response in
+memory with a 48 MiB cap, 45-second timeout and no redirects. Failure or changed bytes fall back
+normally. Discord fetches the direct URL separately, so a change after verification remains
+possible; the hash check does not make the third-party URL immutable. The operator confirmed
+playback in a private rehearsal. It does not identify the phase, establish historical first
+availability or automatically classify later versions. No ZIP or Drive link is needed for this
+reviewed direct video.
+
+### Reviewed phase-two launcher media (manual, not automatic)
+
+Only after verifying a direct publisher video belongs to the exact game, version and phase, an
+operator may add a `phase2_media` object under that version. This **synthetic** example is not a
+real publisher clip or a configured release:
+
+```json
+{
+  "zzz": {
+    "3.2": {
+      "launch_video": "https://fastcdn.hoyoverse.com/example/launch.webm",
+      "phase2_media": {
+        "reviewed": true,
+        "video": "https://fastcdn.hoyoverse.com/example/phase-two.webm",
+        "observed_at": "2026-09-28T12:00:00Z"
+      }
+    }
+  }
+}
+```
+
+`observed_at` is when availability was actually observed, **not** the banner start or CDN upload
+date. The operator must retain the evidence outside this config; `reviewed: true` is an assertion,
+not automatic proof. Only HTTPS MP4/WebM with a successful existing allowlisted bounded video
+preflight can be sent. Peebify's mutable paths are excluded from this mechanism: its hash/query
+cannot prove future responses will serve the reviewed bytes. Do not set a future timestamp or
+represent a URL change, proximity, current launcher version or an image hash as confirmed phase
+identity. Separately, the bounded ZZZ/Endfield mid-update observation heuristic described in
+`NEW_GAME_SCHEDULE_RESEARCH.md` may post a detected video or image with a phase-two label.
+The label denotes a later observed background, not publisher phase confirmation.
+
+If present and verified when this installation first posts a preload (or maintenance if it
+posted no preload), the phase-two video appears in a separate gallery alongside the selected
+launch media (video or fallback image). Without a valid primary media URL it is not included. The maintenance
+card also retains them, and timing/media edits preserve the second gallery. If phase two is
+first observed after the first posted milestone, it posts a separate **silent** phase-two card
+within 12 hours of observation. A recently observed clip that could not pass verification at
+first can likewise post separately once verified. A separate card is suppressed if that exact URL
+was already posted, or may have been posted, as either milestone's primary or additional media.
+A failed definite send retries within that window; ambiguous outcomes are held. Replays and peer
+imports preserve included/posted/ambiguous state; a new
+installation does not backfill historical cards. This reviewed-media path has no automatic
+phase-two discovery, late backfill, phase-two URL renewal or guarantee of playback; the separate
+mid-update inference is subject to its own bounds. The controls do not replace the
+existing production writer and ambiguous-outcome procedures. No game is enabled by this setting.
+
+### Endfield reviewed launcher media catalogue
+
+`endfield._reviewed_launch_media` in `config/overrides.json` maps an exact reviewed patch **name**
+to publisher-hosted media and an actual `observed_at` boundary. The maintenance planner applies
+it only to an existing `name:` identity or a `program:` identity already bound to that exact
+name; conflicting bindings hold. No catalogue entry creates a version, event or timing. A direct
+per-identity override takes precedence, even if empty. Videos still require the normal allowlisted
+bounded preflight; this is not a playback or immutable-byte guarantee. A reviewed `phase2_media`
+entry uses the same inclusion, silent later-card, recency, seed and ambiguous-send guards described
+above, with no historical backfill. Add entries only after independently reviewing patch and phase
+identity and observation time; URL changes alone are not evidence. See the
+[research notes](NEW_GAME_SCHEDULE_RESEARCH.md#reviewed-endfield-media-catalogue) for the existing
+operator identifications and archive evidence. This does not enable Endfield.
+
+### Endfield reviewed display numbers
+
+`config/games.json` has an Endfield-only `reviewed_display_versions` mapping from **exact** named
+updates to reviewed numeric labels. These labels render in schedule and maintenance cards (short
+label `AKE`) but do not alter persistent `name:` / `program:` identities, join records, associate
+media, infer future version numbers or activate a game by itself. Unknown names remain names and
+unbound programs remain “Upcoming”. Review evidence before adding a mapping; malformed entries or
+an oversized table are ignored. See [research and provenance](NEW_GAME_SCHEDULE_RESEARCH.md).
+
+### Reviewed Endfield program association
+
+An unnamed Endfield program uses `program:<air-time Unix seconds>` as its permanent identity.
+Dates alone do **not** associate it with a named update. If a reviewer finds explicit publisher
+proof that the precise announced program covers that precise update, they may add a reviewed
+link under `endfield._program_links`. The values below are synthetic, not a real association:
+
+```json
+{
+  "endfield": {
+    "_program_links": {
+      "program:1795260600": {
+        "name": "Example Update",
+        "announcement_url": "https://x.com/example/status/1234567890123456789",
+        "notice_url": "https://endfield.gryphline.com/en-us/news/1234",
+        "proof_url": "https://endfield.gryphline.com/en-us/news/5678"
+      }
+    }
+  }
+}
+```
+
+The reviewer must inspect `proof_url` and verify the association themselves: the program does
+**not** fetch or interpret it, and the host check does not prove an account is official. A
+third-party assertion, release-date proximity or a future 2.0 reveal is insufficient. The
+announcement URL and timestamp must match the existing locked schedule record; the exact
+named official Endfield notice URL must be present in the current fetched items. If a name-keyed
+schedule or maintenance record already exists, or another program claims the same name, the
+link is rejected rather than rekeying or merging delivery state. Apply it before either feature
+creates separate name-keyed state. The accepted name and evidence URLs are retained in the
+schedule and/or maintenance state, including maintenance-only runs; removing the config entry
+does not undo an accepted link. A wrong or conflicting persistent binding requires operator
+reconciliation against actual messages, **not** state deletion, repost or automatic merge. This
+mechanism does not establish evidence for any particular real program.
 
 ---
 
@@ -698,7 +916,7 @@ ceiling is lifted up to an explicit operational safety bound (`NEWS_EXPAND_MAX_P
   `Excerpt — …` single card rather than truncating silently or claiming to be full.
 - Confirmed per-page message IDs save after each send; official-news and maintenance-alert
   `POST`s pass `stop_on_ambiguous=True` so if a webhook `POST` returns HTTP `2xx` without a
-  parseable `message_id` or fails after dispatch ambiguously, it stops after 1 attempt, marks
+  parseable `message_id`, returns `5xx`, or fails after dispatch ambiguously, it stops after 1 attempt, marks
   `ambiguous = True`, and holds rather than blindly re-posting duplicates (existing `schedule`
   and `codes` callers retain baseline `stop_on_ambiguous=False` retries).
 
@@ -795,7 +1013,7 @@ webhook secret, and `MAINTENANCE_ENABLED=0` turns the whole feature off:
 |---|---|---|---|
 | `MAINTENANCE_ENABLED` | Variable | `1` | Master switch; on unless explicitly `0` (and overridden by `ENABLED_FEATURES=none/off/standby/0`) |
 | `MAINTENANCE_GAMES` | Variable | *(empty)* | Required explicit per-game opt-in list (e.g. `all` or `genshin,starrail,zzz,wuwa,hna,ananta`); empty activates nothing |
-| `DISCORD_WEBHOOK_MAINTENANCE_<GAME>` | Secret | *(unset)* | Dedicated per-game channel webhook (`GENSHIN`, `STARRAIL`, `HNA`, `ZZZ`, `WUWA`, `ANANTA` + aliases); no generic/catch-all/mirror/`FORCE_WEBHOOK` fallback |
+| `DISCORD_WEBHOOK_MAINTENANCE_<GAME>` | Secret | *(unset)* | Dedicated per-game channel webhook (`GENSHIN`, `STARRAIL`, `HNA`, `ZZZ`, `WUWA`, `ANANTA` + aliases; `NTE`, `ENDFIELD` enabled in development; production routes require review); no generic/catch-all/mirror/`FORCE_WEBHOOK` fallback |
 | `PING_MAINTENANCE_<GAME>` / `PING_MAINTENANCE` | Variable | `none` | Optional per-game or feature role ping on **Pre-Load Started** and **Maintenance Started** (`<@&ROLE>`); **Servers Live is always silent** |
 
 Behavior and safety invariants (`gamexpress/maintenance.py`):
@@ -848,17 +1066,38 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   with `[SHORT - VERSION] Pre-Load Started` / `Maintenance Started` / `Servers Live`; the optional
   configured role mention appears only on the first two milestones (`Servers Live` is always silent).
   Cards show `Date Time` (`<t:…:f>`) + `Hour Time` (`<t:…:R>`) or `End Time` (`<t:…:t>`),
-  optional version-verified gallery ((1) matching-version launch video `.webm`/`.mp4`,
+  optional version-verified gallery ((1) matching-version launch video `.webm`/`.mp4`, whose bounded
+  media preflight must also identify matching video bytes and a video/binary MIME, not a static image,
   (2) matching-version launcher artwork/WebP, (3) WuWa launcher carousel art with a matching version note,
   (4) matching-version Special Program art, (5) omitted cleanly), and the Citlali News section footer.
-  WuWa reads the global English new-protocol index/background first (dated assets must fall inside
+  For NTE when selected for maintenance, one Peebify feed request per
+  run can detect a changed hash. With a fresh prior observation and a unique officially timed launch
+  window, the version association is heuristic and labelled unconfirmed. Before selection the full
+  MP4 must match the feed's SHA-256 under a 48 MiB cap; the mutable URL can still change before
+  Discord fetches it. This does not prove future feed media is the intended launcher background or
+  identify phase two. Existing reviewed overrides have precedence.
+  For Endfield when selected for maintenance, its global English launcher
+  banner art can supply tier 2 for an existing exact named identity when the launcher announcement
+  names that update and links to the same official article. Future or ambiguous announcements,
+  unbound program identities and unversioned background videos do not qualify for that article join.
+  An explicit empty `launch_image` opts out. Separately, one bounded background POST is made on
+  each routed Endfield maintenance run. A changed content-addressed video can be associated
+  heuristically with one official named launch when a fresh prior observation, a short launch window
+  and matching published launcher banner/notice agree. The card labels this association as
+  unconfirmed. First sightings, stale baselines, prior URLs, ambiguous launches and unbound programs
+  are not assigned to launch media. The separate mid-update detection can post a later observed
+background under the phase-two label. The separate banner query costs
+  at most one additional bounded POST per game run when needed; media verification is separate.
+  The heuristic can miss media or associate the wrong version. WuWa reads the global English new-protocol index/background first (dated assets must fall inside
   the version's launch window), then the legacy slot; the carousel is fetched only inside that
   existing window gate. CN is deliberately unused. Launch version identity is
   separated from selected tier so prompt initial artwork posts can silently `PATCH` to
-  matching-version launch video inside `LATE_MEDIA_EDIT_WINDOW_S` (`6 h` / `21,600 s`) while
-  rejecting Phase II swaps. Signed Kuro `?auth_key=…` URLs keep query parameters intact and expire.
+  qualifying launch video inside `LATE_MEDIA_EDIT_WINDOW_S` (`24 h` / `86,400 s`), subject to
+  version and launch-lock safeguards. Unlabelled launcher identity may still be heuristic, not proof
+  against every stale or Phase II asset. Signed Kuro `?auth_key=…` URLs keep query parameters intact and expire.
 - **Exact post-delivery refresh & retry bounds (`gamexpress/maintenance.py`):**
-  - *Time window:* strictly `0 <= now - posted_at <= LATE_MEDIA_EDIT_WINDOW_S` (`6 * 3600 = 21,600 s` / `6 h` from `posted_at`); polls after `6 h` perform `0` health checks, `0` candidate lookups, and `0` `PATCH` edits.
+  - *Time window:* `0 <= now - posted_at <= LATE_MEDIA_EDIT_WINDOW_S` (`24 * 3600 = 86,400 s` / `24 h` from `posted_at`, inclusive). Afterward that milestone gets no media health checks, candidate lookups or media `PATCH` edits. The normal official timing-correction window remains 12 hours; a media-only edit preserves the posted timing and provenance. Separate server-reopening handling remains unchanged.
+  - *Rollout and cost:* already-posted eligible cards younger than 24 hours can become eligible for media checks again on the first run after deployment, including cards whose old six-hour window had expired. No repost or new ping is needed. This extends the period of source requests and exposure to transient CDN failures and imperfect version attribution; the budgets and safeguards below still apply.
   - *Failed-edit limit (`MAX_LATE_MEDIA_ATTEMPTS = 3`):* counts only failed `ctx.webhook.edit(...)` calls (`not res.ok`), tracked in `entry["edit_attempts"]`; read-only checks do not increment it, and reaching `3` stops further checks/edits for that milestone.
   - *Counter reset:* only a succeeding `ctx.webhook.edit(...)` (`res.ok is True`) resets `entry["edit_attempts"] = 0` and commits the staged state.
   - *Check cadence:* evaluated at most once per scheduled `maintenance.run(ctx)` execution (operator-selected poll schedule — no in-run loops), memoized per run (`verified_cache`) so each distinct URL is checked at most once per poll (`0` HTTP checks on already-expired `auth_key=` timestamps), and skipping `hoyoplay_basic_info` completely when `cur_tier == 1` is healthy and no authoritative timestamp upgrade applies.

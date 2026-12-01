@@ -162,9 +162,9 @@ same run share a card.
   before it lapses. The headline emoji and the Redeem-button emoji are `EMOJI_REDEEM` /
   `EMOJI_REDEEM_BUTTON` (defaults: `<a:starwarddonut:1483083005361913959>` and
   `<a:starwardthink:1573969377038958644>`).
-- **Expired codes are struck through automatically.** When every source that still lists a posted
-  code says it expired, the same message is edited silently: `~~CODE~~ · expired`, and its button
-  is removed. No second ping. `CODES_MARK_EXPIRED=off` disables it.
+- Posted codes are not automatically struck through when they expire. Expiry evidence still
+  affects new-code eligibility; for NTE and Endfield, conflicting active/expired claims display
+  `Expiry: TBA` and do not by themselves block an otherwise eligible code.
 - At most **10 codes per card**; a bigger drop continues on a second card (`part 2/2`) and only
   part 1 pings.
 - Codes only post after passing the [accuracy gate](#-how-it-decides-to-post).
@@ -401,7 +401,7 @@ Sources: **[docs/SOURCES.md → Beta kit & revision-diff sources](docs/SOURCES.m
 | Honkai: Star Rail | ✅ on | HoYoLAB API (gid 6) → c3kay · X `@honkaistarrail` · HoYoPlay · Reddit `u/HonkaiStarRail` backup | same set (`r/HonkaiStarRail` witness) |
 | Zenless Zone Zero | ✅ on | HoYoLAB API (gid 8) → c3kay · X `@ZZZ_EN` · HoYoPlay · Reddit `u/ZZZ_Official` backup | same set (`r/ZZZ_Official` witness) |
 | Wuthering Waves | ✅ on | X `@Wuthering_Waves` · Kuro official site · Kuro launcher · `r/WutheringWaves` official-flair backup | official X/Reddit posts · wuthering.gg (active/expired) · Open Gacha Codes · fandom · PromoGacha · `r/WutheringWaves` witness |
-| Honkai: Nexus Anima | ✅ on · ⏳ not released yet | HoYoLAB API (gid 9) · X `@HonkaiNA` · Reddit `u/HonkaiNexusAnima` backup | HoYoLAB livestream module (gid 9) · fandom · `r/HonkaiNexusAnima` witness · official X/Reddit |
+| Honkai: Nexus Anima | ✅ on · ⏳ Spring 2027 window, exact date TBA | HoYoLAB API (gid 9) · X `@HonkaiNA` · Reddit `u/HonkaiNexusAnima` backup | HoYoLAB livestream module (gid 9) · fandom · `r/HonkaiNexusAnima` witness · official X/Reddit |
 | ANANTA (NetEase) | ✅ on · ⏳ releases 2027‑01‑15 | X `@Ananta_EN` · Reddit `u/AnantaOfficial` backup | fandom · `r/AnantaOfficial` witness · official X/Reddit |
 
 **All six are monitored**, including the two that are not out yet, so a pre-release Special
@@ -830,7 +830,8 @@ Historical records are preserved in
   [torikushiii/hoyoverse-api](https://github.com/torikushiii/hoyoverse-api) (`api.ennead.cc`) and
   [Open Gacha Codes](https://github.com/torikushiii/OpenGachaCodes),
   [Hum-Bao/hoyoverse-codes](https://github.com/Hum-Bao/hoyoverse-codes),
-  [PromoGacha](https://github.com/gripcrip-blip/codehub),
+  [PromoGacha](https://github.com/gripcrip-blip/codehub), [Gachafeed](https://gachafeed.moe/),
+  [NTEbuild](https://www.ntebuild.com/codes),
   [DuolaD/HoYo_Versioncatcher](https://github.com/DuolaD/HoYo_Versioncatcher),
   [TwintailTeam/game-manifests](https://github.com/TwintailTeam/game-manifests) and
   [TomyJan/GenshinImpact-Client-Version](https://github.com/TomyJan/GenshinImpact-Client-Version),

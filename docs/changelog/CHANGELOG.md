@@ -1,5 +1,177 @@
 # Changelog — current entries
 
+## Unreleased — Silver Palace schedule draft and prelaunch review
+
+- Enable NTE and Endfield schedule, maintenance selection and guarded codes in the development
+  configuration. Route and production deployment verification remain separate.
+- Remove the `CODES_MARK_EXPIRED` setting and automatic expiry strike-throughs; its old value is
+  ignored. NTE/Endfield active/expired disagreements no longer block independently eligible codes
+  and render as TBA; established games retain their admission gates.
+- Detect a later ZZZ or Endfield launcher asset and post it separately under the phase-two label,
+  rather than replacing a tier-1 video. The label describes a detected change, not an official phase
+  claim; the version association is timing-based. NTE is excluded from phase-two detection.
+- For guarded new-game codes, allow a usable alternate snapshot tracker to seed silently when the
+  preferred tracker is unavailable; two parsed empty tracker snapshots can also seed without an
+  invented active code. A delayed tracker's first nonempty snapshot is recorded silently so old
+  entries are not mistaken for new ones. This can suppress a real new code and does not prove a
+  complete baseline; existing dedicated routes and evidence gates remain.
+- Gachafeed can label a code expired when it merely drops off a source list. Treat its undated
+  expired labels as an uncertain expiry claim, not confirmation of a posted card's status.
+- Silently refresh a posted guarded-code card when a future expiry deadline is learned or shortened.
+  Rebuild all rows together, retain the confirmed rendered deadline and retry failed edits during
+  source outages. This does not validate redemption or change the new games' readiness gates.
+- For opted-in NTE maintenance, observe the Peebify feed's single consistent video hash and
+  cautiously associate a fresh change with a unique officially timed numeric launch. Check the full
+  MP4 digest before selection and label the association unconfirmed. This is not proof that future
+  feed media is the intended launcher background or of phase; add one read-only feed request per run.
+- For opted-in Endfield maintenance, observe the global launcher background and cautiously associate
+  a changed content-addressed video with a unique, officially timed named update and matching published
+  launcher article/banner. Cards label the timing-based association as unconfirmed; missing/stale
+  baselines, reused URLs and ambiguous windows hold. This does not identify phase two or guarantee
+  correct future attribution. Add one bounded read-only background request per routed run.
+- Show `Expiry: TBA` for an unknown guarded-code deadline and a known deadline when available;
+  keep those values when a posted multi-code card is edited for expiry. No deadline is invented.
+- Exercise the real Feature 4 planner and media selection in a separately locked, one-shot private
+  rehearsal with synthetic timing and disposable state; the three confirmed sends and replay do not
+  establish Discord playback or future automatic version/phase association. Add explicit NTE and
+  Endfield regressions demonstrating undated active codes can seed and post without an invented
+  expiry, while an explicit expiry witness still updates the posted card. The readiness gates and
+  corroboration requirements remain unchanged.
+- Connect the operator-confirmed, privately played NTE 1.5 Peebify MP4 as an exact-version video
+  override. The runtime checks the complete response against the reviewed SHA-256 under a 48 MiB
+  cap before selecting it; a changed or unavailable video falls back. The path remains mutable
+  between the check and Discord's fetch, and the override neither identifies a phase nor infers
+  future versions. No game or production route is enabled.
+- Add a conservative Prydwen NTE active-code reader to the disabled draft. It accepts only fresh,
+  explicitly active general cards in the observed structured section; it is part of the same
+  unverified tracker family, with Prydwen-citing Reddit posts counted there too. Stale or changed
+  layouts fail closed, and no missing entry is treated as expired. This does not validate redemption
+  or establish a complete baseline.
+- Add an optional development-only NTE research comparison of a single official config-selected,
+  manifest-listed MP4 ZIP entry's SHA-256 with the user-identified Peebify sample; archive and
+  extracted entry are bounded in memory and never written to disk. The regular probe no longer
+  downloads that ZIP. This comparison does not establish phase/version identity or make a ZIP
+  directly embeddable.
+- Revalidate one reviewed historical Endfield bulletin in the existing code reader to obtain the
+  publisher's passed `ENDFIELDSTEAM` deadline, without posting an old active code or inventing a
+  deadline if unavailable. This can settle that documented tracker disagreement; it is not a
+  complete baseline. Offline tests cover actual adapter-to-silent-seed behavior and failure cases.
+- Expand the NTE read-only probe to inspect the listed global launcher `config.json.zip`, with
+  strict single-entry and size bounds and no disk extraction or media download; the config itself
+  does not establish a game version or phase.
+- Add a bounded read-only query to the global English Endfield launcher banner and announcement
+  metadata. For an existing exact named version, a launcher image linked to the same explicitly
+  named, already-published official update article may be selected at tier 2. Ambiguous joins,
+  unbound program identities and future notices fail closed; videos retain priority and the
+  unversioned background video is not inferred. Offline runner/card and transport tests cover the
+  join and failure cases. The disabled game and production routes are unchanged.
+- Preserve a version-linked WuWa launcher carousel image as tier 3 across subsequent checks;
+  matching background artwork or video still outranks it. The offline lifecycle test models the
+  observed 3.8 URLs and an automatic same-card video upgrade without network or Discord calls.
+- Add the operator-identified Endfield 1.5 publisher video to the reviewed exact-name catalogue,
+  no earlier than the archive's recorded observation; expand the read-only probe to five clips.
+  The 1.4 video remains research-only because its first archived observation is mid-patch and does
+  not identify its phase. These observations do not prove historical preload availability.
+- Prepare Silver Palace maintenance-only delivery for a prospective explicitly named official
+  launch notice, independently of schedule state, with a readable unnumbered `Official Launch`
+  label and already-published timestamp guard. Offline tests use synthetic notice wording and
+  clock; the game, route and feature remain disabled pending actual source and rollout review.
+- Extend the development-only read-only probe to stream the two fixed Peebify NTE sample files
+  through bounded SHA-256 checks without retaining them. A current hash match does not make the
+  mutable URL immutable or prove playback, phase identity, or historical availability.
+- Connect a bounded, manually reviewed Endfield patch-name media catalogue to maintenance planning:
+  user-identified publisher-hosted 1.6 phase-one/phase-two and 1.7 phase-one clips apply only after
+  their archived observation times and to existing exact named or previously bound identities.
+  Direct overrides win; normal media verification, phase-two recency/seed and delivery holds remain.
+  No historical backfill or game enablement is added. The development read-only probe checks the
+  three fixed clips' bounded format responses; neither it nor the offline tests proves playback,
+  preload availability or automatic future version association. See the research notes for evidence.
+- Extend the read-only combined runtime probe with bounded NTE global launcher manifest inventory,
+  following a newly identified global CDN lead. Restrict URLs, redirects, metadata size and XML;
+  initially used at most six media/ZIP HEAD checks without downloading media. The later bounded
+  ZIP comparison above adds a media-archive read; neither path touches Discord or production state.
+  Launcher-file names and versions do not prove game-version/phase binding or
+  direct playable media. No feature is enabled.
+- Defer future-dated Endfield bulletin articles even within the allowed listing clock skew; retain
+  whole-snapshot failure for larger discrepancies. Prevent a later reviewed phase-two card from
+  repeating the same URL already posted or ambiguously attempted on either launch milestone.
+  Offline tests cover the timestamp boundary, two-milestone duplicate suppression and distinct
+  silent delivery; these are synthetic, not proof of live automatic media association.
+- Correct guarded NTE/Endfield official news code attribution, and hold unknown, cross-game,
+  undated or future-dated gathered code items. NTE day-only schedule items lack a publication
+  instant and remain unavailable as code evidence. Synthetic source-to-card tests do not establish
+  live code coverage or validate redemption; readiness remains closed.
+- Harden HoYoPlay's branch/background parsers against malformed entries and explicit error envelopes;
+  valid neighboring games remain usable. Hold tied Kuro v2 resource-pack versions instead of choosing
+  JSON order or a possibly stale legacy index. These are conservative synthetic-error regressions, not
+  evidence that either publisher produced the tested malformed response. Record the automatically
+  cached ZZZ 3.4 official program post/image and cover discovery-to-fallback with mocked transports.
+- Extend Feature 4's post-delivery media refresh window from six to 24 hours. Detach it from the
+  unchanged 12-hour normal timing-correction gate and preserve posted timing/provenance on a media-only
+  edit. Existing edit/retry caps and attribution checks remain; older posted cards can become eligible
+  again after rollout, and increased polling and heuristic media attribution remain operational risks.
+  Offline coverage checks both boundaries and the separate timing and edit budgets.
+- Fix direct CI coverage: run the two beta source tests previously defined after their runner, and
+  collect three Endfield candidate/code and two candidate-news function tests with `unittest`.
+  Add a tested AST guard for late tests and module-level functions missed by `unittest.main()`.
+- Fail closed on ambiguous dated Kuro launcher media: overlapping launch windows, inconsistent or
+  malformed dates, and mixed dated/undated video-art pairs are not attributed to any version.
+  A single matching window is still only a heuristic, not proof of publisher version association.
+- Display Endfield maintenance cards as `AKE` without changing routing aliases, and use explicitly reviewed exact patch-name-to-number labels for
+  historical 1.1–1.7; unknown names stay named and stable ledger keys are unchanged. Record the
+  operator's successful private sample playback and separately label cadence extrapolations as estimates.
+  Move the schedule research file's direct runner to the end so its later Silver/HNA/ANANTA tests
+  actually run in CI rather than only in pytest.
+- Prepare an authorized, separately locked four-card private phase-two rendering rehearsal with
+  synthetic timing/state, no mentions and fail-closed delivery; it is not production routing or
+  publisher verification. The previous private locks are untouched.
+- Record the operator's Peebify screenshots and user-identified launcher media; third-party
+  feed URLs still lack version/phase binding. Add a strictly manual reviewed phase-two override:
+  two separate launch-card galleries if available initially, otherwise one silent later card,
+  with replay, peer and ambiguous-send holds. No automatic feed attribution or Peebify production
+  integration is claimed. Permit the exact GRYPHLINE launcher CDN through bounded media preflight
+  for reviewed overrides. Offline tests cover ZZZ 3.1–3.3 user-labelled assets and synthetic phase-two
+  delivery, not real historical source capture. The later separately locked rehearsal was private,
+  not production delivery. Treat HTTP 5xx as ambiguous for explicitly guarded Discord
+  POSTs, rather than retrying a potentially accepted message; default POST and PATCH retries remain.
+- Document the scoped NTE delivery evidence in Monitor #7835 and the newly identified GRYPHLINE
+  launcher-background archive and Perfect World ZIP-based launcher research. Add a tested parser for
+  unbound GRYPHLINE observations; it is not called by maintenance or a network client and does not
+  enable any feature or assert a version association. Publisher CDN/playback and historical
+  completeness remain unverified in this sandbox.
+- Harden Feature 4 tier-1 launch video selection and refresh: direct MP4/WebM URLs must pass the
+  existing bounded media preflight and match video bytes/MIME, so an image returned from a video URL
+  cannot remain locked as a clip. Offline tests follow synthetic successive versions and cover fallback
+  for an already-posted clip; they do not establish historical completeness or Discord playback.
+  The operator's screenshots confirm the synthetic private HNA/ANANTA/Silver cards and edits rendered;
+  their future dates use the simulated test clock. The previously queued CI attempt was approved and passed.
+- Add a disabled Silver Palace Feature 1 draft using the existing X source and a distinct
+  `launch:official-preview` identity, with a silent dedicated game mirror and no invented version,
+  launch hour or banner mechanics. Explicit launch-version headlines can update timing; other
+  unnumbered notices do not join by proximity. Unordered same-URL airtime changes are held; a later
+  distinct explicit rescheduling post with one unambiguous date can update both cards, with stale
+  reads and conflicting equal-time notices unable to revert the stored correction. Prospective
+  rescheduling text is synthetic and actual publisher vocabulary remains unverified. No Silver
+  codes, maintenance alerts or production switches are enabled; real source coverage and routes
+  need review.
+- Preserve candidate-news opt-in validation when its game is registered for schedule. Add a
+  default-off experimental nonnumeric HNA/ANANTA prelaunch program identity, same-card retention
+  for the exact announcement,
+  and conservative holds for ambiguous times/collisions; no invented 1.0, date-proximity notice
+  binding, or unordered same-post correction. Keep nonnumeric announcement lookups from attaching
+  unrelated posts. Examples are hypothetical; actual source coverage and later-notice association
+  still need verification. Record relevant merged Game-Express / News-Express history; existing
+  configuration and historical tests do not prove actual per-game delivery.
+- Offline tests cover the publisher's preview wording/time, quiet bootstrap, primary/mirror sends,
+  edits, replay, conservative notice association and routing isolation. Synthetic notices are not
+  source evidence. The supplied ZZZ Monitor #7820/#7821 and screenshots document a preload post,
+  schedule/mirror and preload edits, official news deliveries, and persistence; a mocked regression
+  checks the screenshot's estimated-to-official preload upgrade. Those established-game observations
+  do not verify new-game delivery. A separately authorized, one-shot private synthetic rehearsal
+  sent six HNA/ANANTA/Silver schedule cards, edited six and verified no replay sends; all used one
+  test webhook and disposable state. It does not verify production routes or real publisher intake.
+  No production state, production Discord sends, settings or deployment were changed.
+
 ## 2026-12-01 — Verified live acceptance and final endpoint retirement
 
 - Owner cron Test run 46621703289 completed attempt 1 without approval on the

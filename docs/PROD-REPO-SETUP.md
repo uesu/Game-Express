@@ -123,7 +123,7 @@ gamexpress/                      the whole package, including sources/ (no fixed
   __init__.py  __main__.py  benchmark.py  cards.py  codeposter.py  config.py
   candidate_news_catchup.py  candidate_news_checkpoint.py  candidate_news_delivery.py  candidate_news_recovery.py
   candidate_news_runner.py  day_news_candidate.py  discord.py  news_animation.py
-  http.py  maintenance.py  media.py  models.py  news_timestamps.py  preview_html.py
+  http.py  maintenance.py  media.py  models.py  news_timestamps.py  nte_maintenance.py  preview_html.py
   runner.py  samples.py  schedule.py  state.py  textutil.py  timeparse.py
   sources/__init__.py  banner_search.py  bannerfeed.py  calendarfeed.py  codes.py
           countdown.py  endfield.py  gachawiki.py  hoyolab.py  kuro.py  launcher.py  newspage.py
@@ -227,8 +227,8 @@ cp -r --parents \
   /tmp/prod/
 
 find /tmp/prod -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null
-find /tmp/prod -type f | wc -l     # expect 58 (56 runtime + 2 policy files)
-                                  # 60 if you also copied the two python-bump files
+find /tmp/prod -type f | wc -l     # expect 62 (60 runtime + 2 policy files)
+                                  # 64 if you also copied the two python-bump files
 ```
 
 **Don't trust that number on its own — verify the package instead.** The count goes stale the
@@ -285,6 +285,7 @@ Webhooks).
 | `DISCORD_WEBHOOK_CODES_WUWA` | yes | |
 | `DISCORD_WEBHOOK_CODES_HNA` | yes | |
 | `DISCORD_WEBHOOK_CODES_ANANTA` | yes | |
+| `DISCORD_WEBHOOK_NEWS_NTE` / `DISCORD_WEBHOOK_NEWS_ENDFIELD` | candidate news routes | The guarded Feature 2 draft also uses each respective news route for code cards; optional `DISCORD_WEBHOOK_CODES_NTE` / `DISCORD_WEBHOOK_CODES_ENDFIELD` override it. This does not activate the draft. |
 | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_GI` | **set on dev** | fan-out: the schedule card is **copied** to `#gi-news` as well |
 | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_HSR` | **set on dev** | |
 | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ZZZ` | **set on dev** | |
@@ -314,8 +315,9 @@ cards for that game. A settled version never gets a brand-new mirror automatical
 `repost = <game>:<version>` deliberately), so add secrets one game at a time and check the summary.
 
 Two names to avoid: `DISCORD_WEBHOOK_SCHEDULE_<GAME>` *moves* that game out of `#schedule`
-instead of copying it, and `DISCORD_WEBHOOK_SCHEDULE_MIRROR` with no game suffix mirrors **every**
-game into one channel.
+instead of copying it, and `DISCORD_WEBHOOK_SCHEDULE_MIRROR` with no game suffix mirrors
+established games without a game-specific mirror into one channel. Draft NTE and Endfield require
+their own mirror secrets and do not use that fallback.
 
 The monitor does not export the whole repository secret context. GitHub supplies its
 automatic Actions token to the pinned checkout for guarded state persistence; do not create

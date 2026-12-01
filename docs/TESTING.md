@@ -431,7 +431,7 @@ retry behavior remains at the pre-PR baseline (`stop_on_ambiguous=False` by defa
 across `schedule`, `codes`, and CLI `WebhookClient.send()` callers). Specifically,
 for `runner.run_news` (`stop_on_ambiguous=True`) and `maintenance.run` (`stop_on_ambiguous=True`),
 indeterminate webhook `POST` outcomes (response timeouts after dispatch, post-connect
-socket resets, `2xx` response-body read errors, or `2xx` responses lacking `"id"`) return
+socket resets, `5xx` responses, `2xx` response-body read errors, or `2xx` responses lacking `"id"`) return
 `ambiguous=True` immediately after 1 attempt without blind retry
 (`test_correction_6_ambiguous_post_no_replay_and_state_durability` and
 `test_final_acceptance_baseline_parity_shared_callers_and_template`), preserving

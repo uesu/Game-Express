@@ -362,8 +362,9 @@ release = Phase 1, `startsAt` ~3 weeks later = Phase 2).
    and ennead are one family.
 5. Otherwise the code stays pending for 14 days, and the reason is shown in the job summary.
 
-A posted code that every source now lists as expired is struck through on the posted card
-(`CODES_MARK_EXPIRED`, default on).
+Posted codes are not automatically struck through when expiry is observed. For NTE and
+Endfield, an active/expired disagreement does not veto otherwise eligible active evidence; its
+deadline is displayed as TBA.
 
 All code sources are fetched **in parallel, each URL once per run**, even when several games
 share it.
@@ -609,6 +610,146 @@ with one body image and unchanged production state; the test is locked against r
   prefilled official web redemption URL. Compare [Endfield](https://game8.co/games/Arknights-Endfield/archives/571509)
   and [NTE](https://game8.co/games/Neverness-to-Everness/archives/593718); expiry claims can
   conflict or be stale, so do not equate a 200 response with usable live codes.
+- **Feature 2 guarded sources:** The NTE/Endfield adapters retain exact token case,
+  explicit expiry and in-game redemption instructions; Endfield `ENDFIELD4PC` is labelled PC-only.
+  They are enabled in the development configuration, but source independence and a complete
+  first baseline have not been demonstrated. Trackers conservatively share one family; a community
+  Reddit post without a known tracker citation can provide a second family, following the existing
+  engine's two-source model, but an absent citation does not prove independence. Adding a
+  destination is required for seeding and sending. No game-account redemption has been
+  tested. Other platform/region restrictions may not be captured. In full-feature mode, guarded
+  official code items must match the target game, have a recognized source and a nonfuture
+  publication timestamp. NTE's day-only schedule items have no publication instant and are held;
+  do not assume they can supply code evidence. Synthetic tests check the news-source labels and
+  these holds, not publisher coverage or redemption.
+- [Read-only runner parser test 46260836957](https://github.com/uesu/Game-Express/actions/runs/46260836957)
+  ran the actual adapters. OGC returned five Endfield codes and an empty NTE list; Gachafeed returned
+  two active NTE codes and no active Endfield codes, with `ENDFIELDSTEAM` expired on Nov 25;
+  NTEbuild was rejected as stale (its Nov 5 verification predates a listed code's Nov 11 start).
+  Game8 returned 202 with no page content on the runner. These observations conflict and do not
+  prove any present or future redemption. OGC's Endfield collectors use Game8/Mobalytics; Gachafeed
+  describes multiple community/manual upstreams, so its independence per code is unproven.
+  EndfieldHub also showed internally stale active/expired information. For production, find a
+  reliable independent witness or authenticated official/validator feed, and account for platform and
+  region; a complete baseline remains unproven.
+- [Private synthetic-card run 46261159145](https://github.com/uesu/Game-Express/actions/runs/46261159145)
+  confirmed one explicitly labelled test message for each game using `FEATURE3_TEST_WEBHOOK`;
+  no production state or route was used. This is delivery evidence, not visual inspection or live
+  redemption validation. The temporary send scope was removed after that single invocation so it
+  cannot be inadvertently rerun from the final PR head. The owner supplied a screenshot of both
+  cards; the test did not supply `CODES_THUMBNAIL` or `CODES_MEDIA`, so the optional art was absent.
+  The shared current renderer supports both options, as in the owner's November 25 design example.
+- The draft NTE [Prydwen code page](https://www.prydwen.gg/neverness-to-everness/codes) has
+  structured active-card attributes and a date-only update marker. The reader accepts only the
+  explicit general active section when the date is no more than seven days old, treats other
+  layouts as unavailable, retains supported zoned deadlines, and makes no expiry claim from an
+  omitted code. It is an unverified tracker in the same conservative family as the other trackers,
+  not a redemption validator or independent vote; a Reddit citation is counted with that family.
+  Its observed November 17 update is not sufficient evidence of a current baseline at later dates.
+- The NTE [Fandom code page](https://neverness-to-everness.fandom.com/wiki/Redemption_Codes) and
+  MediaWiki revision API were accessible to the page-fetching service. Its revision timestamp was
+  `2026-10-06T00:35:51Z`; it lists codes active that Gachafeed says expired. The new case-preserving
+  table parser rejects revisions older than seven days and malformed or time-zone-ambiguous dates;
+  dated entries require an explicit time and offset. Revision age is not proof that any fresh revision
+  is accurate. Page editors and upstream sites
+  retain their own credit; independence is not assumed.
+- The code-only draft uses the existing relay/Redlib reader for `NevernessToEverness`, `Endfield`
+  and the existing X engine for official accounts
+  [NTE_GL](https://nte.perfectworld.com/en/article/news/gamebroad/20260611/262669.html) and
+  [AKEndfield](https://endfield.gryphline.com/en-us/news/5229). X requires author-matched external
+  detail (from third-party providers, not cryptographic authentication) and explicit labelled text.
+  The publisher's [NTE X post](https://x.com/NTE_GL/status/2112884105264394380) includes a real
+  `Valid Until: Nov 11, 23:59 (UTC+8)` deadline without a year. The draft now resolves that narrowly
+  shaped date only against the post's publication timestamp, and only within 180 days after it; it
+  never uses the current year to guess and it rejects missing timestamps, ambiguous zones and dates.
+  The X page was inspected through a page-fetching service and the inference is covered offline.
+  In [read-only runner probe 46328066941](https://github.com/uesu/Game-Express/actions/runs/46328066941),
+  discovery of this fixed historical ID was stubbed but the actual external detail was fetched and
+  identity-matched: one item and one code with a known deadline, expired at probe time. This does
+  not prove live timeline discovery of future codes or authenticate the third-party provider. The
+  example's code was limited in quantity, so its deadline alone did not guarantee redeemability.
+  A real [GRYPHLINE announcement](https://endfield.gryphline.com/en-us/news/3838) and matching
+  [X post](https://x.com/AKEndfield/status/2107637029823508766) use a heading followed by a code
+  and two server windows. The new parser accepts those windows only when their starts and ends
+  convert to identical UTC instants; unknown or divergent windows are ignored, not expired votes.
+  Image-only/ambiguous cases can be missed. Community posts are not official and can cite the same tracker: a November Reddit
+  [example](https://www.reddit.com/r/ArknightsEndfield/comments/1xspnxa/arknights_endfield_redemption_codes/)
+  explicitly credits Game8. The publicly indexed [Endfield "New code" post](https://www.reddit.com/r/Endfield/comments/1wzj8ru/new_code/)
+  uses an explicit bolded code label, while the [NTE 1.5 preview post](https://www.reddit.com/r/NevernessToEverness/comments/1xhn1nk/15_preview_redeem_codes/)
+  uses a versioned redeem-code title followed by standalone code lines. The operator's November 30
+  search screenshots also show "New Code - [token] for 30k Fons + Beetle Coins" and "All currently
+  active codes to redeem" titles; the latter's body is not visible in the screenshot. The scoped
+  Reddit parser recognizes those title shapes without changing old-game extraction. Its offline
+  code fixtures reconstruct post shapes and the relay contract, not captured live code records or
+  proof those historical codes still work. Question/help titles, truncated relay bodies, expired
+  text and unparseable deadlines are ignored; an explicit parseable deadline is retained, and a
+  passed deadline is expired evidence rather than an active witness. Reddit remains unverified;
+  a post mentioning a configured tracker, Game8 or Mobalytics is counted with the single tracker
+  family and cannot corroborate that same family. An uncited Reddit post can supply the second
+  family, as in the established engine, but a missing citation is not proof of independent origin.
+  Multiple Reddit posts alone never become two families. Real posts with mixed expiry, comments-only
+  codes, platform/region caveats, image text, or other formats may be missed. No added tracker is
+  activated for existing healthy HoYoverse/WuWa code feeds; provenance, expired status and behavior
+  there require independent validation first.
+- The draft now also reads official Endfield code text from the existing validated bulletin API
+  adapter, independently of Feature 3 delivery/state. The publisher's [article 3838](https://endfield.gryphline.com/en-us/news/3838)
+  and its public [bulletin detail](https://web-news.gryphline.com/api/bulletin/3838?lang=en-us&code=arknights_endfield_official)
+  provide a concrete historical code and two matching regional windows. The bounded reader double-walks
+  all advertised listing pages (up to 20 per walk), then reads at most 24 recent details plus one
+  reviewed historical detail with three in flight. If article 3838 is still listed and its detail
+  identity matches, the older-than-lookback path accepts only a passed explicit publisher deadline
+  for `ENDFIELDSTEAM`, never an active old code or unrelated token. This finite reference addresses
+  that known stale-tracker disagreement, not a complete historical baseline. It fails closed on listing
+  drift, overflow and unreadable/mismatched details; an empty
+  result does not prove there are no codes in images or other official channels. Within the tolerated
+  one-hour listing clock skew, future-dated articles are deferred rather than read as current evidence;
+  larger future discrepancies make the snapshot unavailable. ID/time-matched,
+  explicit supported codes become `endfield_official` evidence; unsupported restrictions and
+  ambiguous dates are skipped. Offline tests reconstruct the published article shape and cover
+  discovery, identity, deadline, budget, card, and deduplication. In [read-only runner probe
+  46328066941](https://github.com/uesu/Game-Express/actions/runs/46328066941), the actual adapter
+  completed its current listing/detail scan with zero active or expired hits, and a separate fixed
+  historical article detail produced the expected code and deadline and was expired at probe time.
+  The fixed detail check bypassed listing discovery; neither check validates in-game redemption,
+  future API availability, image-only content or a complete historical baseline.
+- Baseline sources remain inconsistent: the published OGC Endfield response includes ENDFIELDSTEAM,
+  while Gachafeed reports it expired and the publisher gives a November 25 deadline. This is a
+  disagreement, not proof of redemption. The read-only research probe reports explicit cross-source
+  active/expired disagreements and unavailable sources; absence is not an expiry vote and the probe
+  cannot prove a complete baseline. In runner probe 46328066941, NTE Gachafeed returned two active
+  codes, OGC returned an empty list, and NTEbuild and Fandom were unavailable, malformed or stale;
+  Endfield OGC returned five active rows, including the publisher-expired `ENDFIELDSTEAM`, while
+  Gachafeed marked it expired. An active/expired dispute no longer defers the seed or an otherwise
+  eligible post; its expiry is TBA. An expired-only token or unopposed passed deadline remains
+  ineligible, and silent baselines are not backfilled.
+  A reissue of the same token needs operator review. A missing code is not an expiry vote, and
+  absence of a disagreement does not prove correctness or completeness. Both X timelines
+  were reachable with no eligible recent code, and public Reddit fallbacks were unreachable; that
+  Reddit result does not exercise the Devvit relay.
+  Gachafeed's published game pages describe official Discord, official X and manual checks, and its
+  structured rows include source labels, but these provider-reported labels do not establish each
+  code's independently verified provenance or prove Reddit posts did not copy the same source.
+  No account redemption was attempted.
+- Owner screenshots from November 30 show actual Devvit relay discussion records for both
+  `NevernessToEverness` and `Endfield` in the shared channel, including complete body fields and
+  `record.json`; this establishes observed per-target relay output, not uninterrupted coverage,
+  a code-bearing relay record, or consumption by the disabled code-only branch. Production
+  [monitor #7791](https://github.com/uesu/8mqzv4k2n7c/blob/main/Game-Express%20Monitor%20%237791.txt)
+  reports a healthy relay and records served for existing games; NTE and Endfield were not code
+  targets in that run. It reports NTE/Endfield/Silver Palace news as up-to-date, no new deliveries,
+  and state persisted. A read-only state inspection showed posted candidate news records (103 NTE,
+  143 Endfield, 21 Silver Palace) and no NTE/Endfield code ledgers; those counts are snapshots, not
+  evidence of code delivery or future coverage. HNA had a code bootstrap marker but zero code
+  records at inspection; its existing configuration is unchanged.
+- The operator confirms codes should use the same game's news channel. The monitor passes secrets
+  through `GE_SECRETS_JSON`; **no workflow binding or new code secret is required** when the existing
+  `DISCORD_WEBHOOK_NEWS_NTE` / `DISCORD_WEBHOOK_NEWS_ENDFIELD` are available. Explicit
+  `DISCORD_WEBHOOK_CODES_NTE` / `DISCORD_WEBHOOK_CODES_ENDFIELD` override that per game; generic
+  catch-alls do not. The supplied inventory and #7791 show the news secret names configured/masked,
+  not the channel mapping or current validity; the mapping is the operator's confirmation. Never
+  reset existing code state or send a test to production channels. First seed is silent and requires
+  its route and a nonempty baseline; it skips current codes and cannot establish completeness.
+  `FORCE_WEBHOOK` remains a test override.
 - Official news candidates: [Endfield](https://endfield.gryphline.com/en-us/news),
   [NTE](https://nte.perfectworld.com/en/article/news/index.html), and
   [Silver Palace](https://silverpalace.elementagames.com/en-us/news). The page fetcher rendered
@@ -712,8 +853,8 @@ with one body image and unchanged production state; the test is locked against r
   Endfield, ArknightsEndfield and SilverPalaceOfficial. These are examples of relay delivery,
   not evidence of Game-Express consuming those records or continual per-target health. Merged defaults
   and aggregate polling alone do not prove every target is healthy. The optional
-  `INTAKE_QUIET_TARGETS=1` infers coverage by kind, not by each target. No subreddit,
-  official-author allowlist, or trust rule was added to Game-Express.
+  `INTAKE_QUIET_TARGETS=1` infers coverage by kind, not by each target. The earlier news-only
+  audit did not add subreddit or official-author trust to Game-Express.
 
   **Current relay versus Game-Express scope:** the newer Devvit defaults include
   `NevernessToEverness`, `Endfield` and `SilverPalaceOfficial`; the owner's screenshots show
@@ -721,23 +862,36 @@ with one body image and unchanged production state; the test is locked against r
   News-Express Twitter V3 code includes `NTE_GL`, `AKEndfield` and `SilverPalace_EN`; its Reddit
   V3 defaults include the three *leak* targets separately. Repository code does not prove live
   secrets or Devvit settings, and an intake record is not proof of delivery to an output channel.
-  Game-Express's current game configuration still lacks NTE and Endfield as active schedule/code/
-  maintenance games, so it does not yet target their Reddit or X feeds for those features; Silver
-  Palace remains website news only. A new offline reader regression checks synthetic versions of
-  the three relay record shapes and generic X account handling without registering any game,
-  allowing no community post to become official merely by arriving in the relay. Those mocked
-  checks are not source verification or live delivery. The existing reader is relay-first but
-  retains its fallback chain when a listing cannot be served; this audit does not change or disable it.
+  The guarded Feature 2 code-only draft now scopes `NevernessToEverness`, `Endfield` and the two X
+  accounts; schedule/maintenance/ordinary news remain isolated. No Reddit author is promoted to
+  official merely by posting in a community. The current News-Express repository's default Devvit
+  list includes `NevernessToEverness` and `Endfield`, but not `ArknightsEndfield`; live settings
+  cannot be independently enumerated here. [News-Express #163](https://github.com/uesu/News-Express/pull/163)
+  removed `ArknightsEndfield` from the default relay list; installed Devvit settings are persistent
+  and must be changed separately. The operator confirms removing that unofficial subreddit for now,
+  so this draft no longer requests it. A recent actual relay record is consumed first, but for
+  these two new targets an absent record triggers the fallback fleet even if quiet inference is
+  enabled; another subreddit's coverage is not assumed to prove theirs. Mocked relay-to-code tests
+  are not evidence of live delivery or continual per-target health.
 
 **Before implementation:** establish stable official listing/detail contracts, complete bounded
 pagination, UTC/timezone and media handling, safe bootstrap, outage/partial-response semantics and
 mocked end-to-end card/state tests. For schedule and maintenance, establish official program,
 version, preload and maintenance/server signals independently (including false-positive prevention);
 for codes, validate source families, availability, expiry, corroboration and in-game redemption.
-The supplied production configuration inventory has no dedicated news/code/maintenance webhook
-secrets for these three games and no new game entries in the feature selection variables. The
-schedule mirror is optional; the primary schedule webhook is shared. Do not change secrets or
-production switches until reviewed and configured by the operator.
+HoYoverse's [November 5 announcement](https://www.hoyolab.com/article/47328313) gives Honkai:
+Nexus Anima a **Spring 2027** launch window and says the exact date will be announced later; its
+[Final Closed Beta notice](https://www.hoyolab.com/article/47557745) gives November 25, 2026
+10:00 through January 6, 2027 18:00 (UTC+8), with limited access and a data wipe; it is not a
+public launch. No guessed date or automatic enablement is added.
+The earlier production configuration inventory did not list the new destinations or feature
+selections. The later user-supplied settings inventory lists news secret **names** for NTE,
+Endfield and Silver Palace and includes these keys in `MAINTENANCE_GAMES`; it does not list
+NTE/Endfield schedule-mirror or maintenance-specific secret names. It does not verify secret
+values, channel destinations or current live configuration. The primary schedule webhook is
+shared and mirror/maintenance routes are purpose-specific, as documented in
+[the draft schedule research](NEW_GAME_SCHEDULE_RESEARCH.md#routes-and-controls). Do not change
+secrets or production switches until reviewed and configured by the operator.
 
 The manual `Source research probe (manual, read-only)` workflow runs fixed target groups from
 `tools/source_research_probe.py` and `tools/live_candidate_probe.py`; `--self-test` is offline.
@@ -1082,9 +1236,25 @@ endpoints and existing caches only (never headless browsers or HTML scraping):
 
 | Game(s) | Structured source | Priority assets & safeguards |
 |---|---|---|
-| GI / HSR / ZZZ / HNA | HoYoPlay `getAllGameBasicInfo` (`hyp-api.hoyoverse.com`) + existing HoYoLAB / X Special Program cache | (1) version-matched `.webm`/`.mp4` background clip, (2) version-matched `.webp`/image background, (4) `overrides.json` / Special Program key art, (5) omit gallery; tier 3 is reserved for the WuWa carousel. Version/launch lock separates selected tier so late launch video upgrades initial artwork inside `LATE_MEDIA_EDIT_WINDOW_S` (including opaque shortlink `bg["id"]` rotations within `[-11d, +7d]`) while blocking prior-version and Phase II swaps |
-| Wuthering Waves | Global English Kuro new-protocol index/background and launcher information carousel; legacy `G153` launcher remains fallback | (1) matching-version `.mp4` clip keeping signed `?auth_key=…` query parameters intact, (2) matching-version textless first-frame artwork, (3) carousel image only when `carouselNotes` names the matching version (unlabeled PV/showcase slides are rejected), (4) `overrides.json` / Special Program key art, or (5) omit gallery. Dated background assets must fall inside that version's launch window; legacy URLs retain first-seen memo + CDN `Last-Modified` validation. Signed URLs expire and renew inside `LATE_MEDIA_EDIT_WINDOW_S` (`6 h` / `21,600 s`, `MAX_LATE_MEDIA_ATTEMPTS = 3` consecutive failed `PATCH` calls reset on `res.ok`, `MAX_LATE_EDITS = 6` total succeeded `PATCH` calls, per-run URL check deduplication) only when corroborating source metadata binds the exact asset. CN is deliberately unused. |
-| ANANTA | Official X (`@Ananta_EN`) + verified official Reddit (`u/AnantaOfficial`) + `config/overrides.json` / `program_announcements.json` (`easebar.com`, `anantagame.com`, `netease.com`, `163.com`, `pbs.twimg.com`, `redd.it` allowlisted) | Tier 4 (`overrides.json` `image` pin → Special Program / launch key art; tier 3 is reserved for the WuWa carousel) → Tier 5 clean gallery omission until NetEase publishes a structured global launcher background API |
+| GI / HSR / ZZZ | HoYoPlay `getGameBranches` and `getAllGameBasicInfo` (`sg-hyp-api.hoyoverse.com`) + existing HoYoLAB / X Special Program cache | (1) qualifying `.webm`/`.mp4` background clip, (2) qualifying `.webp`/image background, (4) `overrides.json` / Special Program art, (5) omit gallery; tier 3 is reserved for the WuWa carousel. Selection uses version links or launcher version plus bounded date/prior-seen heuristics; those heuristics are not publisher proof of version or phase identity. A launch lock and bounded late edits protect against many stale or Phase II swaps, not every possible unlabelled rotation |
+| Wuthering Waves | Global English Kuro new-protocol index/background and launcher information carousel; legacy `G153` launcher remains fallback | (1) matching-version `.mp4` clip keeping signed `?auth_key=…` query parameters intact, (2) matching-version textless first-frame artwork, (3) carousel image only when `carouselNotes` names the matching version (unlabeled PV/showcase slides are rejected), (4) `overrides.json` / Special Program key art, or (5) omit gallery. Dated background assets must fall inside that version's launch window; legacy URLs retain first-seen memo + CDN `Last-Modified` validation. Signed URLs expire and renew inside `LATE_MEDIA_EDIT_WINDOW_S` (`24 h` / `86,400 s`, `MAX_LATE_MEDIA_ATTEMPTS = 3` consecutive failed `PATCH` calls reset on `res.ok`, `MAX_LATE_EDITS = 6` total succeeded `PATCH` calls, per-run URL check deduplication) only when corroborating source metadata binds the exact asset. CN is deliberately unused. |
+| ANANTA | Official X (`@Ananta_EN`) + verified official Reddit (`u/AnantaOfficial`) + `config/overrides.json` / `program_announcements.json` (`easebar.com`, `anantagame.com`, `netease.com`, `163.com`, `pbs.twimg.com`, `redd.it` allowlisted) | Tier 4 (`overrides.json` `image` pin → Special Program / launch art) → Tier 5 clean gallery omission; no verified automatic launcher background integration. Prelaunch identity remains default-off. |
+| HNA | Prepared official/social and reviewed override paths; currently no configured launcher | Default-off prelaunch draft; no active HoYoPlay game ID or automatic launcher background feed is configured. |
+| NTE / Endfield / Silver Palace | Official news/social and reviewed per-version overrides where applicable; Endfield global English launcher banner + announcement metadata | NTE/Endfield enabled in development; Silver Palace remains disabled. Reviewed `launch_video` / `launch_image` may be used at tiers 1 / 2. NTE 1.5 uses the operator-confirmed Peebify MP4 only after a bounded complete-response SHA-256 check. For future NTE versions, one read-only Peebify feed query per routed run tracks a single consistent hash; a recent change can be associated heuristically with one officially timed numeric launch, with the card labelled unconfirmed and the complete file digest checked before selection. The feed supplies no version/phase proof, its future content may not be the desired launcher background, and a direct URL can change before Discord fetches it. For an existing exact named Endfield identity, launcher banner artwork linked to a published explicitly named update-notice article can be used at tier 2 after normal image verification; ambiguous matches hold. A bounded read-only POST asks the two art metadata slots when needed, with a per-run memo. When Endfield maintenance is opted in, one additional bounded read-only POST per run observes the unversioned main background. A fresh change can be associated heuristically with one officially timed named update only with a recent prior observation and matching published launcher article/banner; the card labels the association unconfirmed. First sightings, stale baselines, ambiguous windows and reused URLs are held. The separate later-change path may infer phase two, but does not guarantee identity. A manual Endfield catalogue supplies user-identified 1.5–1.7 clips subject to observation times and normal verification; phase two uses the existing guarded path. See [research](NEW_GAME_SCHEDULE_RESEARCH.md#reviewed-endfield-media-catalogue). |
+
+HoYoPlay branch/basic-info parsers ignore malformed entries and explicit error envelopes rather than
+letting one malformed game entry abort all games or trust error-response data. On the Kuro new-protocol
+index, tied leading resource-pack versions are ambiguous: the monitor holds version selection rather
+than picking JSON order or falling back to a potentially stale legacy index. A unique most-common
+version is still a heuristic, not phase or media-identity proof.
+
+Tier 4 tries reviewed override, program pin and qualifying schedule images before a program lookup.
+If these candidates fail media verification, it may look up a qualifying program image rather than
+immediately omitting the gallery; nonnumeric Endfield identities retain their lookup guard. Existing
+posted cards can silently upgrade only during the 24-hour post-delivery window and within edit and
+retry caps; this is not an indefinite background update. A longer window increases polling and gives
+unlabelled media more time to rotate; existing version/launch locks reduce but do not eliminate
+misattribution risk.
 
 
 ## Beta kit & revision-diff sources (2026-10-24)

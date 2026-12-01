@@ -98,8 +98,8 @@ run reports it as an error. Test: `test_a_source_dumping_hundreds_of_codes_canno
   `NITTER_RSS_TOKEN`, `REDDIT_FEED_TOKEN` (including the account username parameter), nor signed
   Kuro media `auth_key=` parameters can leak into logs, job summaries, or workflow annotations.
 * Official-news and maintenance-alert `POST` calls pass `stop_on_ambiguous=True` so HTTP `200`/`204`
-  responses without a parseable `message_id` or indeterminate post-dispatch timeouts/disconnects stop
-  after 1 attempt with `SendResult.ambiguous = True`, holding news (ordinary and expanded) and
+  responses without a parseable `message_id`, HTTP `5xx` responses, or indeterminate post-dispatch
+  timeouts/disconnects stop after 1 attempt with `SendResult.ambiguous = True`, holding news (ordinary and expanded) and
   milestone state for review instead of blindly re-posting duplicates while preserving pre-PR
   retry behavior (`stop_on_ambiguous=False`) for `schedule`, `codes`, and CLI callers.
 * Discord error bodies are truncated to 500 characters and never include the URL.

@@ -1,5 +1,7 @@
 # Changelog
 
+Unreleased: [Silver Palace schedule draft and prelaunch review](CHANGELOG.md#unreleased--silver-palace-schedule-draft-and-prelaunch-review).
+
 Latest: [Verified live acceptance and final endpoint retirement](CHANGELOG.md#2026-12-01--verified-live-acceptance-and-final-endpoint-retirement).
 
 Previous: [Named monitor runtime credentials](CHANGELOG.md#2026-12-01--named-monitor-runtime-credentials).

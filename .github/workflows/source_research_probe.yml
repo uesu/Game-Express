@@ -6,7 +6,7 @@ on:
       scope:
         description: Research scope
         type: choice
-        options: [all, endfield-card, feature3-prepare, video-research, video-followup, feature3-expanded-prepare, candidate-pipeline, silver-image-research, feature3-hold-diagnostic, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, silver-media-headers]
+        options: [all, nte-standalone-historical-preview, nte-standalone-live-preview, official-codes-live-preview, zzz34-live-preview, codes-research, codes-runtime, live-data-preview, live-games-discovery, phase-media-readonly, new-games-runtime, zzz-older-source-preview, combined-schedule-preview, zzz-historical-preview, endfield-card, feature3-prepare, video-research, video-followup, feature3-expanded-prepare, candidate-pipeline, silver-image-research, feature3-hold-diagnostic, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, silver-media-headers]
         default: all
 
 permissions:
@@ -365,3 +365,256 @@ jobs:
           python-version: '3.15.2'
       - run: python -m pip install -q -r requirements.txt
       - run: python tools/silver_media_headers_probe.py
+
+  codes-research:
+    if: ${{ inputs.scope == 'codes-research' }}
+    name: Read-only redemption source structure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Inspect bounded public source structure
+        run: python tools/source_research_probe.py --codes-structure
+
+
+  codes-runtime:
+    if: ${{ inputs.scope == 'codes-runtime' }}
+    name: Read-only redemption runtime probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Exercise fixed public sources without posting or state
+        run: python tools/source_research_probe.py --codes-runtime
+
+
+  live-data-preview:
+    if: ${{ inputs.scope == 'live-data-preview' }}
+    name: Read-only preview of live-source rehearsal cards
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Check and build previews without Discord
+        run: |
+          python tools/live_data_channel_test.py --self-test > /dev/null
+          python tools/live_dedicated_delivery.py --self-test > /dev/null
+          python tools/live_dedicated_delivery.py --preview
+
+
+  live-games-discovery:
+    if: ${{ inputs.scope == 'live-games-discovery' }}
+    name: Read-only live schedule and code discovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Verify read-only annotation formatting
+        run: python tools/live_games_discovery.py --self-test
+      - name: Observe public source data without Discord or production state
+        run: python tools/live_games_discovery.py
+
+
+  phase-media-readonly:
+    if: ${{ inputs.scope == 'phase-media-readonly' }}
+    name: Read-only ZZZ and Endfield launcher research
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Verify fixed public research targets
+        run: python tools/phase_media_probe.py --self-test
+      - name: Probe launcher snapshots and archived examples without Discord or state
+        run: python tools/phase_media_probe.py
+
+
+  new-games-runtime:
+    if: ${{ inputs.scope == 'new-games-runtime' }}
+    name: Read-only NTE and Endfield combined runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Check read-only boundaries
+        run: python tools/new_games_runtime_probe.py --self-test
+      - name: Observe fixed public sources without production state or Discord
+        run: python tools/new_games_runtime_probe.py
+
+
+  zzz-older-source-preview:
+    if: ${{ inputs.scope == 'zzz-older-source-preview' }}
+    name: Read-only older ZZZ publisher notices
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/zzz_older_source_delivery.py --self-test
+      - run: python tools/zzz_older_source_delivery.py --preview
+
+
+  combined-schedule-preview:
+    if: ${{ inputs.scope == 'combined-schedule-preview' }}
+    name: Read-only combined historical schedule preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/combined_schedule_delivery.py --self-test
+      - run: python tools/combined_schedule_delivery.py --preview
+
+
+  zzz-historical-preview:
+    if: ${{ inputs.scope == 'zzz-historical-preview' }}
+    name: Read-only ZZZ historical source and planner preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/zzz_historical_delivery.py --self-test
+      - run: python tools/zzz_historical_delivery.py --preview
+
+  zzz34-live-preview:
+    if: ${{ inputs.scope == 'zzz34-live-preview' }}
+    name: Read-only ZZZ 3.4 live planner and media
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/zzz34_live_preview.py --self-test
+      - run: python tools/zzz34_live_preview.py
+
+  official-codes-live-preview:
+    if: ${{ inputs.scope == 'official-codes-live-preview' }}
+    name: Read-only official NTE and Endfield code gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/official_codes_live_preview.py --self-test
+      - run: python tools/official_codes_live_preview.py
+
+  nte-standalone-live-preview:
+    if: ${{ inputs.scope == 'nte-standalone-live-preview' }}
+    name: Read-only NTE standalone maintenance rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/nte_standalone_live_preview.py --self-test
+      - run: python tools/nte_standalone_live_preview.py
+
+  nte-standalone-historical-preview:
+    if: ${{ inputs.scope == 'nte-standalone-historical-preview' }}
+    name: Read-only historical NTE standalone maintenance rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/nte_standalone_live_preview.py --self-test
+      - run: python tools/nte_standalone_live_preview.py --historical
+      - run: python tools/nte_dedicated_completion_delivery.py --preview
