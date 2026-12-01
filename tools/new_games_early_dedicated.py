@@ -118,9 +118,12 @@ async def sources(session):
     return posts_end, posts_nte
 
 
-async def exercise(posts_end, posts_nte, boundary):
+async def exercise(posts_end, posts_nte, boundary, *, fetcher=None):
     games = load_games()
-    fetcher = HistoricalFetcher(set())
+    # The existing one-shot delivery remains deterministic and deliberately
+    # uses no current media for historical clocks. Read-only research may pass
+    # a live fetcher to investigate source-backed fallback behavior separately.
+    fetcher = fetcher if fetcher is not None else HistoricalFetcher(set())
     for gamekey, posts, cases in (("endfield", posts_end, END_CASES), ("nte", posts_nte, NTE_CASES)):
         settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": gamekey,
                                   f"DISCORD_WEBHOOK_MAINTENANCE_{gamekey.upper()}": ROUTES[gamekey]})
