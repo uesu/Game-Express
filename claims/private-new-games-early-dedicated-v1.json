@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-01T13:26:35.234837+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-new-games-early-dedicated-v1",
+  "nonce": "51d786ffd4f249c586fb93678bf037e7",
+  "run_id": "46656292850",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "95345d148e5165c01a1f9a9722a51bd95e65c8d0",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
