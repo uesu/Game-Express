@@ -89,7 +89,7 @@ Create the empty public prod repo on GitHub first, then open a second session po
 > `https://github.com/uesu/Game-Express` into a temp folder, copy in ONLY the runtime manifest
 > from its `docs/PROD-REPO-SETUP.md` §1 (the `gamexpress/` package, `config/games.json`,
 > `config/overrides.json`, `config/program_announcements.json`, `state/.gitkeep`,
-> `state/state.json`, `requirements.txt`, `.gitignore`, `.github/workflows/monitor.yml`,
+> `state/state.json`, `requirements.txt`, `.gitignore`, `.github/workflows/game_express.yml`,
 > `PRIVACY_POLICY.md`, `TERMS_OF_SERVICE.md`), write the 3-line prod README from §2, then open a
 > pull request. Do not copy `tests/`, `docs/`, `ci.yml`, `ruff.toml`, `AGENTS.md`, `README.md`,
 > or any `APPLY-*` scratch file.
@@ -135,7 +135,7 @@ config/program_announcements.json  discovered tweet ids — the workflow commits
 state/.gitkeep
 state/state.json                 what has been posted (see §4 — copy it, do not start empty)
 requirements.txt
-.github/workflows/monitor.yml    monitor
+.github/workflows/game_express.yml    monitor
 .github/workflows/candidate_news_recovery.yml  attended, no-post candidate recovery
 .github/workflows/candidate_news_catchup.yml   attended candidate catch-up (sends live)
 .gitignore
@@ -148,12 +148,12 @@ requirements.txt
 .github/scripts/python_version_bump.py
 ```
 
-**Why you may want this in prod.** Prod's `monitor.yml` pins an exact Python patch (currently `python-version: '3.15.2'`). Nothing
-else updates it. If you sync from dev regularly the pin rides along with `monitor.yml` and you
+**Why you may want this in prod.** Prod's `game_express.yml` pins an exact Python patch (currently `python-version: '3.15.2'`). Nothing
+else updates it. If you sync from dev regularly the pin rides along with `game_express.yml` and you
 can skip this — but if dev goes quiet for a few months, prod keeps running an ageing
 interpreter with no one telling it.
 
-**It is safe to run in a documentation-free repo.** The script can update only `ci.yml`, `monitor.yml`, `python_version_bump.yml`, `sync_prod.yml`,
+**It is safe to run in a documentation-free repo.** The script can update only `ci.yml`, `game_express.yml`, `python_version_bump.yml`, `sync_prod.yml`,
 `candidate_news_recovery.yml`, `candidate_news_catchup.yml` and `ruff.toml`; it skips files that are absent. In an automated
 sync, applicable production workflows and `ruff.toml` are included; the dev-only sync workflow
 is not. It reads the current pin from whichever
@@ -222,7 +222,7 @@ cp -r --parents \
   config/games.json config/overrides.json config/program_announcements.json \
   state/.gitkeep state/state.json \
   requirements.txt .gitignore \
-  .github/workflows/monitor.yml \
+  .github/workflows/game_express.yml \
   PRIVACY_POLICY.md TERMS_OF_SERVICE.md \
   /tmp/prod/
 
@@ -319,8 +319,9 @@ instead of copying it, and `DISCORD_WEBHOOK_SCHEDULE_MIRROR` with no game suffix
 established games without a game-specific mirror into one channel. Draft NTE and Endfield require
 their own mirror secrets and do not use that fallback.
 
-`github_token` appears in the logs' `GE_SECRETS_JSON` blob — that is GitHub's automatic token,
-not something you create.
+The monitor does not export the whole repository secret context. GitHub supplies its
+automatic Actions token to the pinned checkout for guarded state persistence; do not create
+a separate `github_token` repository secret or put deployment/admin tokens in runtime variables.
 
 ### Optional official news destinations
 
@@ -401,7 +402,7 @@ In the **dev** repo: Settings → Secrets and variables → Actions → Variable
 ENABLED_FEATURES = none
 ```
 
-`monitor.yml` gates the whole job on `vars.ENABLED_FEATURES != 'none' || inputs.mode == 'test'`,
+`game_express.yml` gates the whole job on `vars.ENABLED_FEATURES != 'none' || inputs.mode == 'test'`,
 so every live run is skipped even if something triggers it by accident — while `mode=test`
 runs still work, which is exactly what you want in dev.
 
@@ -442,7 +443,7 @@ Never configure the development copy as a live standby accidentally.
    establishes a silent baseline after successful discovery, never historical backfill.
    No news-only UI choice exists; test modes do not post news samples.
 8. **cron-job.org**: create the new job (or edit the old one):
-   - URL `https://api.github.com/repos/uesu/<random-name>/actions/workflows/monitor.yml/dispatches`
+   - URL `https://api.github.com/repos/uesu/<random-name>/actions/workflows/game_express.yml/dispatches`
    - headers and body exactly as in `docs/SCHEDULER.md`
    - the token: a **fine-grained PAT scoped to the one prod repo** with *Actions: Read and
      write* is tighter than the classic `repo` token and works for dispatch. Classic `repo`
@@ -678,12 +679,12 @@ cd /path/to/Game-Express && git checkout main && git pull
 
 git clone https://github.com/uesu/<random-name>.git /tmp/prodsync
 cd /tmp/prodsync
-rm -rf gamexpress .github/workflows/monitor.yml
+rm -rf gamexpress .github/workflows/game_express.yml
 cp -r /path/to/Game-Express/gamexpress .
 cp /path/to/Game-Express/config/games.json config/
 cp /path/to/Game-Express/config/overrides.json config/
 cp /path/to/Game-Express/requirements.txt .
-mkdir -p .github/workflows && cp /path/to/Game-Express/.github/workflows/monitor.yml .github/workflows/
+mkdir -p .github/workflows && cp /path/to/Game-Express/.github/workflows/game_express.yml .github/workflows/
 find . -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null
 
 git add -A && git diff --cached --stat        # review before pushing
@@ -695,7 +696,7 @@ belong to prod now.
 
 ### Check the Python pin before you push the sync
 
-That `cp … monitor.yml` overwrites prod's workflow with dev's, **including its
+That `cp … game_express.yml` overwrites prod's workflow with dev's, **including its
 `python-version:` line**. Once prod becomes the repo that posts, two things make that
 dangerous:
 
@@ -708,14 +709,14 @@ dangerous:
 One line, before `git add`:
 
 ```bash
-diff <(grep -m1 "python-version:" /path/to/Game-Express/.github/workflows/monitor.yml) \
-     <(git show HEAD:.github/workflows/monitor.yml | grep -m1 "python-version:") \
+diff <(grep -m1 "python-version:" /path/to/Game-Express/.github/workflows/game_express.yml) \
+     <(git show HEAD:.github/workflows/game_express.yml | grep -m1 "python-version:") \
   && echo "pin unchanged — safe to sync"
 ```
 
 If it prints a difference, read which way it goes. Dev **ahead** of prod is a normal upgrade:
 push it. Dev **behind** prod means dev went dormant — restore prod's line before committing, or
-drop `monitor.yml` from the sync entirely and copy only `gamexpress/` and the config files.
+drop `game_express.yml` from the sync entirely and copy only `gamexpress/` and the config files.
 
 A dormant dev repo is worth fixing at the source: open Actions in the dev repo and re-enable
 any workflow GitHub has greyed out, or push any commit to reset the 60-day clock.

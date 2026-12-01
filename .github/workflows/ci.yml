@@ -54,7 +54,7 @@ jobs:
       - name: Install uv (same packages pip would install, just a much faster resolver)
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
-          version: latest-known            # see monitor.yml for why this is not "latest"
+          version: latest-known            # see game_express.yml for why this is not "latest"
 
       - name: Install dependencies (a broken requirements.txt fails HERE, not in production)
         env:
@@ -93,6 +93,7 @@ jobs:
           python tests/test_candidate_thumbnail.py
           python tests/test_candidate_news_delivery.py
           python tests/test_maintenance_live.py
+          python tests/test_rehearsal_claims.py
 
       # Private research tools are deliberately excluded from the production sync.
       # Keep these mandatory in development without requiring them in production.

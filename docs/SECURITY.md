@@ -105,12 +105,21 @@ run reports it as an error. Test: `test_a_source_dumping_hundreds_of_codes_canno
 * Discord error bodies are truncated to 500 characters and never include the URL.
 * Actions masks every secret value in logs as a second line of defence.
 
-**Residual risk, accepted:** `monitor.yml` passes `toJSON(secrets)` as `GE_SECRETS_JSON` so the
-run can discover `DISCORD_WEBHOOK_CODES_<GAME>` without the workflow listing each one. Any step
-in that job can therefore read every secret. It is accepted because the job runs only this
-repository's own code plus pinned first-party actions (checkout, setup-uv) — but it is the one
-thing to revisit if a third-party step is ever added to that job. zizmor's
-`overprovisioned-secrets` finding is suppressed on that exact line with this reasoning.
+**Named runtime credentials:** `game_express.yml` explicitly lists supported
+webhooks (including canonical names, aliases, mirrors and dedicated candidate routes), feed
+credentials, the existing read-only Discord intake-reader token, its optional authority-ledger
+token, and FORCE_WEBHOOK. They do not serialize the repository-wide secrets context or expose
+BUMP_PAT, PROD_SYNC_PAT or arbitrary future deployment/admin secrets. The runtime still accepts
+legacy JSON secret inputs for private/local callers; no transport behavior was removed there.
+
+**Residual risk:** these named credentials remain job-level environment variables, so setup,
+dependency installation and other steps in this trusted job can read the configured runtime
+credentials. This change narrows the credential set; it does **not** claim step-level isolation.
+Checkout's persisted Git credential and `contents: write` remain unchanged for guarded state
+persistence. Do not move secrets into Variables, weaken the main/state guards, grant new token
+permissions, or auto-approve workflows to make an Actions security warning disappear. A passing
+first attempt after this change would be specific execution evidence, not proof of a documented
+GitHub detection rule or exemption from future security review.
 
 ## 5. Supply chain and permissions (T4, T6)
 

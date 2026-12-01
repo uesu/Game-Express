@@ -513,7 +513,7 @@ Use the offline news checks in the testing guide; do not reset state to force a 
 Create one cron-job.org job per live instance repo that calls the `workflow_dispatch` API at
 the chosen interval (currently 10 minutes), using a GitHub **classic token** with the `repo` scope. Step by step:
 **[docs/SCHEDULER.md](docs/SCHEDULER.md)**. GitHub's own `schedule:` is disabled in
-`monitor.yml`; do not enable both schedulers. For a move: pause the old cron job, let its
+`game_express.yml`; do not enable both schedulers. For a move: pause the old cron job, let its
 in-flight run finish and push state, copy the freshest `state/state.json` and
 `config/program_announcements.json`, then replace the dispatch URL's repository name.
 Ensure the dispatch token has access to the new repository and resume only the new target.
@@ -742,7 +742,7 @@ In the current installation, `uesu/Game-Express` is the development source and
 not a standby. Only a development copy that must never post gets `ENABLED_FEATURES=none`; a manual `test` run
 still works there. **Never set it on the repo that posts.**
 
-**Scheduler.** GitHub's native `schedule:` is disabled (commented out) in `monitor.yml`, exactly
+**Scheduler.** GitHub's native `schedule:` is disabled (commented out) in `game_express.yml`, exactly
 like News-Express, because two schedulers on one repo race each other. cron-job.org calls the
 `workflow_dispatch` API at the operator-selected interval, currently 10 minutes. The repo-local
 concurrency group prevents simultaneous active monitor jobs, but a newer pending run can replace

@@ -172,6 +172,67 @@
   test webhook and disposable state. It does not verify production routes or real publisher intake.
   No production state, production Discord sends, settings or deployment were changed.
 
+## 2026-12-01 — Verified live acceptance and final endpoint retirement
+
+- Owner cron Test run 46621703289 completed attempt 1 without approval on the
+  #189 deployment. Independently verified full log, real jobs, repository push,
+  two new ZZZ posted records/message IDs, earlier recovered delivery intact and
+  no monitor hold. Intake and all three candidate sources completed successfully.
+- Retire old `monitor.yml` by explicit scoped sync cleanup. Keep working
+  `game_express.yml` bytes unchanged; move recovery protocol verification, tests,
+  Python bump inventory and active setup/scheduler guidance to the sole endpoint.
+- This is observed first-attempt acceptance, not a universal GitHub gate exemption.
+  Saving/enabling the one cron job and first timed-run verification remain pending;
+  #183 stays separate and undeployed. Old blocked run #1 is retained as evidence,
+  not approved/rerun; optional deletion of a run is distinct from file retirement.
+
+## 2026-12-01 — Named monitor runtime credentials
+
+- Replace whole-repository secret serialization in both monitor endpoints with
+  explicit supported runtime bindings. Preserve route/alias/mirror precedence,
+  candidate destinations, feed tokens, existing intake reader and optional ledger
+  credentials; unrelated deployment/admin secrets no longer enter the job env.
+- Keep variable controls, legacy tool JSON parsing, state/persistence guards and
+  permissions unchanged. Cover actual settings/routing from parsed bindings and
+  unrelated-secret exclusion; disclose remaining job-level credential exposure.
+- Investigate the explicit potentially-malicious-workflow gate with a bounded
+  first-attempt validation plan, not approval automation or a guaranteed exemption.
+
+## 2026-12-01 — Attended full monitor replacement preparation
+
+- Prepare `game_express.yml` with the full existing live protocol and shared
+  concurrency; retain the old external endpoint until the owner switches cron.
+- Retire only the temporary diagnostic, including its production copy through
+  explicit scoped sync cleanup. Cover complete workflow parity, exact deletion,
+  staging, idempotency and protected held-state preservation.
+- Block production sync on committed shared-monitor holds, with bounded refresh
+  waits and rechecks after push races; keep stale-code/persistence guards intact.
+- Pin recovery uploads to `upload-artifact` v7.0.2 (native Node 24), and report
+  preflight-blocked persistence as not attempted rather than as a new write failure.
+- Reconcile uploaded incident evidence and document the owner-only correction/release
+  required after session write denial. No state release, cron switch, approval
+  bypass or PR #183 deployment is included.
+
+## 2026-12-01 — Fresh workflow execution diagnostic
+
+- Add a temporary, manual, no-Discord workflow to compare a fresh workflow identity
+  before/after a reviewed update. It records only selected execution metadata and
+  cannot alter monitor state or deliver cards. Production monitor/scheduler remain
+  unchanged; this is an experiment, not an approval bypass or guaranteed fix.
+- Cover the workflow permissions, actual report execution, metadata selection and
+  protected-state sync with offline regression tests.
+
+## 2026-12-01 — PR-head-safe workflow rehearsal claims
+
+- Separate public research, no-Discord claim rehearsal and reviewed-main private delivery.
+  Durable one-shot claims now have independent atomic git storage and terminal ambiguity holds;
+  retired head-writing probes and historical claimed locks are not reopened.
+- Preserve current-head PR checks with head-SHA concurrency (coordinated with #183),
+  guard live/deployment writes to main, and document GitHub approval-policy limits.
+- Add real-git race/crash/replay/fake-transport regression coverage and
+  [migration/rollback instructions](../WORKFLOW-ARCHITECTURE.md). This does not merge #183
+  or certify its outstanding historical full-content/media rehearsal.
+
 ## 2026-11-27 — Opt-in candidate news release preparation
 
 - Opened the candidate release switch while retaining explicit backfill opt-in, an authority and

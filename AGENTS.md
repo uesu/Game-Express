@@ -15,6 +15,25 @@ holds. After a live-workflow update, confirm a real monitor run starts/completes
 a successful dispatch or PR CI is not proof of live execution. A hold can still
 occur: this policy reduces unattended exposure, not the security gate itself.
 
+Manual public discovery lives in `source_research_probe.yml` (read-only, no secrets).
+Private dispatches live in `private_delivery.yml`; its default claim rehearsal has no
+Discord transport. Never push rehearsal claims to a code/PR head, even with `[skip ci]`.
+Use `.github/scripts/rehearsal_claims.py` on `rehearsal-claims`; only a fresh claim permits
+one request. Replays and interrupted claims never permit another send. Keep claimed locks
+and terminal holds forever. Live monitor/recovery/catch-up and deployment require main.
+See [workflow architecture](docs/WORKFLOW-ARCHITECTURE.md) for approval limits and #183 migration.
+
+Final cutover: `game_express.yml` is the sole live monitor; `monitor.yml` and the
+secret-free temporary diagnostic are explicitly retired by scoped sync cleanup.
+After #189 named-secret hardening, owner cron Test run **46621703289 attempt 1**
+completed without approval on `d7f2c687`. Both new ZZZ deliveries are durably
+recorded; earlier recovered delivery is retained, no monitor hold. Final retirement
+updates the exact committed-monitor check, bump inventory and tests together;
+it does not change the working `game_express.yml` bytes. One scheduled-run check
+remains after owner saves/enables the existing cron job; never run two schedulers.
+Do not approve/rerun the older held attempt or revert live state. Sync waits on
+committed shared holds, including races. PR #183 remains separate and undeployed.
+
 ### Evidence-Driven Maintenance, Acceptance and Workspace Hygiene
 
 Continue the specified existing PR with concise diffs and no extra standalone audit markdown files.
@@ -83,7 +102,7 @@ Last updated **2026-10-25**.
 ## 1. What this repository is
 
 A **GitHub-Actions-only** monitor. No server, no daemon, no Discord bot, no container.
-`.github/workflows/monitor.yml` is dispatched by cron-job.org at the operator-selected interval
+`.github/workflows/game_express.yml` is dispatched by cron-job.org at the operator-selected interval
 (currently 10 minutes); one run fetches
 official sources, decides whether anything is new, posts **Discord Components V2** cards through
 **webhooks**, commits its state, and exits. A run takes ~25 s end to end (~5–6 s of that is the
@@ -127,15 +146,15 @@ nothing more. Do not add `discord.py`, a token, a gateway, or any always-on proc
 | `tests/test_schedule_epithet_and_settled.py` · `tests/test_gachawiki_placeholder.py` | the 2026-10-08 schedule regressions (the first also runs in a checkout with no dependencies installed) and the ZZZ 3.3 "Agent" placeholder guard. Every test file has a plain runner and **every one is a CI gate** — `test_ci_and_the_python_bump_gate_run_every_offline_test_file` fails the moment a new file is not wired into `ci.yml` and the python-bump gate |
 | `docs/` | the manual, indexed in `docs/README.md`: `CONFIGURATION`, `ACCURACY`, `SOURCES`, `BANNER_DATABASE`, `SCHEDULER`, `ROLLOUT`, `TESTING`, `TROUBLESHOOTING`, `SECURITY`, `TIMESTAMP-PATTERNS`, `DEPENDABOT`, `PYTHON_VERSION`, `PROD-REPO-SETUP`, `CREDITS` |
 | `docs/changelog/` | `CHANGELOG.md` (1.8.0 →) + `CHANGELOG_ARCHIVE.md` (1.0.0 – 1.7.0) + an index; the full history lives here — the README's Changelog section is a pointer to it. |
-| `.github/workflows/` | `monitor.yml` (production), `ci.yml` (tests + advisory job), `python_version_bump.yml`, `sync_prod.yml` (dev → prod sync) |
+| `.github/workflows/` | `game_express.yml` (production), `ci.yml` (tests + advisory job), `python_version_bump.yml`, `sync_prod.yml` (dev → prod sync) |
 
 ---
 
 ## 3. Invariants — deliberate behaviour, do not "fix"
 
-1. **`monitor.yml` must keep `cancel-in-progress: false`.** A run can sit between "posted to
+1. **`game_express.yml` must keep `cancel-in-progress: false`.** A run can sit between "posted to
    Discord" and "state committed"; cancelling there causes a double post. `ci.yml` *does* cancel —
-   that is fine and intentional.
+   keyed by head SHA — duplicates of one head may cancel, different heads must not.
 2. **Actions stay SHA-pinned.** `uses: owner/repo@<40-char sha>  # vX.Y.Z`. Never "tidy" a pin
    back into a tag — tags are mutable and have been weaponised (CVE-2025-30066). Dependabot
    maintains both halves.
@@ -262,8 +281,11 @@ nothing more. Do not add `discord.py`, a token, a gateway, or any always-on proc
 
 Environment/variables are resolved in `config.load_settings` with a documented precedence
 (`DISCORD_WEBHOOK_<FEATURE>_<GAME>` > `_<FEATURE>` > `DISCORD_WEBHOOK_URL`; same shape for pings).
-`monitor.yml` passes **all** repo variables as `GE_VARS_JSON` and all secrets as `GE_SECRETS_JSON`,
-so a newly added variable works without touching the workflow.
+`game_express.yml` passes non-secret repo variables as `GE_VARS_JSON`
+and explicitly named runtime secrets, never the repository-wide secret context. Existing
+route/alias/mirror/feed/intake names are inventoried in its YAML and regression-tested.
+New adapter/alias/credential names must extend that inventory and its coverage test; new
+non-secret variables still work without a YAML edit. Legacy JSON parsing remains for tools.
 
 ---
 
@@ -365,7 +387,7 @@ DRY_RUN=1 STATE_PATH=/tmp/s.json .venv/bin/python -m gamexpress run   # end-to-e
 - **Comments explain *why*, including the incident that caused the line.** That style is why this
   repo is debuggable; keep it.
 - **Branch/PR**: work on a branch, open a PR, let `test` go green. Never push to `main` directly;
-  `monitor.yml` runs from `main`, so a bad merge posts to real Discord channels.
+  `game_express.yml` runs from `main`, so a bad merge posts to real Discord channels.
 
 
 ## Optional official-news invariants

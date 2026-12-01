@@ -46,6 +46,7 @@ are the short overviews. The operational instructions live here:
 | **[SOURCES.md](SOURCES.md)** | every verified endpoint, with why it was chosen or rejected |
 | **[BANNER_DATABASE.md](BANNER_DATABASE.md)** | where banner line-ups come from: the wiki readers, the precedence order, how an official notice is read, and how a TBA fills itself in |
 | **[TIMESTAMP-PATTERNS.md](TIMESTAMP-PATTERNS.md)** | the release-rhythm study the speculation and the estimates are calibrated on |
+| **[WORKFLOW-ARCHITECTURE.md](WORKFLOW-ARCHITECTURE.md)** | Actions trust boundaries, PR-head-safe atomic rehearsal claims, approval limits, migration and rollback |
 | **[SECURITY.md](SECURITY.md)** | threat model: untrusted sources, secret handling, workflow permissions |
 
 ## Maintenance

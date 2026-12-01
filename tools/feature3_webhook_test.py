@@ -182,80 +182,27 @@ async def run(*, prepare_only=False):
 
 class Tests(unittest.TestCase):
     def test_workflow_requires_explicit_scope_and_dedicated_secret(self):
-        workflow = (ROOT / ".github/workflows/source_research_probe.yml").read_text(encoding="utf-8")
-        self.assertIn("default: all", workflow)
-        self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", workflow)
-        self.assertIn("if: ${{ inputs.scope == 'feature3-post' }}", workflow)
-        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 29)
-        combined_job = workflow.split("  combined-schedule-delivery:\n", 1)[1].split("\n  zzz-historical-preview:", 1)[0]
-        self.assertIn("inputs.scope == 'combined-schedule-delivery'", combined_job)
-        self.assertIn("github.run_attempt == 1", combined_job)
-        self.assertIn("cancel-in-progress: false", combined_job)
-        self.assertIn("python tools/combined_schedule_delivery.py --self-test", combined_job)
-        self.assertIn("python tools/combined_schedule_delivery.py\n", combined_job)
-        historic_job = workflow.split("  zzz-historical-delivery:\n", 1)[1].split("\n  zzz-routes-readonly:", 1)[0]
-        self.assertIn("inputs.scope == 'zzz-historical-delivery'", historic_job)
-        self.assertIn("github.run_attempt == 1", historic_job)
-        self.assertIn("cancel-in-progress: false", historic_job)
-        self.assertIn("python tools/zzz_historical_delivery.py --self-test", historic_job)
-        self.assertIn("python tools/zzz_historical_delivery.py\n", historic_job)
-        source_job = workflow.split("  live-dedicated-delivery:\n", 1)[1].split("\n  live-games-discovery:", 1)[0]
-        self.assertIn("inputs.scope == 'live-dedicated-delivery'", source_job)
-        self.assertIn("github.run_attempt == 1", source_job)
-        self.assertIn("cancel-in-progress: false", source_job)
-        self.assertIn("python tools/live_dedicated_delivery.py --self-test", source_job)
-        self.assertIn("python tools/live_dedicated_delivery.py\n", source_job)
-        routes_job = workflow.split("  dedicated-routes-readonly:\n", 1)[1].split("\n  dedicated-channel-test:", 1)[0]
-        self.assertIn("inputs.scope == 'dedicated-routes-readonly'", routes_job)
-        self.assertIn("github.ref == 'refs/heads/arena/98b5f4e1-game-express'", routes_job)
-        self.assertIn("contents: read", routes_job)
-        self.assertIn("python tools/dedicated_routes_probe.py --self-test", routes_job)
-        self.assertIn("python tools/dedicated_routes_probe.py\n", routes_job)
-        live_job = workflow.split("  dedicated-channel-test:\n", 1)[1]
-        self.assertIn("inputs.scope == 'dedicated-channel-test'", live_job)
-        self.assertIn("github.run_attempt == 1", live_job)
-        self.assertIn("cancel-in-progress: false", live_job)
-        self.assertIn("python tools/dedicated_channel_rehearsal.py --self-test", live_job)
-        self.assertIn("python tools/dedicated_channel_rehearsal.py\n", live_job)
-        code_job = workflow.split("  code-baseline-private:\n", 1)[1].split("\n  live-data-preview:", 1)[0]
-        self.assertIn("inputs.scope == 'code-baseline-private'", code_job)
-        self.assertIn("github.run_attempt == 1", code_job)
-        self.assertIn("cancel-in-progress: false", code_job)
-        self.assertEqual(code_job.count("secrets.FEATURE3_TEST_WEBHOOK"), 1)
-        self.assertIn("python tools/code_baseline_private.py --self-test", code_job)
-        self.assertIn("python tools/code_baseline_private.py\n", code_job)
-        phase2_job = workflow.split("  phase2-private:\n", 1)[1].split("\n  f4-automation-private:", 1)[0]
-        self.assertIn("inputs.scope == 'phase2-private'", phase2_job)
-        self.assertIn("github.run_attempt == 1", phase2_job)
-        self.assertIn("cancel-in-progress: false", phase2_job)
-        self.assertEqual(phase2_job.count("secrets.FEATURE3_TEST_WEBHOOK"), 1)
-        self.assertIn("python tools/phase2_private_delivery.py --self-test", phase2_job)
-        self.assertIn("python tools/phase2_private_delivery.py\n", phase2_job)
-        automation_job = workflow.split("  f4-automation-private:\n", 1)[1].split("\n  archive:", 1)[0]
-        self.assertIn("inputs.scope == 'f4-automation-private'", automation_job)
-        self.assertIn("github.run_attempt == 1", automation_job)
-        self.assertIn("cancel-in-progress: false", automation_job)
-        self.assertEqual(automation_job.count("secrets.FEATURE3_TEST_WEBHOOK"), 1)
-        self.assertIn("python tools/f4_automation_private.py --self-test", automation_job)
-        self.assertIn("python tools/f4_automation_private.py\n", automation_job)
-        self.assertIn("inputs.scope == 'new-games-private'", workflow)
-        self.assertIn("inputs.scope == 'prelaunch-private'", workflow)
+        research = (ROOT / ".github/workflows/source_research_probe.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/private_delivery.yml").read_text(encoding="utf-8")
+        self.assertIn("default: all", research)
+        self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", research)
+        self.assertNotIn("secrets.", research)
+        self.assertIn("default: claims-rehearsal", workflow)
+        self.assertIn("inputs.scope == 'feature3-post'", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("github.run_attempt == 1", workflow)
+        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 6)
         self.assertIn("inputs.scope == 'candidate-private-post'", workflow)
-        self.assertIn("inputs.scope == 'nte-taygedo-correction'", workflow)
-        self.assertIn("inputs.scope == 'nte-corrections-prepare'", workflow)
-        self.assertIn("inputs.scope == 'nte-corrections-send'", workflow)
-        self.assertIn("inputs.scope == 'silver-rechecks-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-rechecks-send'", workflow)
-        self.assertIn("inputs.scope == 'zzz-example-prepare'", workflow)
-        self.assertIn("inputs.scope == 'zzz-example-send'", workflow)
-        self.assertIn("inputs.scope == 'silver-upload-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-upload-test'", workflow)
-        self.assertIn("inputs.scope == 'silver-full-animation-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-full-animation-send'", workflow)
-        self.assertIn("inputs.scope == 'silver-packed-animation-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-packed-animation-send'", workflow)
-        self.assertEqual(workflow.count("python tools/feature3_webhook_test.py --prepare-only"), 1)
-        self.assertEqual(workflow.count("run: python tools/feature3_webhook_test.py\n"), 1)
+        # Branch-bound historic scopes are not silently authorized on main.
+        for scope in ("nte-taygedo-correction", "nte-corrections-prepare", "nte-corrections-send",
+                      "silver-rechecks-prepare", "silver-rechecks-send", "zzz-example-prepare",
+                      "zzz-example-send", "silver-upload-prepare", "silver-upload-test",
+                      "silver-full-animation-prepare", "silver-full-animation-send",
+                      "silver-packed-animation-prepare", "silver-packed-animation-send"):
+            self.assertNotIn("inputs.scope == '" + scope + "'", workflow)
+        self.assertEqual(research.count("python tools/feature3_webhook_test.py --prepare-only"), 1)
+        self.assertEqual(workflow.count("rehearsal_claims.py execute feature3-post\n"), 1)
+        self.assertNotIn("run: python tools/feature3_webhook_test.py\n", workflow)
 
     def test_one_shot_sender_stops_on_non_success_without_retry(self):
         class Response:

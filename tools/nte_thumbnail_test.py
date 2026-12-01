@@ -100,9 +100,12 @@ class Tests(unittest.TestCase):
         self.assertTrue(any(c.get("type") == 12 and c["items"][0]["media"]["url"] == THUMB for c in components))
 
     def test_no_other_job_can_send_this_card_by_default(self):
-        workflow = (ROOT / ".github/workflows/source_research_probe.yml").read_text(encoding="utf-8")
-        self.assertIn("if: ${{ inputs.scope == 'nte-thumbnail-post' }}", workflow)
-        self.assertEqual(workflow.count("python tools/nte_thumbnail_test.py\n"), 1)
+        workflow = (ROOT / ".github/workflows/private_delivery.yml").read_text(encoding="utf-8")
+        self.assertIn("inputs.scope == 'nte-thumbnail-post'", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("github.run_attempt == 1", workflow)
+        self.assertEqual(workflow.count("rehearsal_claims.py execute nte-thumbnail-post\n"), 1)
+        self.assertNotIn("run: python tools/nte_thumbnail_test.py\n", workflow)
         self.assertIn("--prepare-only", workflow)
 
 

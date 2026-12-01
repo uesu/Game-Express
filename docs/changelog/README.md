@@ -1,6 +1,16 @@
 # Changelog
 
-Latest: [Silver Palace schedule draft and prelaunch review](CHANGELOG.md#unreleased--silver-palace-schedule-draft-and-prelaunch-review).
+Unreleased: [Silver Palace schedule draft and prelaunch review](CHANGELOG.md#unreleased--silver-palace-schedule-draft-and-prelaunch-review).
+
+Latest: [Verified live acceptance and final endpoint retirement](CHANGELOG.md#2026-12-01--verified-live-acceptance-and-final-endpoint-retirement).
+
+Previous: [Named monitor runtime credentials](CHANGELOG.md#2026-12-01--named-monitor-runtime-credentials).
+
+Previous: [Attended full monitor replacement preparation](CHANGELOG.md#2026-12-01--attended-full-monitor-replacement-preparation).
+
+Previous: [Fresh workflow execution diagnostic](CHANGELOG.md#2026-12-01--fresh-workflow-execution-diagnostic).
+
+Previous: [PR-head-safe workflow rehearsal claims](CHANGELOG.md#2026-12-01--pr-head-safe-workflow-rehearsal-claims).
 
 Previous: [Opt-in candidate news release preparation](CHANGELOG.md#2026-11-27--opt-in-candidate-news-release-preparation).
 

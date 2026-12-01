@@ -1,4 +1,4 @@
-name: Source research and private card test (manual)
+name: Source research (read-only, manual)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       scope:
         description: Research scope
         type: choice
-        options: [all, zzz-older-source-preview, zzz-older-source-delivery, combined-schedule-preview, combined-schedule-delivery, zzz-historical-preview, zzz-historical-delivery, zzz-routes-readonly, live-dedicated-delivery, live-data-preview, live-games-discovery, phase-media-readonly, dedicated-routes-readonly, dedicated-channel-test, codes-research, codes-runtime, code-baseline-private, new-games-runtime, new-games-private, prelaunch-private, phase2-private, f4-automation-private, endfield-card, feature3-prepare, feature3-post, video-research, video-followup, feature3-expanded-prepare, feature3-expanded-post, nte-thumbnail-post, candidate-pipeline, shared-git-probe, shared-webhook-probe, candidate-private-prepare, candidate-private-post, silver-image-research, silver-dedup-private, candidate-historic-prepare, candidate-historic-send, feature3-hold-diagnostic, nte-taygedo-correction, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, nte-corrections-prepare, nte-corrections-send, silver-rechecks-prepare, silver-rechecks-send, zzz-example-prepare, zzz-example-send, silver-media-headers, silver-upload-prepare, silver-upload-test, silver-full-animation-prepare, silver-full-animation-send, silver-packed-animation-prepare, silver-packed-animation-send]
+        options: [all, codes-research, codes-runtime, live-data-preview, live-games-discovery, phase-media-readonly, new-games-runtime, zzz-older-source-preview, combined-schedule-preview, zzz-historical-preview, endfield-card, feature3-prepare, video-research, video-followup, feature3-expanded-prepare, candidate-pipeline, silver-image-research, feature3-hold-diagnostic, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, silver-media-headers]
         default: all
 
 permissions:
@@ -63,352 +63,6 @@ jobs:
       - name: Limited old Reddit fallback fleet
         if: always()
         run: python tools/live_candidate_probe.py --group redditfleet --annotations
-
-  codes-research:
-    if: ${{ inputs.scope == 'codes-research' }}
-    name: Read-only redemption source structure
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Inspect bounded public source structure
-        run: python tools/source_research_probe.py --codes-structure
-
-  codes-runtime:
-    if: ${{ inputs.scope == 'codes-runtime' }}
-    name: Read-only redemption runtime probe
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Exercise fixed public sources without posting or state
-        run: python tools/source_research_probe.py --codes-runtime
-
-  code-baseline-private:
-    if: ${{ inputs.scope == 'code-baseline-private' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot private guarded-code baseline rehearsal
-    permissions:
-      contents: write
-    concurrency:
-      group: code-baseline-private-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline safety checks
-        run: python tools/code_baseline_private.py --self-test
-      - name: Claim once and rehearse synthetic code cards privately
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/code_baseline_private.py
-
-  live-data-preview:
-    if: ${{ inputs.scope == 'live-data-preview' }}
-    name: Read-only preview of live-source rehearsal cards
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Check and build previews without Discord
-        run: |
-          python tools/live_data_channel_test.py --self-test > /dev/null
-          python tools/live_dedicated_delivery.py --self-test > /dev/null
-          python tools/live_dedicated_delivery.py --preview
-
-  live-dedicated-delivery:
-    if: ${{ inputs.scope == 'live-dedicated-delivery' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot source-backed dedicated channel rehearsal
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    concurrency:
-      group: live-dedicated-delivery-${{ github.ref }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline boundary and planner checks
-        run: |
-          python tools/live_data_channel_test.py --self-test > /dev/null
-          python tools/live_dedicated_delivery.py --self-test > /dev/null
-      - name: Verify destinations and live sources, claim once, send test cards
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-          DISCORD_WEBHOOK_NEWS_NTE: ${{ secrets.DISCORD_WEBHOOK_NEWS_NTE }}
-          DISCORD_WEBHOOK_CODES_NTE: ${{ secrets.DISCORD_WEBHOOK_CODES_NTE }}
-          DISCORD_WEBHOOK_MAINTENANCE_NTE: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_NTE }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE }}
-          DISCORD_WEBHOOK_NEWS_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_NEWS_ENDFIELD }}
-          DISCORD_WEBHOOK_CODES_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_CODES_ENDFIELD }}
-          DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD }}
-          DISCORD_WEBHOOK_SCHEDULE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/live_dedicated_delivery.py
-
-  live-games-discovery:
-    if: ${{ inputs.scope == 'live-games-discovery' }}
-    name: Read-only live schedule and code discovery
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Verify read-only annotation formatting
-        run: python tools/live_games_discovery.py --self-test
-      - name: Observe public source data without Discord or production state
-        run: python tools/live_games_discovery.py
-
-  phase-media-readonly:
-    if: ${{ inputs.scope == 'phase-media-readonly' }}
-    name: Read-only ZZZ and Endfield launcher research
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Verify fixed public research targets
-        run: python tools/phase_media_probe.py --self-test
-      - name: Probe launcher snapshots and archived examples without Discord or state
-        run: python tools/phase_media_probe.py
-
-  new-games-runtime:
-    if: ${{ inputs.scope == 'new-games-runtime' }}
-    name: Read-only NTE and Endfield combined runtime
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Check read-only boundaries
-        run: python tools/new_games_runtime_probe.py --self-test
-      - name: Observe fixed public sources without production state or Discord
-        run: python tools/new_games_runtime_probe.py
-
-  new-games-private:
-    if: ${{ inputs.scope == 'new-games-private' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot private new-game schedule and maintenance rehearsal
-    permissions:
-      contents: write
-    concurrency:
-      group: new-games-private-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline rehearsal safety checks
-        run: python tools/new_games_private_delivery.py --self-test
-      - name: Claim once and send synthetic private cards
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/new_games_private_delivery.py
-
-  prelaunch-private:
-    if: ${{ inputs.scope == 'prelaunch-private' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot private prelaunch schedule rehearsal
-    permissions:
-      contents: write
-    concurrency:
-      group: prelaunch-private-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline rehearsal safety checks
-        run: python tools/prelaunch_private_delivery.py --self-test
-      - name: Claim once and send synthetic private cards
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/prelaunch_private_delivery.py
-
-  phase2-private:
-    if: ${{ inputs.scope == 'phase2-private' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot private phase-two media rehearsal
-    permissions:
-      contents: write
-    concurrency:
-      group: phase2-private-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline phase-two safety checks
-        run: python tools/phase2_private_delivery.py --self-test
-      - name: Claim once and send four synthetic private cards
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/phase2_private_delivery.py
-
-  f4-automation-private:
-    if: ${{ inputs.scope == 'f4-automation-private' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot private Feature 4 automation
-    permissions:
-      contents: write
-    concurrency:
-      group: f4-automation-private-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline automation and safety checks
-        run: python tools/f4_automation_private.py --self-test
-      - name: Claim once and send three private synthetic-timing cards
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/f4_automation_private.py
 
   archive:
     if: ${{ inputs.scope == 'all' }}
@@ -505,27 +159,6 @@ jobs:
       - name: Prepare fixed official cards without posting
         run: python tools/feature3_webhook_test.py --prepare-only
 
-  feature3-post:
-    if: ${{ inputs.scope == 'feature3-post' }}
-    name: Send Feature 3 cards to private test webhook
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline guards
-        run: python tools/feature3_webhook_test.py --self-test
-      - name: Send fixed cards to the private test webhook
-        env:
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/feature3_webhook_test.py
-
   video-research:
     if: ${{ inputs.scope == 'video-research' }}
     name: Static official video archive search (${{ matrix.game }})
@@ -591,118 +224,6 @@ jobs:
           NEWS_EXPAND_FULL: '1'
         run: python tools/feature3_expanded_test.py --prepare-only
 
-  feature3-expanded-post:
-    if: ${{ inputs.scope == 'feature3-expanded-post' }}
-    name: Send expanded Feature 3 cards to private test webhook
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline expanded card checks
-        run: python tools/feature3_expanded_test.py --self-test
-      - name: Send full fixed articles to dedicated private webhook
-        env:
-          NEWS_EXPAND_FULL: '1'
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/feature3_expanded_test.py
-
-  nte-thumbnail-post:
-    if: ${{ inputs.scope == 'nte-thumbnail-post' }}
-    name: Send one NTE max-resolution thumbnail card privately
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline fixed-card checks
-        run: python tools/nte_thumbnail_test.py --self-test
-      - name: Prepare the fixed card without posting
-        run: python tools/nte_thumbnail_test.py --prepare-only
-      - name: Post one fixed card to the dedicated private webhook
-        env:
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/nte_thumbnail_test.py
-
-  shared-git-probe:
-    if: ${{ inputs.scope == 'shared-git-probe' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot shared Git rehearsal (no Discord)
-    permissions:
-      contents: write
-    concurrency:
-      group: shared-git-probe-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Run synthetic shared Git rehearsal
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/shared_git_probe.py
-
-  shared-webhook-probe:
-    if: ${{ inputs.scope == 'shared-webhook-probe' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot private shared rehearsal
-    permissions:
-      contents: write
-    concurrency:
-      group: shared-webhook-probe-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Claim once and run synthetic private rehearsal
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/shared_webhook_probe.py
-
   candidate-pipeline:
     if: ${{ inputs.scope == 'candidate-pipeline' }}
     name: Check candidate discovery and card pipeline without posting
@@ -726,32 +247,6 @@ jobs:
       - name: Check fixed official sources and cards (no state or posting)
         run: python tools/candidate_pipeline_probe.py
 
-  candidate-private-pipeline:
-    if: ${{ inputs.scope == 'candidate-private-prepare' || inputs.scope == 'candidate-private-post' }}
-    name: Candidate pipeline private test (isolated ledger)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Prepare bounded new cards (no posts)
-        if: ${{ inputs.scope == 'candidate-private-prepare' }}
-        run: python tools/candidate_private_pipeline_test.py --prepare-only
-      - name: Send bounded new cards to private webhook, no retry
-        if: ${{ inputs.scope == 'candidate-private-post' }}
-        env:
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/candidate_private_pipeline_test.py
-
   silver-image-research:
     if: ${{ inputs.scope == 'silver-image-research' }}
     name: Compare Silver Palace article images (read-only)
@@ -769,62 +264,6 @@ jobs:
       - name: Compare fixed public media without posting
         run: python tools/silver_image_research.py
 
-  silver-dedup-private:
-    if: ${{ inputs.scope == 'silver-dedup-private' }}
-    name: Send corrected Silver Palace article privately
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Send one corrected article, no retry
-        env:
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_dedup_test.py
-
-  candidate-historic-private:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && (inputs.scope == 'candidate-historic-prepare' || inputs.scope == 'candidate-historic-send') }}
-    name: Private Feature 3 historical test
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Prepare historic snapshot journals (no Discord posts)
-        if: ${{ inputs.scope == 'candidate-historic-prepare' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/candidate_private_backfill.py --prepare
-      - name: Send a bounded batch to the private channel (no automatic retry)
-        if: ${{ inputs.scope == 'candidate-historic-send' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/candidate_private_backfill.py --send
-
   feature3-hold-diagnostic:
     if: ${{ inputs.scope == 'feature3-hold-diagnostic' }}
     name: Diagnose held historic article without posting
@@ -841,32 +280,6 @@ jobs:
           python-version: '3.15.2'
       - run: python -m pip install -q -r requirements.txt
       - run: python tools/feature3_hold_diagnostic.py
-
-  nte-taygedo-correction:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && inputs.scope == 'nte-taygedo-correction' }}
-    name: Correct one private NTE test card
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Repost the corrected card once, with a separate journal
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/nte_taygedo_correction.py
 
   feature3-fidelity-audit:
     if: ${{ inputs.scope == 'feature3-fidelity-audit' }}
@@ -936,105 +349,6 @@ jobs:
       - run: python -m pip install -q -r requirements.txt
       - run: python tools/nte_account_notice_audit.py
 
-  nte-corrections:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && (inputs.scope == 'nte-corrections-prepare' || inputs.scope == 'nte-corrections-send') }}
-    name: Private NTE formatting corrections
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Prepare correction journal without posting
-        if: ${{ inputs.scope == 'nte-corrections-prepare' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/feature3_corrections.py --prepare
-      - name: Send one bounded private correction batch
-        if: ${{ inputs.scope == 'nte-corrections-send' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/feature3_corrections.py --send
-
-  silver-rechecks:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && (inputs.scope == 'silver-rechecks-prepare' || inputs.scope == 'silver-rechecks-send') }}
-    name: Private Silver animation rechecks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Prepare separate journal without posting
-        if: ${{ inputs.scope == 'silver-rechecks-prepare' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_animation_corrections.py --prepare
-      - name: Repost verified Silver examples privately
-        if: ${{ inputs.scope == 'silver-rechecks-send' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_animation_corrections.py --send
-
-  zzz-private-example:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && (inputs.scope == 'zzz-example-prepare' || inputs.scope == 'zzz-example-send') }}
-    name: Private official ZZZ thumbnail example
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Prepare separate journal without posting
-        if: ${{ inputs.scope == 'zzz-example-prepare' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/zzz_sunbringer_private.py --prepare
-      - name: Post one verified official example privately
-        if: ${{ inputs.scope == 'zzz-example-send' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/zzz_sunbringer_private.py --send
-
   silver-media-headers:
     if: ${{ inputs.scope == 'silver-media-headers' }}
     name: Inspect Silver media headers without posting
@@ -1052,90 +366,28 @@ jobs:
       - run: python -m pip install -q -r requirements.txt
       - run: python tools/silver_media_headers_probe.py
 
-  silver-upload-probe:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && (inputs.scope == 'silver-upload-prepare' || inputs.scope == 'silver-upload-test') }}
-    name: Private Silver GIF attachment experiment
+  codes-research:
+    if: ${{ inputs.scope == 'codes-research' }}
+    name: Read-only redemption source structure
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Prepare separate journal without sending
-        if: ${{ inputs.scope == 'silver-upload-prepare' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_animation_upload_probe.py --prepare
-      - name: Install pinned research-only FFmpeg binary
-        if: ${{ inputs.scope == 'silver-upload-test' }}
-        run: python -m pip install -q imageio-ffmpeg==0.8.2
-      - name: Send one labeled animation sample
-        if: ${{ inputs.scope == 'silver-upload-test' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_animation_upload_probe.py --send
+      - name: Inspect bounded public source structure
+        run: python tools/source_research_probe.py --codes-structure
 
-  silver-full-animation:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && (inputs.scope == 'silver-full-animation-prepare' || inputs.scope == 'silver-full-animation-send') }}
-    name: Private complete Silver animated articles
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Prepare independent journal without sending
-        if: ${{ inputs.scope == 'silver-full-animation-prepare' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_full_animation_test.py --prepare
-      - name: Install pinned FFmpeg for private conversion
-        if: ${{ inputs.scope == 'silver-full-animation-send' }}
-        run: python -m pip install -q imageio-ffmpeg==0.8.2
-      - name: Send one complete article with animated attachments
-        if: ${{ inputs.scope == 'silver-full-animation-send' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_full_animation_test.py --send
 
-  silver-packed-animation:
-    if: ${{ github.repository == 'uesu/Game-Express' && github.ref_name == 'arena/98b5f4e1-game-express' && (inputs.scope == 'silver-packed-animation-prepare' || inputs.scope == 'silver-packed-animation-send') }}
-    name: Private packed Silver animated articles
+  codes-runtime:
+    if: ${{ inputs.scope == 'codes-runtime' }}
+    name: Read-only redemption runtime probe
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 5
     permissions:
       contents: read
-      issues: write
-      pull-requests: write
-    concurrency:
-      group: candidate-private-pipeline
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1143,19 +395,100 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Prepare new independent journal without sending
-        if: ${{ inputs.scope == 'silver-packed-animation-prepare' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_packed_animation_test.py --prepare
-      - name: Send one packed complete article
-        if: ${{ inputs.scope == 'silver-packed-animation-send' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-        run: python tools/silver_packed_animation_test.py --send
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Exercise fixed public sources without posting or state
+        run: python tools/source_research_probe.py --codes-runtime
+
+
+  live-data-preview:
+    if: ${{ inputs.scope == 'live-data-preview' }}
+    name: Read-only preview of live-source rehearsal cards
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Check and build previews without Discord
+        run: |
+          python tools/live_data_channel_test.py --self-test > /dev/null
+          python tools/live_dedicated_delivery.py --self-test > /dev/null
+          python tools/live_dedicated_delivery.py --preview
+
+
+  live-games-discovery:
+    if: ${{ inputs.scope == 'live-games-discovery' }}
+    name: Read-only live schedule and code discovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Verify read-only annotation formatting
+        run: python tools/live_games_discovery.py --self-test
+      - name: Observe public source data without Discord or production state
+        run: python tools/live_games_discovery.py
+
+
+  phase-media-readonly:
+    if: ${{ inputs.scope == 'phase-media-readonly' }}
+    name: Read-only ZZZ and Endfield launcher research
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Verify fixed public research targets
+        run: python tools/phase_media_probe.py --self-test
+      - name: Probe launcher snapshots and archived examples without Discord or state
+        run: python tools/phase_media_probe.py
+
+
+  new-games-runtime:
+    if: ${{ inputs.scope == 'new-games-runtime' }}
+    name: Read-only NTE and Endfield combined runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Check read-only boundaries
+        run: python tools/new_games_runtime_probe.py --self-test
+      - name: Observe fixed public sources without production state or Discord
+        run: python tools/new_games_runtime_probe.py
+
 
   zzz-older-source-preview:
     if: ${{ inputs.scope == 'zzz-older-source-preview' }}
@@ -1175,6 +508,7 @@ jobs:
       - run: python tools/zzz_older_source_delivery.py --self-test
       - run: python tools/zzz_older_source_delivery.py --preview
 
+
   combined-schedule-preview:
     if: ${{ inputs.scope == 'combined-schedule-preview' }}
     name: Read-only combined historical schedule preview
@@ -1193,42 +527,6 @@ jobs:
       - run: python tools/combined_schedule_delivery.py --self-test
       - run: python tools/combined_schedule_delivery.py --preview
 
-  combined-schedule-delivery:
-    if: ${{ inputs.scope == 'combined-schedule-delivery' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot combined historical schedule rehearsal
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    concurrency:
-      group: combined-schedule-delivery-${{ github.ref }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - run: python tools/combined_schedule_delivery.py --self-test
-      - name: Verify destinations and sources, claim once, run planner
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_WEBHOOK_SCHEDULE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/combined_schedule_delivery.py
 
   zzz-historical-preview:
     if: ${{ inputs.scope == 'zzz-historical-preview' }}
@@ -1247,176 +545,3 @@ jobs:
       - run: python -m pip install -q -r requirements.txt
       - run: python tools/zzz_historical_delivery.py --self-test
       - run: python tools/zzz_historical_delivery.py --preview
-
-  zzz-older-source-delivery:
-    if: ${{ inputs.scope == 'zzz-older-source-delivery' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot older ZZZ source-backed notice rehearsal
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    permissions:
-      contents: write
-    concurrency:
-      group: zzz-older-source-delivery-${{ github.ref }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - run: python tools/zzz_older_source_delivery.py --self-test
-      - name: Revalidate route and sources, claim once, run real planner
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_WEBHOOK_NEWS_ZZZ: ${{ secrets.DISCORD_WEBHOOK_NEWS_ZZZ }}
-          DISCORD_WEBHOOK_MAINTENANCE_ZZZ: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ZZZ }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/zzz_older_source_delivery.py
-
-  zzz-historical-delivery:
-    if: ${{ inputs.scope == 'zzz-historical-delivery' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot ZZZ historical channel rehearsal
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    permissions:
-      contents: write
-    concurrency:
-      group: zzz-historical-delivery-${{ github.ref }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - run: python tools/zzz_historical_delivery.py --self-test
-      - name: Revalidate route and sources, claim once, run real planner
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_WEBHOOK_NEWS_ZZZ: ${{ secrets.DISCORD_WEBHOOK_NEWS_ZZZ }}
-          DISCORD_WEBHOOK_MAINTENANCE_ZZZ: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ZZZ }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/zzz_historical_delivery.py
-
-  zzz-routes-readonly:
-    if: ${{ inputs.scope == 'zzz-routes-readonly' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' }}
-    name: Verify ZZZ development routes without posting
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - run: python -m pip install -q -r requirements.txt
-      - name: Inspect webhook metadata only
-        env:
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          DISCORD_WEBHOOK_NEWS_ZZZ: ${{ secrets.DISCORD_WEBHOOK_NEWS_ZZZ }}
-          DISCORD_WEBHOOK_MAINTENANCE_ZZZ: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ZZZ }}
-        run: python tools/zzz_routes_readonly.py
-
-  dedicated-routes-readonly:
-    if: ${{ inputs.scope == 'dedicated-routes-readonly' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' }}
-    name: Verify dedicated game routes without posting
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Verify offline safety checks
-        run: python tools/dedicated_routes_probe.py --self-test
-      - name: Compare channel metadata without sending messages
-        env:
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-          DISCORD_WEBHOOK_NEWS_NTE: ${{ secrets.DISCORD_WEBHOOK_NEWS_NTE }}
-          DISCORD_WEBHOOK_CODES_NTE: ${{ secrets.DISCORD_WEBHOOK_CODES_NTE }}
-          DISCORD_WEBHOOK_MAINTENANCE_NTE: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_NTE }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE }}
-          DISCORD_WEBHOOK_NEWS_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_NEWS_ENDFIELD }}
-          DISCORD_WEBHOOK_CODES_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_CODES_ENDFIELD }}
-          DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD }}
-          DISCORD_WEBHOOK_SCHEDULE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE }}
-        run: python tools/dedicated_routes_probe.py
-
-  dedicated-channel-test:
-    if: ${{ inputs.scope == 'dedicated-channel-test' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
-    name: One-shot dedicated game and schedule channel test
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    permissions:
-      contents: write
-    concurrency:
-      group: dedicated-channel-test-${{ github.ref }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15.2'
-      - name: Install dependencies
-        run: python -m pip install -q -r requirements.txt
-      - name: Offline boundary and planner checks
-        run: python tools/dedicated_channel_rehearsal.py --self-test
-      - name: Verify destinations, claim once, and send labelled test cards
-        env:
-          PROBE_GITHUB_TOKEN: ${{ github.token }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
-          DISCORD_WEBHOOK_NEWS_NTE: ${{ secrets.DISCORD_WEBHOOK_NEWS_NTE }}
-          DISCORD_WEBHOOK_CODES_NTE: ${{ secrets.DISCORD_WEBHOOK_CODES_NTE }}
-          DISCORD_WEBHOOK_MAINTENANCE_NTE: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_NTE }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE }}
-          DISCORD_WEBHOOK_NEWS_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_NEWS_ENDFIELD }}
-          DISCORD_WEBHOOK_CODES_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_CODES_ENDFIELD }}
-          DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
-          DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD }}
-          DISCORD_WEBHOOK_SCHEDULE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE }}
-        run: |
-          set -euo pipefail
-          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          unset PROBE_GITHUB_TOKEN auth
-          python tools/dedicated_channel_rehearsal.py

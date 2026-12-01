@@ -3,9 +3,14 @@
 Every switch Game-Express reads, in one place: repository **secrets**, repository **variables**,
 and the two JSON files in [`config/`](../config).
 
-The workflow passes **every** secret and variable to the app as JSON (`GE_SECRETS_JSON` /
-`GE_VARS_JSON`), so any name on this page works **without editing any YAML**. Add it in
-*Settings → Secrets and variables → Actions* and the next run picks it up.
+The monitor workflow passes supported **runtime secrets by explicit name** and non-secret
+repository variables through `GE_VARS_JSON`. Existing documented webhook routes, aliases,
+mirrors and reader tokens need no operator YAML edit: add them in *Settings → Secrets and
+variables → Actions*. A new adapter/alias/credential name must extend the workflow inventory
+and its coverage test. Deployment/admin secrets are not exported to the monitor. Put feature
+switches and other non-secret settings in Variables, not arbitrary new Secrets. Legacy
+`GE_SECRETS_JSON` remains readable by the app for local/private-tool compatibility, but the
+monitor no longer exports the repository-wide secrets context.
 
 `python -m gamexpress validate` — step 1 of every workflow run — prints the resolved result:
 which secret feeds which channel, which ping applies, which emojis were parsed.
@@ -118,7 +123,7 @@ Not secret, one-click switches — *Settings → Secrets and variables → Actio
 | `PING_ROLE_ID` | *(unset)* | role ID(s) to ping. **Unset = no ping.** Comma-separate for several; `everyone` / `here` allowed |
 | `PING_SCHEDULE` / `PING_CODES` | inherit | per-feature override; `none` = explicitly no ping |
 | `PING_<FEATURE>_<GAME>` | inherit | e.g. `PING_SCHEDULE_GENSHIN=111…` |
-| `NO_PING` | off | `1` = never ping, whatever the other ping variables say. `monitor.yml` sets it per run: `1` for a test started without ⑥, `0` otherwise (never blank — a blank value would be re-filled from a stale repo variable by the `GE_VARS_JSON` catch-all) |
+| `NO_PING` | off | `1` = never ping, whatever the other ping variables say. `game_express.yml` sets it per run: `1` for a test started without ⑥, `0` otherwise (never blank — a blank value would be re-filled from a stale repo variable by the `GE_VARS_JSON` catch-all) |
 
 **Where the mention appears.** Inside the card, not above it — on the legend line of a schedule
 card (`-# STC — Subject to Change • TBA — To be Announced @role`) and on the count line of a
@@ -486,7 +491,7 @@ are not routine setup requirements; leave their defaults unless deliberately tes
 ## Official news (on by default)
 
 **GitHub setup:** use Secrets for webhooks/tokens and Variables for switches. The workflow
-merges `GE_SECRETS_JSON` and `GE_VARS_JSON`; no YAML edit is required per setting. Use
+uses explicitly named runtime secrets and `GE_VARS_JSON`; existing supported settings need no YAML edit. Use
 `mode=live`, `only=all` for ordinary production; news is part of it by default. The UI
 offers no news-only selection. CLI `--only news --dry-run` is a selector, not enablement.
 For migration, preserve the current state and intended feature switches; do not reset a
@@ -729,7 +734,7 @@ Existing short game aliases also work. No `DISCORD_WEBHOOK_NEWS`, catch-all,
 `FORCE_WEBHOOK`, or mirror fallback is used for news. A missing destination skips
 source requests and baseline creation for that game; a changed destination is
 held for operator review, not silently reposted. The existing workflow already
-imports repository variables/secrets via its JSON blobs for the existing sources. Unlike those
+imports non-secret variables through `GE_VARS_JSON` and supported secrets by name for the existing sources. Unlike those
 existing sources, the opt-in candidates require their separate ledger and attended setup described
 above.
 
