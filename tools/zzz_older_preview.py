@@ -21,15 +21,16 @@ from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
-from gamexpress.sources import twitter  # noqa: E402
+from gamexpress.sources import newspage  # noqa: E402
 from gamexpress.state import State  # noqa: E402
+from gamexpress.textutil import html_to_text  # noqa: E402
 from tools.zzz_historical_delivery import ROUTE, HistoricalFetcher, ts  # noqa: E402
 
-# Official ZZZ_EN tweets corresponding to publisher update notices.
+# Exact publisher website articles, manually normalized for the planner preview.
 CASES = (
-    ("2.7", "2035570917128995145", "2026-03-22T04:00:00", "2026-03-23T22:00:00"),
-    ("2.8", "2051153598621360608", "2026-05-04T04:00:00", "2026-05-05T22:00:00"),
-    ("3.0", "2066370114144862373", "2026-06-15T04:00:00", "2026-06-16T22:00:00"),
+    ("2.7", "163212", "2026-03-22T04:00:00", "2026-03-23T22:00:00"),
+    ("2.8", "163828", "2026-05-04T04:00:00", "2026-05-05T22:00:00"),
+    ("3.0", "164732", "2026-06-15T04:00:00", "2026-06-16T22:00:00"),
 )
 NOTE = "🧪 HISTORICAL TEST — source notice; simulated clock/state; media and reopening not established"
 
@@ -98,15 +99,21 @@ async def exercise(items):
 
 
 async def collect(session):
-    x = twitter.XClient(Fetcher(session), load_settings({}))
+    fetcher = Fetcher(session)
     items = []
     for version, ident, _, _ in CASES:
-        row = await x.tweet(ident, "ZZZ_EN")
-        require(isinstance(row, dict) and str(row.get("author") or "").lower() == "zzz_en"
-                and type(row.get("ts")) is int and bool(row.get("text")))
-        items.append(Item("x", "zzz", ident, f"https://x.com/ZZZ_EN/status/{ident}", "",
-                          row["text"], row["ts"]))
-        print(f"::notice title=Older ZZZ official source::{version} account and timestamp verified", flush=True)
+        url = f"https://zenless.hoyoverse.com/en-us/news/{ident}"
+        html = await fetcher.get_text(url, source="newspage", retries=1)
+        require(isinstance(html, str) and 0 < len(html) < 2_000_000)
+        clean = newspage.SCRIPT.sub(" ", html)
+        text, _, _ = html_to_text(clean)
+        require(f"Version {version}" in text and "Pre-Download" in text and "Update Notice" in text)
+        # No precise publication instant is asserted: this is a manually normalized
+        # official-site article, not the production HoYoLAB ingestion adapter.
+        items.append(Item("hoyolab", "zzz", ident, url,
+                          f"Version {version} Pre-Download & Update Notice", text, 0))
+        print(f"::notice title=Older ZZZ official source::{version} publisher article fetched; "
+              "precise publication instant not asserted", flush=True)
     return items
 
 
@@ -119,7 +126,8 @@ async def self_test():
         text = (f'Version {version} "Test" Pre-Download & Update Notice\n'
                 f'[Pre-Download Period]\n{p:%Y/%m/%d %H:%M} (UTC+8) – {m:%Y/%m/%d} 05:50 (UTC+8)\n'
                 f'[Version Update Time]\n{m:%Y/%m/%d %H:%M} (UTC+8): We estimate this will take five hours.')
-        items.append(Item("x", "zzz", ident, f"https://x.com/ZZZ_EN/status/{ident}", "", text, ts(pre) + 900))
+        items.append(Item("hoyolab", "zzz", ident, f"https://zenless.hoyoverse.com/en-us/news/{ident}",
+                          "", text, 0))
     await exercise(items)
     print("PASS older ZZZ planner self-test", flush=True)
 
