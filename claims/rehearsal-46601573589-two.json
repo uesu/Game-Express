@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T07:50:12.481280+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T07:50:15.155423+00:00",
+      "note": "fake transport only; no Discord",
+      "status": "sent"
     }
   ],
   "key": "rehearsal-46601573589-two",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "d545d0e2aa04cae9865e55fef26ece93070e0fec",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
