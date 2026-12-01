@@ -54,6 +54,13 @@ async def main():
                 "row_static_hash": row.get("staticFileHash") if isinstance(row, dict) else None}), flush=True)
         history = await new_schedule.fetch_nte_launch_history(fetcher, game, now)
         ver = maintenance._nte_history_version(game, history, START, now)
+        print("::notice title=NTE history source result::" + json.dumps({
+            "count": len(history) if isinstance(history, list) else None,
+            "version": ver,
+            "items": [{"id": it.id, "title": it.title, "reference": it.reference_ts,
+                       "official": maintenance.nte_maintenance._official(it, now),
+                       "extract": repr(maintenance.schedule.extract(game, it))[:600]}
+                      for it in (history or [])]}, ensure_ascii=False), flush=True)
         if ver != "1.5":
             raise ValueError("official history did not uniquely establish expected current version")
         with tempfile.TemporaryDirectory(prefix="nte-version-preview-") as tmp:
