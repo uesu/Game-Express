@@ -309,3 +309,43 @@ This protects this sync helper and cooperating shared monitors, **not** arbitrar
 manual code uploads, force pushes, old sync code or other deployment tools. Keep
 writers paused during recovery/cutover. Historical failed-run annotations remain
 historical; do not suppress safety errors or rerun an ambiguous delivery for green.
+
+## Named monitor credentials: hardening and approval investigation
+
+Full replacement run **46616929297 attempt 1** was blocked at deployed SHA
+`6da0e1f2f30a27d8710b1c1726b5ec695669fdcb`: GitHub's UI explicitly warned that the
+workflow file may be malicious. API showed `action_required`, zero jobs/check runs
+and no pending deployments. Recovered state remained unchanged, no monitor hold
+and no new delivery. The fresh-identity experiment did **not** fix that gate. Keep
+that held run untouched and cron disabled; do not mistake green CI/sync for live
+acceptance, approve/rerun to claim success, or retire the old endpoint prematurely.
+
+The former whole-context secret export was a real overprovisioning risk. Named
+credentials remove unrelated deployment/admin tokens from this job's environment;
+this is security hardening, not obfuscation or permission escalation. Both monitor
+copies now explicitly bind supported runtime credential names, with coverage of
+canonical games, configured aliases, candidate keys, mirrors, FORCE_WEBHOOK,
+Nitter/Reddit feed credentials, the existing read-only intake token and optional
+candidate authority token. Job-level scope remains a disclosed residual risk;
+this patch does not move processing, bypass guards or introduce a credential loader.
+The old legacy JSON parser remains compatible for tools, but monitor YAML no longer
+serializes the entire secrets context. Non-secret controls remain in `GE_VARS_JSON`.
+The exact committed-monitor protocol digest changes together with the environment.
+
+Current News-Express Reddit/Twitter workflows use named credential references,
+not a whole-context secret export. This is a concrete difference, not proof that
+other settings/tokens/classification are identical. Public reports describe the
+same banner and improvement after switching to named secret transport:
+[i2mint/wads #101](https://github.com/i2mint/wads/issues/101) and
+[keeptabs #2](https://github.com/thorwhalen/keeptabs/issues/2), with inspected
+[workflow diff](https://github.com/thorwhalen/keeptabs/pull/1). These are reporter
+observations, not an official GitHub detection specification or a guaranteed fix.
+
+Validation must include actual routing/reader settings from the parsed named
+bindings, all existing offline suites, final-head CI and exact protected-state
+production sync. Keep the old held attempt as evidence. After an authorized checked
+merge, dispatch **one fresh run** on the updated SHA and inspect attempt 1 without
+approval/rerun. If blocked again, stop and attach the result to the prepared Support
+escalation, rather than trying permutations or weakening security. If it executes,
+verify durable state before resuming the single scheduler; one success does not
+establish universal exemption. PR #183 remains separate and undeployed.

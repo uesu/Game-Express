@@ -3,9 +3,14 @@
 Every switch Game-Express reads, in one place: repository **secrets**, repository **variables**,
 and the two JSON files in [`config/`](../config).
 
-The workflow passes **every** secret and variable to the app as JSON (`GE_SECRETS_JSON` /
-`GE_VARS_JSON`), so any name on this page works **without editing any YAML**. Add it in
-*Settings → Secrets and variables → Actions* and the next run picks it up.
+The monitor workflows pass supported **runtime secrets by explicit name** and non-secret
+repository variables through `GE_VARS_JSON`. Existing documented webhook routes, aliases,
+mirrors and reader tokens need no operator YAML edit: add them in *Settings → Secrets and
+variables → Actions*. A new adapter/alias/credential name must extend the workflow inventory
+and its coverage test. Deployment/admin secrets are not exported to the monitor. Put feature
+switches and other non-secret settings in Variables, not arbitrary new Secrets. Legacy
+`GE_SECRETS_JSON` remains readable by the app for local/private-tool compatibility, but the
+monitor no longer exports the repository-wide secrets context.
 
 `python -m gamexpress validate` — step 1 of every workflow run — prints the resolved result:
 which secret feeds which channel, which ping applies, which emojis were parsed.
@@ -268,7 +273,7 @@ are not routine setup requirements; leave their defaults unless deliberately tes
 ## Official news (on by default)
 
 **GitHub setup:** use Secrets for webhooks/tokens and Variables for switches. The workflow
-merges `GE_SECRETS_JSON` and `GE_VARS_JSON`; no YAML edit is required per setting. Use
+uses explicitly named runtime secrets and `GE_VARS_JSON`; existing supported settings need no YAML edit. Use
 `mode=live`, `only=all` for ordinary production; news is part of it by default. The UI
 offers no news-only selection. CLI `--only news --dry-run` is a selector, not enablement.
 For migration, preserve the current state and intended feature switches; do not reset a
@@ -511,7 +516,7 @@ Existing short game aliases also work. No `DISCORD_WEBHOOK_NEWS`, catch-all,
 `FORCE_WEBHOOK`, or mirror fallback is used for news. A missing destination skips
 source requests and baseline creation for that game; a changed destination is
 held for operator review, not silently reposted. The existing workflow already
-imports repository variables/secrets via its JSON blobs for the existing sources. Unlike those
+imports non-secret variables through `GE_VARS_JSON` and supported secrets by name for the existing sources. Unlike those
 existing sources, the opt-in candidates require their separate ledger and attended setup described
 above.
 

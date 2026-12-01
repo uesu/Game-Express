@@ -317,8 +317,9 @@ Two names to avoid: `DISCORD_WEBHOOK_SCHEDULE_<GAME>` *moves* that game out of `
 instead of copying it, and `DISCORD_WEBHOOK_SCHEDULE_MIRROR` with no game suffix mirrors **every**
 game into one channel.
 
-`github_token` appears in the logs' `GE_SECRETS_JSON` blob — that is GitHub's automatic token,
-not something you create.
+The monitor does not export the whole repository secret context. GitHub supplies its
+automatic Actions token to the pinned checkout for guarded state persistence; do not create
+a separate `github_token` repository secret or put deployment/admin tokens in runtime variables.
 
 ### Optional official news destinations
 

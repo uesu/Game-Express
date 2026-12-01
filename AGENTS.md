@@ -282,8 +282,11 @@ nothing more. Do not add `discord.py`, a token, a gateway, or any always-on proc
 
 Environment/variables are resolved in `config.load_settings` with a documented precedence
 (`DISCORD_WEBHOOK_<FEATURE>_<GAME>` > `_<FEATURE>` > `DISCORD_WEBHOOK_URL`; same shape for pings).
-`monitor.yml` passes **all** repo variables as `GE_VARS_JSON` and all secrets as `GE_SECRETS_JSON`,
-so a newly added variable works without touching the workflow.
+`monitor.yml` / `game_express.yml` pass non-secret repo variables as `GE_VARS_JSON`
+and explicitly named runtime secrets, never the repository-wide secret context. Existing
+route/alias/mirror/feed/intake names are inventoried in both YAML files and regression-tested.
+New adapter/alias/credential names must extend that inventory and its coverage test; new
+non-secret variables still work without a YAML edit. Legacy JSON parsing remains for tools.
 
 ---
 
