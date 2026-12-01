@@ -533,6 +533,38 @@ def _endfield_background_observation(record: dict, background: dict | None, now:
     return True
 
 
+def _endfield_launch_name(version: str, plan: dict) -> str:
+    """Return a name only for a named identity or an evidence-bound program.
+
+    Program identities are not names by themselves. The planner persists the
+    reviewed binding receipt after checking the announcement and named notice.
+    An incomplete or conflicting receipt cannot authorize launcher association.
+    """
+    if version.startswith("name:"):
+        return version[5:]
+    if not re.fullmatch(r"program:[0-9]{10}", version):
+        return ""
+    name, receipt = plan.get("endfield_bound_name"), plan.get("endfield_link_evidence")
+    if (not isinstance(name, str) or not name.strip() or name != name.strip()
+            or not isinstance(receipt, dict) or receipt.get("name") != name):
+        return ""
+    hosts = {"announcement_url": {"x.com", "twitter.com"},
+             "notice_url": {"endfield.gryphline.com"},
+             "proof_url": {"endfield.gryphline.com", "x.com", "twitter.com", "www.youtube.com", "youtu.be"}}
+    for key, allowed in hosts.items():
+        url = receipt.get(key)
+        if not isinstance(url, str):
+            return ""
+        try:
+            parts = urlsplit(url)
+            if (parts.scheme != "https" or parts.hostname not in allowed or parts.username or parts.password
+                    or parts.port not in (None, 443) or not parts.path or parts.fragment):
+                return ""
+        except ValueError:
+            return ""
+    return name
+
+
 def _endfield_background_owner(record: dict, plans: dict, art: dict, now: int) -> bool:
     """Associate a recently changed slot heuristically with one official named launch.
 
@@ -564,18 +596,19 @@ def _endfield_background_owner(record: dict, plans: dict, art: dict, now: int) -
         return False
     matches = []
     for ver, plan in plans.items():
-        if not isinstance(ver, str) or not ver.startswith("name:") or not isinstance(plan, dict):
+        if not isinstance(ver, str) or not isinstance(plan, dict):
             continue
+        name = _endfield_launch_name(ver, plan)
         start = plan.get("maint_start_ts")
-        if (type(start) is int and plan.get("maint_provenance") == "official" and not plan.get("timing_hold")
+        if (name and type(start) is int and plan.get("maint_provenance") == "official" and not plan.get("timing_hold")
                 and start - 3 * 86400 <= first <= start + 86400):
-            matches.append(ver)
+            matches.append((ver, name))
     if len(matches) != 1:
         return False
-    linked = art.get(matches[0][5:]) if isinstance(art, dict) else None
+    linked = art.get(matches[0][1]) if isinstance(art, dict) else None
     if not isinstance(linked, dict) or not linked.get("article_id") or not linked.get("artwork"):
         return False
-    memo["owner"] = matches[0]
+    memo["owner"] = matches[0][0]
     memo["association"] = "observed-change-and-named-update-window"
     return True
 
@@ -1457,14 +1490,15 @@ async def resolve_launch_media(
                 lock.setdefault("locked_at", now)
                 return 1, cand_url
 
-    # The Endfield launcher links banner art to explicitly named update articles.
-    # Only the exact existing named identity can consume it; an unbound program or
-    # the separate, unversioned background video is never assigned by coincidence.
-    if (game.key == "endfield" and version.startswith("name:") and callable(get_endfield_art)
+    # The launcher links banner art to a named update article, not the separate
+    # unversioned video. An existing program can use it only with its persisted
+    # reviewed name binding; an unbound program must never borrow it by date.
+    endfield_name = _endfield_launch_name(version, plan) if game.key == "endfield" else ""
+    if (endfield_name and callable(get_endfield_art)
             and ("launch_image" not in ov or ov["launch_image"])
             and (not lock.get("artwork") or not await _verify_url(ctx.fetcher, str(lock["artwork"]), now,
                                                                   cache=verified_cache))):
-        data = (await get_endfield_art()).get(version[5:])
+        data = (await get_endfield_art()).get(endfield_name)
         if isinstance(data, dict) and data.get("artwork") and data.get("article_id"):
             url = data["artwork"]
             fresh_artworks.append((url, _build_asset_meta(
@@ -2306,7 +2340,8 @@ async def _run_game_maintenance(
             maybe_launch = (type(first) is int and type(previous) is int and 0 < previous < first
                             and first - previous <= 48 * 3600 and 0 <= ctx.now - first <= 48 * 3600
                             and bool(memo.get("video")) and not memo.get("owner") and not memo.get("reused")
-                            and any(isinstance(ver, str) and ver.startswith("name:") and isinstance(plan, dict)
+                            and any(isinstance(ver, str) and isinstance(plan, dict)
+                                    and _endfield_launch_name(ver, plan)
                                     and type(plan.get("maint_start_ts")) is int
                                     and plan.get("maint_provenance") == "official" and not plan.get("timing_hold")
                                     and plan["maint_start_ts"] - 3 * 86400 <= first <= plan["maint_start_ts"] + 86400

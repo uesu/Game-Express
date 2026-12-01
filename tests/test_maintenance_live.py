@@ -2290,6 +2290,53 @@ def test_endfield_image_only_snapshot_retires_old_video_without_inventing_a_chan
     assert maintenance._endfield_background_owner(record, plans, art, start + 3)
 
 
+
+def test_endfield_bound_program_uses_linked_launcher_art_and_observed_video():
+    import copy
+
+    base = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/"
+    old = base + "96/b5/96b543cae04aaf6fe69e795c86602536.mp4"
+    video = base + "1a/ac/1aaccbf685888149b299a1a854d68546.mp4"
+    art = base + "b7/c2/b7c23b1626958a976a6140fe27a3621b.webp"
+    name, ver, start = "Meeting You in the World o'Shrooms", "program:1795260600", 1795568400
+    receipt = {"name": name, "announcement_url": "https://x.com/AKEndfield/status/2122162758519025850",
+               "notice_url": "https://endfield.gryphline.com/en-us/news/3835",
+               "proof_url": "https://www.youtube.com/live/7YZ4VIUwn5c"}
+    plan = {"maint_start_ts": start, "maint_provenance": "official", "endfield_bound_name": name,
+            "endfield_link_evidence": receipt, "override": {}}
+    linked = {name: {"article_id": "0740", "artwork": art}}
+    assert maintenance._endfield_launch_name(ver, plan) == name
+    for bad in ({**plan, "endfield_link_evidence": None},
+                {**plan, "endfield_bound_name": "Other"},
+                {**plan, "endfield_link_evidence": {**receipt, "notice_url": "https://evil.example/news/3835"}}):
+        assert not maintenance._endfield_launch_name(ver, bad)
+    record = {}
+    assert maintenance._endfield_background_observation(record, {"video": old, "image": art}, start - 60)
+    assert maintenance._endfield_background_observation(record, {"video": video, "image": art}, start + 1)
+    assert not maintenance._endfield_background_owner(copy.deepcopy(record), {ver: {**plan, "endfield_link_evidence": None}}, linked, start + 1)
+    assert not maintenance._endfield_background_owner(copy.deepcopy(record), {ver: plan, "name:" + name: plan}, linked, start + 1)
+    assert maintenance._endfield_background_owner(record, {ver: plan}, linked, start + 1)
+    assert record["endfield_background"]["owner"] == ver
+
+    async def exercise():
+        ctx = type("Context", (), {"fetcher": _Fetcher(available={art, video}), "now": start + 1,
+                                   "versions": {"endfield": {}}})()
+        async def get_art():
+            return linked
+        tier, url = await maintenance.resolve_launch_media(ctx, GAMES["endfield"], ver, plan, {},
+            basic_info={}, program_pins={}, versions_state={}, get_endfield_art=get_art)
+        assert (tier, url) == (2, art)
+        no_receipt = {**plan, "endfield_link_evidence": None}
+        tier, url = await maintenance.resolve_launch_media(ctx, GAMES["endfield"], ver, no_receipt, {},
+            basic_info={}, program_pins={}, versions_state={}, get_endfield_art=get_art)
+        assert (tier, url) == (5, None)
+        with_video = {**plan, "endfield_observed_background": record["endfield_background"]}
+        tier, url = await maintenance.resolve_launch_media(ctx, GAMES["endfield"], ver, with_video, {},
+            basic_info={}, program_pins={}, versions_state={}, get_endfield_art=get_art)
+        assert (tier, url) == (1, video)
+    asyncio.run(exercise())
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):
