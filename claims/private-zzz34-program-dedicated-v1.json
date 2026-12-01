@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T22:37:20.810733+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T22:37:30.946157+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-zzz34-program-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "9f55e4457c9828fc17d6d41f933f96cee75f6f4a",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
