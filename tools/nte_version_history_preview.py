@@ -76,7 +76,7 @@ async def main():
             settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
                                       "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK})
             ctx = Ctx(settings=settings, games=[game], state=state, fetcher=fetcher, webhook=fake,
-                      x=None, code_sources=None, now=now, items={"nte": []}, versions={"nte": {}})
+                      x=None, code_sources=None, overrides={}, now=now, items={"nte": []}, versions={"nte": {}})
             try:
                 await maintenance._run_nte_standalone(ctx, game, HOOK, "fixture", record, {},
                                                       ephemeral=False, verified_cache={})
