@@ -2260,6 +2260,36 @@ def test_nte_midversion_display_uses_unambiguous_official_version_without_changi
                                                                    unversioned=True))
 
 
+
+def test_endfield_image_only_snapshot_retires_old_video_without_inventing_a_change():
+    base = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/"
+    old = base + "96/b5/96b543cae04aaf6fe69e795c86602536.mp4"
+    new = base + "1a/ac/1aaccbf685888149b299a1a854d68546.mp4"
+    image = base + "b7/c2/b7c23b1626958a976a6140fe27a3621b.webp"
+    start = 1795568400
+    version = "name:Meeting You in the World o'Shrooms"
+    plans = {version: {"maint_start_ts": start, "maint_provenance": "official"}}
+    art = {version[5:]: {"article_id": "0740", "artwork": image}}
+    record = {}
+    assert maintenance._endfield_background_observation(record, {"video": old, "image": image}, start - 60)
+    # Unavailable is not evidence of a removal.
+    assert not maintenance._endfield_background_observation(record, None, start - 30)
+    assert record["endfield_background"]["snapshot_video"] == old
+    assert maintenance._endfield_background_observation(record, {"video": "", "image": image}, start)
+    memo = record["endfield_background"]
+    assert memo["snapshot_video"] == "" and memo["last_seen"] == start
+    assert old in memo["history"] and not memo.get("video") and not memo.get("owner")
+    assert not maintenance._endfield_background_owner(record, plans, art, start)
+    assert not maintenance._observed_background_version(GAMES["endfield"], record, plans, start)
+    assert maintenance._endfield_background_observation(record, {"video": old, "image": image}, start + 1)
+    assert record["endfield_background"]["reused"]
+    assert not maintenance._endfield_background_owner(record, plans, art, start + 1)
+    assert maintenance._endfield_background_observation(record, {"video": "", "image": image}, start + 2)
+    assert maintenance._endfield_background_observation(record, {"video": new, "image": image}, start + 3)
+    assert not record["endfield_background"]["reused"]
+    assert maintenance._endfield_background_owner(record, plans, art, start + 3)
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

@@ -1263,3 +1263,29 @@ contained a publisher image from the corresponding notice. This preview sent
 nothing to Discord and does not establish historical image availability or
 prove playback or delivery. The already-executed dedicated rehearsal used a
 no-media fetcher and its one-shot claim remains spent.
+
+### Launcher video source audit and image-only transition
+
+The user-supplied immutable [Endfield global launcher background archive](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/042fd4a135a5065ce5c3fecb3b56fc2c98a08f6a/output/akEndfield/launcher/web/6/main_bg_image/en-us/all.json)
+contains 12 observations: seven with an empty `video_url`, followed by five with MP4 URLs.
+It is an archive of an unversioned publisher launcher slot, not an official statement of the
+numbered version, phase, first availability, or playback. The previously reviewed 1.5–1.7
+associations and observation thresholds remain in the manual catalogue above. Runtime queries
+the live publisher proxy, checks the media, and conservatively associates a *fresh change*
+only with a unique independently evidenced launch; otherwise it uses the normal artwork
+fallback. An archive is research evidence, not a live production input or a reason to backfill.
+
+A valid image-only response now retires a previously observed video candidate, records its
+locator in bounded history, and establishes the image-only snapshot as a new observation
+baseline. Its later reappearance is recognized as reuse, not a fresh launch. A genuinely new
+video can still be considered under the existing association gates. A failed/malformed read
+remains distinct and does not refresh or erase the prior baseline. This does not automatically
+identify future phases or fix missed polls. NTE continues to use the bounded Peebify feed and
+whole-file SHA-256 verification, with a narrow launch-window inference and publisher-image
+fallback; its unversioned feed does not prove a version or phase.
+
+The operator confirmed the earlier special-program rehearsal's appearance and edits. That
+confirmation and its simulated clocks do not establish future source accuracy. The dedicated
+ZZZ 3.4 schedule/mirror repeat is **not** performed by this change: prior rehearsal claims
+remain spent and the 3.4 banner source discrepancy still needs independent resolution before
+posting accurate banners. Existing historical TEST messages are not live detections.

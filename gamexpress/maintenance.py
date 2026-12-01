@@ -484,6 +484,22 @@ def _endfield_background_observation(record: dict, background: dict | None, now:
     video_changed = bool(video_locator and video_locator != old_video_locator)
     image_changed = bool(image_locator and image_locator != old_image_locator
                          and not (image_md5 and image_md5 == old_md5))
+    # An image-only response is a valid launcher snapshot, not a failed read.
+    # Retire the old candidate when its video disappears: otherwise it can still
+    # be associated or posted after removal, and its later reappearance is not
+    # recognized as reuse. A simultaneous image change follows the normal path.
+    if old_video_locator and not video_locator and not image_changed:
+        history = memo.get("history") if isinstance(memo.get("history"), list) else []
+        history = [v for v in history if isinstance(v, str) and len(v) <= 1000][-23:]
+        if old_video_locator not in history:
+            history.append(old_video_locator)
+        hashes = memo.get("image_hash_history") if isinstance(memo.get("image_hash_history"), list) else []
+        hashes = [h for h in hashes if isinstance(h, str) and re.fullmatch(r"[0-9a-f]{32}", h)][-24:]
+        record["endfield_background"] = {
+            "snapshot_video": "", "snapshot_image": image, "snapshot_image_md5": image_md5,
+            "last_seen": now, "history": history[-24:], "image_hash_history": hashes,
+        }
+        return True
     if not video_changed and not image_changed:
         if (now - memo["last_seen"] >= 6 * 3600 or old_image != image
                 or (image_md5 and old_md5 != image_md5)):
