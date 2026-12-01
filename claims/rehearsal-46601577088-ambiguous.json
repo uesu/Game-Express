@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T07:50:06.475839+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T07:50:07.804803+00:00",
+      "note": "transport outcome uncertain",
+      "status": "held"
     }
   ],
   "key": "rehearsal-46601577088-ambiguous",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "d545d0e2aa04cae9865e55fef26ece93070e0fec",
-  "status": "claimed",
+  "status": "held",
   "workflow": "Private rehearsal and delivery (manual)"
 }
