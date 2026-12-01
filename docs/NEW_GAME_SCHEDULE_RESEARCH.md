@@ -1155,3 +1155,16 @@ this is Discord acceptance, not proof that every client rendered it. The separat
 [fake-transport preflight 46654287979](https://github.com/uesu/Game-Express/actions/runs/46654287979)
 preceded delivery. This supersedes the earlier missing ZZZ schedule/mirror row but does not prove
 historical server reopening, playback, every banner field, or Endfield/NTE older-version coverage.
+
+### Earlier NTE and Endfield dedicated milestone tests
+
+[Run 46656292850](https://github.com/uesu/Game-Express/actions/runs/46656292850) confirmed
+nine more silent, labelled TEST posts after official-source and route preflights: Endfield
+1.3 and 1.4 observed-preload and maintenance (four posts), and NTE 1.1 through 1.5
+maintenance (five posts). Endfield numbers are reviewed display labels; the publisher names
+are the durable identities. Their preload observation times, and all rehearsal clocks/state,
+were simulated; the notices do not establish exact preload start times. No servers-live or
+historical media was asserted. Replay sent nothing. The independent permanent claim
+`private-new-games-early-dedicated-v1` is `sent`; never reset or repeat it. Source-only
+[fake-transport preflight 46655755006](https://github.com/uesu/Game-Express/actions/runs/46655755006)
+preceded the delivery. Discord acceptance alone does not prove client rendering or playback.
