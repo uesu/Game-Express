@@ -50,8 +50,10 @@ async def main():
                 "top_static_keys": [k for k in feed if k.startswith("static")],
                 "row_static_keys": [k for k in row if k.startswith("static")] if isinstance(row, dict) else [],
                 "static_file": feed.get("staticFile"), "static_hash": feed.get("staticFileHash"),
+                "static_type": feed.get("staticFileType"),
                 "row_static_file": row.get("staticFile") if isinstance(row, dict) else None,
-                "row_static_hash": row.get("staticFileHash") if isinstance(row, dict) else None}), flush=True)
+                "row_static_hash": row.get("staticFileHash") if isinstance(row, dict) else None,
+                "row_static_type": row.get("staticFileType") if isinstance(row, dict) else None}), flush=True)
         history = await new_schedule.fetch_nte_launch_history(fetcher, game, now)
         ver = maintenance._nte_history_version(game, history, START, now)
         print("::notice title=NTE history source result::" + json.dumps({
@@ -77,6 +79,10 @@ async def main():
                       x=None, code_sources=None, now=now, items={"nte": []}, versions={"nte": {}})
             await maintenance._run_nte_standalone(ctx, game, HOOK, "fixture", record, {},
                                                   ephemeral=False, verified_cache={})
+            print("::notice title=NTE fake edit result::" + json.dumps({
+                "errors": ctx.errors, "warnings": ctx.warnings, "sends": len(fake.sends),
+                "edits": len(fake.edits), "display_version": record["nte_events"]["2026-12-02"].get("display_version")
+            }), flush=True)
             if (ctx.errors or ctx.warnings or fake.sends or len(fake.edits) != 1
                     or fake.edits[0][0] != "123" or "[NTE - 1.5] Maintenance Started" not in json.dumps(fake.edits[0][1])
                     or fake.edits[0][1].get("allowed_mentions") != {"parse": []}):
