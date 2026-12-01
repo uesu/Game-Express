@@ -1221,10 +1221,10 @@ therefore cannot prove the displayed information was published at those
 clocks. The hub freshness check uses real current time. The preview recorded
 source provenance rather than treating community data as official.
 
-The results need further investigation before treating all lineups as fully
-verified: the 3.1 phase-two official parser output omits Dialyn, which the
-current wiki output included; the 2.8 phase-two official parser output omits
-Starlight - Billy Kid, which the current wiki output included. Different source
-coverage or timing may explain a discrepancy, so neither inclusion nor omission
-is independently confirmed merely by this preview. The old seven-version
-Discord delivery had banner sources disabled and did not test this path.
+A subsequent [official-detail probe 46733041314](https://github.com/uesu/Game-Express/actions/runs/46733041314)
+confirmed that the matching official phase-two notices name Starlight - Billy
+(2.8, article 45197151) and Dialyn (3.1, article 46329735); the parser omitted
+both. The follow-up corrects the spaced-hyphen name and the exact ZZZ
+rescreening-list lead, with regressions. Other differences still require their
+own evidence. The old seven-version Discord delivery had banner sources
+disabled and did not test this path.

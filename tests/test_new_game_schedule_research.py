@@ -3639,6 +3639,43 @@ def test_matching_publisher_notice_image_is_media_fallback_not_other_version():
     assert image not in future_plan["schedule_images"]
 
 
+
+def _zzz_banner_notice(title, body, **kwargs):
+    return Item("hoyolab", "zzz", "1", "https://www.hoyolab.com/article/1", title, body, 1786942807, **kwargs)
+
+
+def test_official_28_phase_two_spaced_hyphen_agent_and_second_channel():
+    item = _zzz_banner_notice("V2.8 Limited-Time Channels (Phase II)",
+                  'During the event, the limited S-Rank Agent Starlight - Billy (Physical - Rupture) '
+                  'and A-Rank Agents Pan Yinhu (Physical - Defense) & Komano Manato (Fire - Rupture) '
+                  'have significantly boosted reception rates!\n'
+                  'During the event, the limited S-Rank Agent Orphie & Magus (Fire - Attack) '
+                  'and A-Rank Agents Pan Yinhu (Physical - Defense) & Komano Manato (Fire - Rupture) '
+                  'have significantly boosted reception rates!')
+    fields = schedule.extract_banner(item)
+    assert fields["banner_five"] == ["Starlight - Billy", "Orphie & Magus"]
+    assert fields["banner_four"] == ["Pan Yinhu", "Komano Manato"]
+    assert fields["banner_phase"] == 2
+
+
+def test_official_31_rescreening_keeps_first_selectable_agent():
+    item = _zzz_banner_notice("V3.1 Limited-Time Channels (Phase II)",
+                  'During the event, the limited S-Rank Agent Sigrid (Ice - Attack) and default A-Rank Agents '
+                  'Soukaku (Ice - Support) & Lucy (Fire - Support) have significantly boosted reception rates!\n'
+                  'In this period\'s channels, the limited S-Rank Agents available for selection include: '
+                  'Dialyn (Physical - Stun), Ukinami Yuzuha (Physical - Support), and Asaba Harumasa '
+                  '(Electric - Attack).')
+    fields = schedule.extract_banner(item)
+    assert fields["banner_five"] == ["Sigrid", "Dialyn", "Ukinami Yuzuha", "Asaba Harumasa"]
+    assert fields["banner_four"] == ["Soukaku", "Lucy"]
+    assert fields["banner_phase"] == 2
+
+
+def test_rescreening_prefix_not_generalized_to_unofficial_or_other_titles():
+    body = "The limited S-Rank Agents available for selection include: Dialyn (Physical - Stun)."
+    assert not schedule.extract_banner(_zzz_banner_notice("Unrelated promotional article", body)).get("banner_five")
+    assert not schedule.extract_banner(_zzz_banner_notice("V3.1 Limited-Time Channels (Phase II)", body, official=False)).get("banner_five")
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
