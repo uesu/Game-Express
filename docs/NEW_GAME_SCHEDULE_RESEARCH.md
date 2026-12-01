@@ -1168,3 +1168,29 @@ historical media was asserted. Replay sent nothing. The independent permanent cl
 `private-new-games-early-dedicated-v1` is `sent`; never reset or repeat it. Source-only
 [fake-transport preflight 46655755006](https://github.com/uesu/Game-Express/actions/runs/46655755006)
 preceded the delivery. Discord acceptance alone does not prove client rendering or playback.
+
+### Follow-up: source/media selection and production safety hold
+
+The seven-version ZZZ schedule rehearsal disabled banner lookup sources and is
+not a full production banner-enrichment test. The earlier Endfield/NTE historical
+milestone rehearsals also deliberately supplied `overrides={}` and a no-media
+fetcher; their empty galleries do not demonstrate that the live media sources
+were unavailable. Earlier synthetic/private video tests are not proof that a
+particular video was available at the simulated historical clock.
+
+The follow-up adds co-observed, version-associated ZZZ launcher video pairs to
+one milestone, while preserving later observed-background delivery and media
+fallbacks. NTE standalone maintenance keeps its date-keyed event ledger but can
+display an unambiguous active official version; absent evidence, the card says
+`[NTE]` rather than guessing a version. Official matching NTE/Endfield notice
+images can be used as fallback media. Historical archive observation dates do
+not prove video availability at preload.
+
+Production monitor [run 46721328271](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46721328271)
+failed after acquiring the shared monitor hold, and a later run stopped at the
+preflight. The persisted hold names `46721328271:1`; the failed run's artifact
+`shared-state-held-46721328271-1` must be reconciled against Discord and the
+remote ledger before resuming. Do not clear it blindly. The current sandbox
+cannot retrieve the artifact or job logs from GitHub's signed blob host. An
+open PR is not deployed; the main-only dedicated delivery workflows also cannot
+run this proposed code until it is reviewed and merged.

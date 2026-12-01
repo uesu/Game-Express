@@ -65,7 +65,7 @@ class Boundary:
         text = json.dumps(marked, ensure_ascii=False)
         expected = ("Maintenance Started", "Servers Live")[self.attempts]
         if (route != ROUTE or validate_payload(marked) or NOTE not in text
-                or f"[NTE - Maintenance 2026-06-24] {expected}" not in text
+                or f"[NTE] {expected}" not in text
                 or (self.attempts == 0 and "Scheduled end" not in text)
                 or (self.attempts == 1 and "exact reopening time is not established" not in text)):
             self.held = True
