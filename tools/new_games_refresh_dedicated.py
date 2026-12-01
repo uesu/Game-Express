@@ -27,12 +27,34 @@ from tools.nte_dedicated_completion_delivery import trusted_main  # noqa: E402
 PROFILE = "new-games-refresh-dedicated"
 
 
-class DiagnoseHistoryBoundary(history.Boundary):
+class RefreshHistoryBoundary(history.Boundary):
+    """Retain the original limits while requiring the newly inferred NTE 1.3 label."""
     async def send(self, route, payload, **kwargs):
-        result = await super().send(route, payload, **kwargs)
-        if self.held and self.attempts == 6:
-            print("::notice title=Historical NTE planner payload::" + json.dumps(payload, ensure_ascii=False)[:2500],
-                  flush=True)
+        if self.attempts < 6:
+            return await super().send(route, payload, **kwargs)
+        if self.held or self.attempts >= len(history.EXPECTED):
+            self.held = True
+            return SendResult(False, 0, ambiguous=True)
+        stage = history.EXPECTED[self.attempts][2]
+        marked = history.mark_test(payload, history.NOTE)
+        marked["allowed_mentions"] = {"parse": []}
+        flat = json.dumps(marked, ensure_ascii=False)
+        if (route != history.ROUTES["nte"] or history.validate_payload(marked) or history.NOTE not in flat
+                or f"[NTE - 1.3] {stage}" not in flat
+                or (stage == "Maintenance Started" and "Version inferred" not in flat)
+                or (stage == "Servers Live" and "exact reopening time is not established" not in flat)):
+            self.held = True
+            return SendResult(False, 0, ambiguous=True)
+        self.attempts += 1
+        try:
+            result = await self.request("nte", marked)
+        except Exception:  # noqa: BLE001 — never print credential-bearing transport errors
+            result = SendResult(False, 0, ambiguous=True)
+        if (not result.ok or result.ambiguous or not isinstance(result.message_id, str)
+                or not result.message_id.isdecimal() or result.message_id in self.ids):
+            self.held = True
+            return SendResult(False, 0, ambiguous=True)
+        self.ids.add(result.message_id)
         return result
 
 
@@ -62,7 +84,7 @@ async def exercise(session, data, schedule_send, maintenance_send):
         print(f"::notice title=Fresh early maintenance preflight failure::type={type(exc).__name__}; "
               f"attempts={early_boundary.attempts}; held={early_boundary.held}", flush=True)
         raise
-    late_boundary = DiagnoseHistoryBoundary(maintenance_send)
+    late_boundary = RefreshHistoryBoundary(maintenance_send)
     try:
         await history.exercise(*later, late_boundary)
     except Exception as exc:
