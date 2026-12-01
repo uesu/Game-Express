@@ -76,6 +76,8 @@ async def exercise(programs, notices, boundary, fetcher):
 
             sends, edits = len(boundary.sends), len(boundary.edits)
             first = await step(before, [program])
+            print(f"::notice title=ZZZ banner preflight progress::{case['version']} first "
+                  f"posts={len(boundary.sends) - sends} edits={len(boundary.edits) - edits}", flush=True)
             trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == edits)
             entry = first.state.schedule_records("zzz").get(case["version"]) or {}
             mid = entry.get("message_id")
@@ -83,10 +85,19 @@ async def exercise(programs, notices, boundary, fetcher):
             await step(before + 1, [program])
             trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == edits)
             updated = await step(after, [notice])
+            print(f"::notice title=ZZZ banner preflight progress::{case['version']} update "
+                  f"posts={len(boundary.sends) - sends} edits={len(boundary.edits) - edits}", flush=True)
             trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == edits + 1
                           and boundary.edits[-1][2] == mid)
             record = updated.state.schedule_records("zzz").get(case["version"]) or {}
             data, prov = record.get("data") or {}, record.get("prov") or {}
+            print("::notice title=ZZZ banner preflight fields::" + json.dumps({
+                "version": case["version"], "timing": bool(data.get("maint_start_ts")),
+                "phase1": bool(data.get("banners", {}).get("phase1")),
+                "phase2": bool(data.get("banners", {}).get("phase2")),
+                "phase1_by": prov.get("b_phase1_by"), "phase2_by": prov.get("b_phase2_by"),
+                "program_matches": data.get("program_ts") == air,
+                "source_matches": data.get("source_url") == program.url}), flush=True)
             trial.require(data.get("maint_start_ts") and data.get("program_ts") == air
                           and data.get("source_url") == program.url
                           and data.get("banners", {}).get("phase1") and data.get("banners", {}).get("phase2")
