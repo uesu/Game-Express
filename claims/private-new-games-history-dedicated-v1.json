@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-01T13:08:25.819967+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-new-games-history-dedicated-v1",
+  "nonce": "31def9a2905846f882a3ca8b35459bbb",
+  "run_id": "46653126597",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "975f60452f248aa438a19d7bc390c4833512e3dc",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
