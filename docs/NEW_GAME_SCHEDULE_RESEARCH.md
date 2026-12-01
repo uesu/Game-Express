@@ -1209,3 +1209,22 @@ and a later concurrent remote change can still cause a safe hold. This is not
 a substitute for reconciling the existing failed run: pause all writers and
 external schedulers, inspect affected Discord destinations, and review held
 state before attended release. Prior TEST delivery claims must not be reset.
+
+#### Banner-inclusive source preview
+
+[Read-only run 46732698685](https://github.com/uesu/Game-Express/actions/runs/46732698685)
+exercised the production schedule planner for ZZZ 2.7, 2.8 and 3.0–3.4 with
+banner search, calendar, feed and wiki enabled. All seven versions produced
+nonempty phase lineups in isolated planner state; the run made **no Discord
+posts**. It uses current source responses at simulated historical clocks and
+therefore cannot prove the displayed information was published at those
+clocks. The hub freshness check uses real current time. The preview recorded
+source provenance rather than treating community data as official.
+
+The results need further investigation before treating all lineups as fully
+verified: the 3.1 phase-two official parser output omits Dialyn, which the
+current wiki output included; the 2.8 phase-two official parser output omits
+Starlight - Billy Kid, which the current wiki output included. Different source
+coverage or timing may explain a discrepancy, so neither inclusion nor omission
+is independently confirmed merely by this preview. The old seven-version
+Discord delivery had banner sources disabled and did not test this path.
