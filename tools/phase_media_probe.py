@@ -33,18 +33,18 @@ async def observe():
         info, endfield = await asyncio.gather(launcher.hoyoplay_basic_info(fetcher),
                                               launcher.gryphline_main_background(fetcher))
         rows = info.get("U5hbdsT9W7", [])
-        print(f"ZZZ current launcher: entries={len(rows)} videos={sum(bool(x.get('video')) for x in rows)} "
+        print(f"::notice title=ZZZ launcher::ZZZ current launcher: entries={len(rows)} videos={sum(bool(x.get('video')) for x in rows)} "
               f"images={sum(bool(x.get('background')) for x in rows)}; no phase or version asserted")
-        print("Endfield current launcher: " + ("unavailable" if endfield is None else
+        print("::notice title=Endfield launcher::Endfield current launcher: " + ("unavailable" if endfield is None else
               f"video={bool(endfield.get('video'))} image={bool(endfield.get('image'))} "
               f"image_md5={bool(endfield.get('image_md5'))}") + "; no phase or version asserted")
         async def check(name, url):
             video = name.endswith("video")
             ok = await (maintenance._verify_launch_video(fetcher, url, now, cache={}) if video
                         else maintenance._verify_url(fetcher, url, now, cache={}))
-            print(f"{name}: {'preflight passed' if ok else 'unavailable or failed preflight'}")
+            print(f"::notice title=Media preflight::{name}: {'preflight passed' if ok else 'unavailable or failed preflight'}")
         await asyncio.gather(*(check(name, url) for name, url in {**ZZZ, **ENDFIELD}.items()))
-        print("Bounded signature checks only; no playback, first-availability or phase-identity proof. "
+        print("::notice title=Probe limits::Bounded signature checks only; no playback, first-availability or phase-identity proof. "
               "No webhook, credentials, or production state accessed.")
 
 
