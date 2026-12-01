@@ -1311,6 +1311,7 @@ window association, and the still has not appeared in the retained hash history.
 single-row/top-level constrained HTTPS image URLs are accepted. The complete image is fetched without
 redirects, bounded to 8 MiB, format-checked and SHA-256 verified before use and again after restart.
 The initial ownerless observation, a still-only change, a reused still or an ambiguous launch is not
-assigned. This does not prove the still is official version-specific artwork, the feed is historically
+assigned. [Read-only preview 46760594107](https://github.com/uesu/Game-Express/actions/runs/46760594107)
+verified the full current still digest without assigning a version or phase. This does not prove the still is official version-specific artwork, the feed is historically
 complete, or that a mutable direct URL will serve the same bytes when Discord fetches it; normal
 fallbacks remain. No historical still was invented or retroactively attributed from this observation.
