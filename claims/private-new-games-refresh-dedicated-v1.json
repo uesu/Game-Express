@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T23:03:29.620251+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T23:05:25.767094+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-new-games-refresh-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "e17c5dae711fa64c404899a557746db0fd5f88f4",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
