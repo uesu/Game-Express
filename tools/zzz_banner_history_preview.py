@@ -22,6 +22,7 @@ from gamexpress.config import load_games, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
+from gamexpress.sources import banner_search  # noqa: E402
 from gamexpress.state import State  # noqa: E402
 from tools.zzz_schedule_history_dedicated import (  # noqa: E402
     CASES,
@@ -43,6 +44,17 @@ async def main():
                                   "COUNTDOWN_ESTIMATES": "0", "PROGRAM_MEDIA": "0"})
         assert settings.banner_feed and settings.banner_search and settings.banner_calendar and settings.gacha_wiki
         game = load_games()["zzz"]
+        # Surface the exact currently returned official phase-two notices for
+        # versions whose community and official readings differ. Do not assert
+        # which source is complete until the publisher body is reviewed.
+        for version in ("2.8", "3.1"):
+            found = await banner_search.find(fetcher, game, version)
+            for item in found:
+                fields = schedule.extract_banner(item)
+                if fields.get("banner_phase") == 2:
+                    print("::notice title=ZZZ official banner detail::" + json.dumps({
+                        "version": version, "id": item.id, "title": item.title,
+                        "body": item.text[:6000], "extracted": fields}, ensure_ascii=False), flush=True)
         count = 0
         async def fake(_method, _route, _payload, mid):
             nonlocal count
