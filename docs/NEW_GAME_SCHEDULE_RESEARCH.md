@@ -1141,3 +1141,17 @@ servers-live evidence for these historical versions, ZZZ schedule/mirror tests a
 requested version, and Endfield servers-live and additional NTE versioned milestones remain to be
 researched and tested. Do not substitute a maintenance estimate for an observed server reopening,
 replay either claimed profile, or infer visual playback from HTTP acceptance.
+
+### ZZZ seven-version primary/mirror schedule test
+
+[Run 46654832261](https://github.com/uesu/Game-Express/actions/runs/46654832261) verified
+all seven official X program announcements and matching HoYoLAB update notices (2.7, 2.8 and
+3.0–3.4), the distinct schedule and ZZZ-news mirror destinations, and then used the production
+schedule planner to create **14 silent TEST posts** (one primary and one mirror per version).
+The planner updated those same messages with the official maintenance notices (**14 confirmed
+edits**); replay produced no extra posts or edits. All clocks and state were simulated/isolated;
+this is Discord acceptance, not proof that every client rendered it. The separate permanent claim
+`private-zzz-schedule-history-dedicated-v1` is `sent`; never reset or rerun it. The source-only
+[fake-transport preflight 46654287979](https://github.com/uesu/Game-Express/actions/runs/46654287979)
+preceded delivery. This supersedes the earlier missing ZZZ schedule/mirror row but does not prove
+historical server reopening, playback, every banner field, or Endfield/NTE older-version coverage.
