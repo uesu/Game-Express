@@ -724,7 +724,7 @@ def maintenance_payload(
         establish a version/phase association or check media bytes.
       * Type 9 Citlali News section footer with `starwardyayy` link button accessory
     """
-    if kind not in ("preload", "maintenance", "live", "phase2"):
+    if kind not in ("preload", "maintenance", "live", "phase2", "background"):
         raise ValueError(f"unsupported maintenance announcement kind: {kind!r}")
     ver = strip_invisible(_display_version(game, version)).strip()
     if not ver:
@@ -732,16 +732,19 @@ def maintenance_payload(
     # Servers Live is intentionally silent across every game. Keep this invariant at the
     # payload boundary so both initial posts and subsequent media/timing PATCHes cannot ping,
     # even though the runner passes the same configured maintenance Ping for each milestone.
-    ping_obj = Ping() if kind in ("live", "phase2") else (ping or Ping())
+    ping_obj = Ping() if kind in ("live", "phase2", "background") else (ping or Ping())
     label = {"preload": "Pre-Load Started", "maintenance": "Maintenance Started",
-             "live": "Servers Live", "phase2": "Phase 2 Dynamic Background"}[kind]
+             "live": "Servers Live", "phase2": "Phase 2 Dynamic Background",
+             "background": "Launcher Background Updated"}[kind]
     # The preferred card abbreviation must not change routing aliases derived from game.short.
     short = "AKE" if game.key == "endfield" else game.short
     headline = f"## [{short} - {ver}] {label} {MAINT_HEADING_EMOJIS}"
     if ping_obj:
         headline += f"\n{ping_obj.text}"
-    if kind == "phase2":
+    if kind in ("phase2", "background"):
         timing = f"※ **Observed:** <t:{int(start_ts)}:f> {MAINT_GEAR_EMOJI}"
+        if kind == "background":
+            timing += "\n-# Current version inferred from timing; video phase unconfirmed"
     elif kind in ("preload", "live"):
         timing = (
             f"※ **Date Time:** <t:{int(start_ts)}:f> "

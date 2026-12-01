@@ -1915,6 +1915,138 @@ def test_endfield_observed_background_silently_upgrades_real_runner_card():
         assert "phase2" not in rec  # a rotating unversioned slot is not phase evidence
 
 
+def test_observed_background_current_version_and_safety_guards():
+    import copy
+
+    from gamexpress.sources import nte_launcher
+
+    start = 1800000000
+    first = start + 20 * 86400
+    digest = "b" * 64
+    url = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v=" + digest[:8]
+    assert nte_launcher.valid_video(url, digest)
+    plans = {"1.6": {"maint_start_ts": start, "maint_provenance": "official"}}
+    record = {"seeded_at": start - 100, "versions": {"1.6": {"maintenance": {"status": "posted"}}},
+              "nte_background": {"video": url, "sha256": digest, "first_seen": first,
+                                 "previous_seen": first - 3600, "reused": False}}
+    assert maintenance._observed_background_version(GAMES["nte"], record, plans, first)[0] == "1.6"
+    for changes in ({"previous_seen": 0}, {"previous_seen": first - 49 * 3600}, {"reused": True},
+                    {"owner": "1.6"}, {"sha256": "bad"}):
+        bad = copy.deepcopy(record)
+        bad["nte_background"].update(changes)
+        assert maintenance._observed_background_version(GAMES["nte"], bad, plans, first) is None
+    assert maintenance._observed_background_version(GAMES["nte"], record, plans, first + 13 * 3600) is None
+    assert maintenance._observed_background_version(GAMES["nte"], record, {**plans, "1.7": {
+        "maint_start_ts": first + 86400, "maint_provenance": "official"}}, first) is None
+    assert maintenance._observed_background_version(GAMES["nte"], record, {**plans, "1.7": plans["1.6"]}, first) is None
+    assert maintenance._observed_background_version(GAMES["nte"], record, {"1.6": {
+        **plans["1.6"], "timing_hold": 1}}, first) is None
+    bad = copy.deepcopy(record)
+    bad["versions"]["1.6"]["maintenance"]["status"] = "seeded"
+    assert maintenance._observed_background_version(GAMES["nte"], bad, plans, first) is None
+
+
+def test_observed_background_sends_once_is_silent_verified_and_survives_peer_merge():
+    start = 1800000000
+    first = start + 20 * 86400
+    digest = "b" * 64
+    url = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v=" + digest[:8]
+    plans = {"1.6": {"maint_start_ts": start, "maint_provenance": "official"}}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=first, ONLY="maintenance")
+        record = ctx.state.maintenance_record("nte")
+        record.update(seeded_at=start - 100, versions={"1.6": {"maintenance": {"status": "posted"}}},
+                      nte_background={"video": url, "sha256": digest, "first_seen": first,
+                                      "previous_seen": first - 3600})
+        ctx.fetcher = _Fetcher()
+        ctx.fetcher.verify_nte_feed_video = AsyncMock(return_value=False)
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "msg")])
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["nte"], record, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert not ctx.webhook.sends
+        ctx.fetcher.verify_nte_feed_video = AsyncMock(return_value=True)
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["nte"], record, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1
+        payload = ctx.webhook.sends[0]
+        assert _gallery_urls(payload) == [url] and payload["allowed_mentions"] == {"parse": []}
+        assert "version inferred" in _flat(payload) and "phase unconfirmed" in _flat(payload)
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["nte"], record, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1
+        peer = type(ctx.state).load(Path(tmp) / "state.json")
+        fresh = type(ctx.state).load(Path(tmp) / "fresh.json")
+        fresh.merge_peer(peer.data, include_maintenance=True)
+        assert fresh.maintenance_record("nte")["observed_background_posts"] == record["observed_background_posts"]
+
+
+def test_endfield_observed_background_inference_and_ambiguous_replay_hold():
+    start = 1800000000
+    first = start + 20 * 86400
+    video = ("https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/"
+             "YDUTE5gscDZ229CW/3e/78/3e785e7fd09b13750d20b4c2e2f1fda0.mp4")
+    version = "name:Sanctuary of Ink"
+    plans = {version: {"maint_start_ts": start, "maint_provenance": "official"}}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=first, ONLY="maintenance")
+        ctx.fetcher = _Fetcher(available={video})
+        ctx.webhook = ScriptedWebhook([], [SendResult(False, 500, ambiguous=True)])
+        rec = ctx.state.maintenance_record("endfield")
+        rec.update(seeded_at=start - 100, versions={version: {"maintenance": {"status": "posted"}}},
+                   endfield_background={"video": video, "first_seen": first, "previous_seen": first - 3600})
+        assert maintenance._observed_background_version(GAMES["endfield"], rec, plans, first)[0] == version
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], rec, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1 and next(iter(rec["observed_background_posts"].values()))["status"] == "ambiguous"
+        ctx.state = type(ctx.state).load(Path(tmp) / "state.json")
+        rec = ctx.state.maintenance_record("endfield")
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], rec, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1
+        rec["endfield_background"]["video"] = video.replace("3e/78", "3e/79")
+        assert maintenance._observed_background_version(GAMES["endfield"], rec, plans, first) is None
+
+
+def test_nte_mid_update_change_runs_through_maintenance_planner_once():
+    start = 1800000000
+    first = start + 20 * 86400
+    a, b = "a" * 64, "b" * 64
+    base = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v="
+
+    class Fetcher(_Fetcher):
+        digest = a
+
+        async def get_json(self, url, **kw):
+            row = {"backgroundFile": base + self.digest[:8], "backgroundFileType": "video",
+                   "backgroundFileHash": self.digest}
+            return {**row, "backgrounds": [dict(row)]}
+
+        async def verify_nte_feed_video(self, url, digest):
+            return digest == b
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, now=first, ONLY="maintenance", MAINTENANCE_GAMES="nte",
+                       DISCORD_WEBHOOK_MAINTENANCE_NTE=HOOK)
+        ctx.games, ctx.items["nte"], ctx.fetcher = [GAMES["nte"]], [], Fetcher()
+        ctx.state.schedule_records("nte")["1.6"] = {
+            "status": "posted", "data": {"version": "1.6", "maint_start_ts": start},
+            "prov": {"maint_start_ts": [50, 1]}}
+        rec = ctx.state.maintenance_record("nte")
+        rec.update(seeded_at=start - 1000, versions={"1.6": {"maintenance": {
+            "status": "posted", "posted_at": start, "ts": start, "message_id": "old"}}})
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "new")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends
+        ctx.fetcher.digest, ctx.now = b, first + 60
+        asyncio.run(maintenance.run(ctx))
+        assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == [base + b[:8]]
+        assert "phase unconfirmed" in _flat(ctx.webhook.sends[0])
+        ctx.state = type(ctx.state).load(path)
+        asyncio.run(maintenance.run(ctx))
+        assert len(ctx.webhook.sends) == 1
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

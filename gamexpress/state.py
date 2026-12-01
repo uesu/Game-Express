@@ -305,6 +305,16 @@ class State:
                     mine.setdefault("route", other["route"])
                 if "seeded_at" in other:
                     mine["seeded_at"] = max(_safe_int(mine.get("seeded_at"), 0), _safe_int(other.get("seeded_at"), 0))
+                peer_background_posts = other.get("observed_background_posts")
+                if isinstance(peer_background_posts, dict):
+                    local_posts = _as_dict_slot(mine, "observed_background_posts")
+                    for key, entry in peer_background_posts.items():
+                        if (isinstance(key, str) and isinstance(entry, dict)
+                                and entry.get("status") in ("posted", "ambiguous")
+                                and (key not in local_posts or entry.get("status") == "ambiguous")
+                                and local_posts.get(key) != entry):
+                            local_posts[key] = copy.deepcopy(entry)
+                            imported += 1
                 versions = _as_dict_slot(mine, "versions")
                 other_versions = other.get("versions")
                 for ver, vrec in (other_versions.items() if isinstance(other_versions, dict) else ()):

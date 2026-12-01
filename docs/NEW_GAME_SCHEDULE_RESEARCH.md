@@ -14,7 +14,19 @@ rollout is authorized, check its **current** Actions settings and target channel
 publish webhook values or paste them into issues/chat. Existing secret names in old logs do not
 establish the values or destinations. A read-only production Actions secret-list request in this
 session returned HTTP 403 (integration access denied); it did not establish whether any particular
-secret is present or where it points. Adding or changing a route can itself affect the next monitor
+secret is present or where it points. Subsequently supplied settings screenshots show that both
+repositories have `DISCORD_WEBHOOK_SCHEDULE`, `DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE`,
+`DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD`, `DISCORD_WEBHOOK_MAINTENANCE_NTE`,
+`DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD`, `DISCORD_WEBHOOK_NEWS_NTE` and
+`DISCORD_WEBHOOK_NEWS_ENDFIELD`. Names do not verify values or destinations. The dedicated
+code-secret names were not visible; they are optional when the NEWS routes already target the
+intended game channels. Both screenshots show `MAINTENANCE_GAMES=genshin,starrail,zzz,wuwa`,
+which excludes these two games, and `CODES_MARK_EXPIRED=off`, which disables editing posted codes
+to mark expiry globally. Turning it on affects existing games too. The monitor workflow passes
+repository secrets and variables through JSON, as does the current production `monitor.yml`;
+actual values, destinations and any environment-scoped secrets still need separate verification.
+`ENABLE_GAMES` alone cannot bypass `codes_only`, and
+`codes.ready` remains closed. Adding or changing a route can itself affect the next monitor
 run: HNA/ANANTA are already enabled, and adding a mirror can backfill an existing unsettled card.
 Do not add or change production settings merely to rehearse this draft.
 
@@ -730,3 +742,21 @@ account verification and availability. Current evidence does not justify predict
 claiming exact preload opening from an “already available” article, or inferring servers live
 from the scheduled end. Completion continues to require the established confirmed live signal.
 No state reset, production workflow, Discord send, or activation was performed for this research.
+
+### Observed mid-update launcher changes (draft)
+
+In addition to the launch-window inference above, a new and verified NTE or Endfield video
+observed during a current update can produce a silent **Launcher Background Updated** card.
+The version is inferred, and the card explicitly says the phase is unconfirmed: a change alone
+is not evidence that phase two began. Earlier statements above about not automatically identifying
+phase two remain applicable. The prior observation must be no more than 48 hours old; first
+sightings, reused media, changes more than 12 hours old, and historical baselines do not post.
+A unique latest officially timed update, 7–60 days old, and a previously posted launch milestone
+are required. Known upcoming maintenance within three days or conflicting/held timing blocks the
+inference. These intervals are conservative safety bounds, not asserted publisher schedules;
+if information is missing or an update changes unusually early/late, the event can be held.
+NTE requires full feed SHA-256 verification; Endfield requires the publisher content-addressed
+path and bounded video preflight, not a full playback test. Posted and ambiguous outcomes are
+persisted and imported from peer state to prevent routine replays, but this is not a distributed
+lock and cannot eliminate a crash between Discord accepting a POST and state persistence.
+This new path has offline tests only and is not privately rehearsed or deployed.

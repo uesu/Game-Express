@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import re
@@ -1615,6 +1616,98 @@ def _reviewed_phase2(plan: dict, now: int) -> tuple[str, int] | None:
     return video, int(ts)
 
 
+def _observed_background_version(game: Game, record: dict, plans: dict, now: int) -> tuple[str, dict, str] | None:
+    """Infer a current update for a fresh mid-update change, never infer its phase.
+
+    Bounds are safety policy, not a publisher schedule: stale observations, an imminent
+    next update, competing starts, and installs without a posted milestone are held.
+    """
+    memo = record.get(f"{game.key}_background")
+    if not isinstance(memo, dict) or memo.get("reused") or memo.get("owner"):
+        return None
+    first, previous = memo.get("first_seen"), memo.get("previous_seen")
+    if (type(first) is not int or type(previous) is not int or previous <= 0 or first <= previous
+            or first - previous > 48 * 3600 or not 0 <= now - first <= ACTIVE_WINDOW_S
+            or first <= int(record.get("seeded_at") or 0)):
+        return None
+    video = memo.get("video")
+    if game.key == "nte":
+        if not nte_launcher.valid_video(video, memo.get("sha256")):
+            return None
+        identity = memo["sha256"]
+    elif game.key == "endfield":
+        try:
+            p = urlsplit(video)
+            match = re.fullmatch(r"/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{32})\.mp4", p.path)
+            if (p.scheme != "https" or p.hostname != "gl-utils-public.hg-cdn.com" or p.username or p.password
+                    or p.port not in (None, 443) or p.query or p.fragment or not match
+                    or not match[3].startswith(match[1] + match[2])):
+                return None
+        except (ValueError, TypeError):
+            return None
+        identity = video
+    else:
+        return None
+    valid = [(ver, plan) for ver, plan in plans.items() if isinstance(ver, str) and isinstance(plan, dict)
+             and type(plan.get("maint_start_ts")) is int]
+    # A pending next update may have replaced the launcher ahead of maintenance.
+    if any(first < p["maint_start_ts"] <= first + 3 * 86400 for _, p in valid):
+        return None
+    eligible = [(ver, p) for ver, p in valid if p["maint_start_ts"] <= first]
+    if not eligible:
+        return None
+    latest = max(p["maint_start_ts"] for _, p in eligible)
+    matches = [(ver, p) for ver, p in eligible if p["maint_start_ts"] == latest]
+    if len(matches) != 1 or not 7 * 86400 < first - latest <= 60 * 86400:
+        return None
+    ver, plan = matches[0]
+    if plan.get("maint_provenance") != "official" or plan.get("timing_hold"):
+        return None
+    if game.key == "nte" and version_key(ver) == (0, 0):
+        return None
+    if game.key == "endfield" and not (ver.startswith("name:") or ver.startswith("program:")):
+        return None
+    vstate = (record.get("versions") or {}).get(ver) or {}
+    if not any((vstate.get(k) or {}).get("status") == "posted" for k in ("preload", "maintenance")):
+        return None
+    return ver, memo, hashlib.sha256(identity.encode()).hexdigest()
+
+
+async def _send_observed_background(ctx, game: Game, record: dict, plans: dict, hook: str,
+                                    *, ephemeral: bool, verified_cache: dict) -> None:
+    candidate = _observed_background_version(game, record, plans, ctx.now)
+    if not candidate:
+        return
+    ver, memo, key = candidate
+    entries = record.setdefault("observed_background_posts", {})
+    if key in entries:
+        return
+    vstate = record["versions"][ver]
+    video = memo["video"]
+    if any(video in ((vstate.get(k) or {}).get("media_url"), (vstate.get(k) or {}).get("additional_media_url"))
+           for k in ("preload", "maintenance", "phase2")):
+        return
+    if not await _verify_launch_video(ctx.fetcher, video, ctx.now, cache=verified_cache,
+                                      expected_sha256=memo.get("sha256") or ""):
+        return
+    payload = maintenance_payload(game, _display_identity(game, ver, plans[ver], vstate), "background",
+                                  start_ts=memo["first_seen"], media_url=video)
+    result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
+    if result.ambiguous or (result.ok and not result.message_id):
+        entries[key] = {"status": "ambiguous", "version": ver, "observed_at": memo["first_seen"],
+                        "media_url": video}
+        ctx.warnings.append(f"{game.short} {ver} background: ambiguous webhook outcome; held to prevent duplicate repost")
+    elif result.ok:
+        entries[key] = {"status": "posted", "version": ver, "observed_at": memo["first_seen"],
+                        "message_id": result.message_id, "media_url": video}
+        ctx.report.append(f"🖼️ {game.short} {ver} launcher background: posted silently (version inferred; phase unknown)")
+    else:
+        ctx.warnings.append(f"{game.short} {ver} background: Discord send failed ({result.status}); retry within active window")
+        return
+    if not ephemeral:
+        ctx.state.save()
+
+
 async def _send_reviewed_phase2(ctx, game: Game, ver: str, plan: dict, vstate: dict, hook: str,
                                 *, seeded_at: int, ephemeral: bool, verified_cache: dict) -> None:
     """One silent later card, only after this installation posted a launch milestone."""
@@ -1627,6 +1720,10 @@ async def _send_reviewed_phase2(ctx, game: Game, ver: str, plan: dict, vstate: d
         return
     video, observed_at = pair
     posted_at = int(first.get("posted_at") or 0)
+    observed_posts = ctx.state.maintenance_record(game.key).get("observed_background_posts") or {}
+    if any(isinstance(entry, dict) and entry.get("media_url") == video
+           and entry.get("status") in ("posted", "ambiguous") for entry in observed_posts.values()):
+        return
     # No historical backfill or duplicate of media already posted (or possibly
     # posted) on either milestone, including a later media upgrade.
     shown_or_uncertain = any(
@@ -2251,3 +2348,6 @@ async def _run_game_maintenance(
                     )
             await _send_reviewed_phase2(ctx, game, ver, plan, vstate, hook, seeded_at=seeded_at,
                                         ephemeral=ephemeral, verified_cache=verified_cache)
+        if game.key in ("nte", "endfield"):
+            await _send_observed_background(ctx, game, record, plans, hook, ephemeral=ephemeral,
+                                            verified_cache=verified_cache)
