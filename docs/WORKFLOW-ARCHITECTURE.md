@@ -106,8 +106,10 @@ Never put webhook URLs, tokens, source bodies or raw exceptions in notes/records
    Existing same-run `claimed` or `sent` is an informational replay, **never** a
    resumable send. Another run is refused. A job rerun has the same run id and
    must not create a new opportunity to send.
-5. Confirmed command completion → `sent`. Exception, partial batch or ambiguous
-   response → `held`. Both are terminal and cannot be changed, reset or released.
+5. Transport must explicitly return `True` after confirmed acceptance (the fixed
+   command adapter checks its subprocess exit status). `None`, `False`, partial
+   results, exceptions or ambiguous responses → `held`, never success. Confirmed
+   completion → `sent`. Both are terminal and cannot be changed, reset or released.
    Death after claiming, after acceptance, or before terminal persistence leaves
    `claimed`, which blocks *every* future transport just as a hold does.
 6. `deliver_once` never retries transport; claim retries are only pre-send git
