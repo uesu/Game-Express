@@ -1,14 +1,13 @@
-"""One-shot labelled channel previews from live public sources; never production state.
+"""Read-only labelled card previews from public sources; never production state.
 
 Live source data is gathered with a fake Discord client and temporary state. The
 previews exercise actual card rendering, not real-time production posting decisions.
-A distinct permanent claim is pushed before the first real Discord request.
+This script cannot send Discord messages or claim a lock.
 """
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 import tempfile
 from dataclasses import replace
@@ -21,15 +20,11 @@ import aiohttp
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from gamexpress import maintenance, runner  # noqa: E402
-from gamexpress.candidate_news_runner import _origin_is_authority  # noqa: E402
 from gamexpress.cards import codes_payloads, maintenance_payload, schedule_payload, validate_payload  # noqa: E402
 from gamexpress.config import Ping, load_overrides  # noqa: E402
-from gamexpress.discord import SendResult  # noqa: E402
 from tools import dedicated_channel_rehearsal as dedicated  # noqa: E402
-from tools import dedicated_routes_probe as routes  # noqa: E402
 from tools.new_games_runtime_probe import NoNetworkWebhook, setup  # noqa: E402
 
-LOCK = "tools/live_data_channel_test_lock.json"
 NOTE = "🧪 LIVE-SOURCE TEST PREVIEW — historical/current data; not an announcement; codes unverified"
 
 
@@ -103,52 +98,23 @@ async def prepare(ctx, games, settings, overrides):
     return out
 
 
-async def main(*, preview=False):
-    if not preview:
-        require(os.environ.get("GITHUB_REPOSITORY") == "uesu/Game-Express"
-            and os.environ.get("GITHUB_REF_NAME") == dedicated.BRANCH
-            and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
-            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and _origin_is_authority(ROOT, "uesu/Game-Express"))
-        require(await routes.run() == 0)
-        hooks = {name: os.environ.get(name, "").strip() for name in routes.NAMES if name != "FEATURE3_TEST_WEBHOOK"}
-        require(all(routes.WEBHOOK.fullmatch(value) for value in hooks.values()))
+async def main():
     with tempfile.TemporaryDirectory(prefix="live-data-preview-") as tmp:
         games, settings = setup(Path(tmp) / "state.json")
         settings = replace(settings, lookback_hours=24 * 35)
-        overrides = load_overrides()
         async with aiohttp.ClientSession(trust_env=False) as session:
             with patch.object(runner, "WebhookClient", NoNetworkWebhook):
-                ctx = await runner.run_once(settings, games_all=games, overrides=overrides, session=session)
+                ctx = await runner.run_once(settings, games_all=games, overrides=load_overrides(), session=session)
             require(not ctx.errors)
-            previews = await prepare(ctx, games, settings, overrides)
+            previews = await prepare(ctx, games, settings, load_overrides())
             require(all(not validate_payload(dedicated.mark_test(p, NOTE)) for _, p in previews))
-            if preview:
-                for key, payload in previews:
-                    marked = dedicated.mark_test(payload, NOTE)
-                    require(not validate_payload(marked))
-                    rendered = json.dumps(marked, ensure_ascii=True, separators=(",", ":"))
-                    print(f"::notice title=Prepared {key}::{rendered[:4500].replace(chr(37), chr(37) + '25')}")
-                return
-            # A separate new lock is permanently claimed before the first Discord POST.
-            dedicated.LOCK = LOCK
-            dedicated.NOTE = NOTE
-            dedicated.claim(os.environ.get("GITHUB_RUN_ID", ""))
-            async def request(method, hook, payload, mid):
-                await asyncio.sleep(1.25)
-                async with session.request(method, hook, params={"with_components": "true", "wait": "true"},
-                                           json=payload, allow_redirects=False,
-                                           timeout=aiohttp.ClientTimeout(total=30)) as response:
-                    if response.status != 200:
-                        return SendResult(False, response.status, ambiguous=True)
-                    data = await response.json(content_type=None)
-                    return SendResult(True, response.status, message_id=str(data.get("id") or "") if isinstance(data, dict) else None)
-            transport = dedicated.Transport(hooks, request)
-            for key, payload in previews:
-                require((await transport.call("POST", key, payload)).ok)
-            require(not transport.held and transport.posts == len(previews) and transport.patches == 0)
-            print(f"::notice title=Live-source dedicated rehearsal::{transport.posts} labelled silent previews; "
-                  "real source records and test rendering; no production state, no edits; not live automation proof")
+            # Emit one copy of each unique rendered card in bounded groups. Mirror
+            # previews match the primary and remain validated above.
+            unique = [(key, p) for key, p in previews if "MIRROR" not in key]
+            for key, payload in unique:
+                rendered = json.dumps(dedicated.mark_test(payload, NOTE), ensure_ascii=True, separators=(",", ":"))
+                print(f"PREPARED {key}: {rendered}")
+            print(f"::notice title=Read-only preview::Validated {len(previews)} labelled cards; no Discord sends")
 
 
 def self_test():
@@ -174,8 +140,7 @@ def self_test():
         ctx = SimpleNamespace(state=state, x=X(), code_sources=Source(), fetcher=Fetcher(), now=1800000000)
         cards = asyncio.run(prepare(ctx, games, load_settings({}), {}))
         assert len(cards) == 6 and all(not validate_payload(p) for _, p in cards)
-    assert LOCK != "tools/dedicated_channel_rehearsal_lock.json"
-    print("PASS live-source preview missing-data and independent-lock boundary")
+    print("PASS read-only live-source preview missing-data boundary")
 
 
 if __name__ == "__main__":
@@ -183,11 +148,9 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["--self-test"]:
             self_test()
         elif sys.argv[1:] == ["--preview"]:
-            asyncio.run(main(preview=True))
-        elif not sys.argv[1:]:
             asyncio.run(main())
         else:
             raise ValueError("invalid option")
     except Exception:  # noqa: BLE001 — never print credentials or retry an uncertain post
-        print("::error title=Live-source rehearsal held::Inspect the run, lock and channels; do not retry blindly")
+        print("::error title=Live-source preview held::Inspect the read-only run")
         raise SystemExit(1) from None

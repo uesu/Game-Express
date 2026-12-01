@@ -2793,6 +2793,18 @@ def test_guarded_disagreement_rewrites_prior_deadline_to_tba_without_reposting()
         assert ctx.state.code_records("endfield")["NewCode123"]["status"] == "posted"
 
 
+def test_new_game_update_without_program_is_not_mislabeled_as_stream():
+    for key, version in (("nte", "1.5"), ("endfield", "name:Meeting You in the World o'Shrooms")):
+        game = GAMES[key]
+        notice = {"version": version, "maint_start_ts": 1794348000}
+        assert cards.program_title(game, notice).endswith(" Update")
+        assert "Special Program" not in cards.program_title(game, notice)
+        assert "Special Program" in cards.program_title(game, {**notice, "program_ts": 1794000000})
+        assert cards.program_title(game, {"version": version, "preinstall_available": True}).endswith(" Update")
+    assert "Special Program" in cards.program_title(GAMES["genshin"],
+                                                     {"version": "7.1", "maint_start_ts": 1794348000})
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

@@ -319,6 +319,12 @@ def _schedule_display_version(game: Game, data: dict) -> str:
 def program_title(game: Game, d: dict) -> str:
     if game.key == "silverpalace" and d.get("version") == "launch:official-preview":
         return f"{game.name} Official Launch Special Preview"
+    # A new-game maintenance/update notice is not itself a livestream. In a
+    # backfill or a record missing an announcement, do not label its link as a
+    # Special Program just because it carries an update window.
+    if (game.key in ("nte", "endfield") and not d.get("program_ts")
+            and any(d.get(k) for k in ("maint_start_ts", "preinstall_ts", "preinstall_available"))):
+        return f"{game.name} Version {_schedule_display_version(game, d)} Update"
     program = d.get("program_name") or game.program_label
     if game.key in ("hna", "ananta") and str(d.get("version") or "").startswith("program:"):
         return f"{game.name} {program}"
