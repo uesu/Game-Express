@@ -1,6 +1,8 @@
 # Changelog
 
-Latest: [Opt-in candidate news release preparation](CHANGELOG.md#2026-11-27--opt-in-candidate-news-release-preparation).
+Latest: [PR-head-safe workflow rehearsal claims](CHANGELOG.md#2026-12-01--pr-head-safe-workflow-rehearsal-claims).
+
+Previous: [Opt-in candidate news release preparation](CHANGELOG.md#2026-11-27--opt-in-candidate-news-release-preparation).
 
 Previous: [Single production repository clarification](CHANGELOG.md#2026-11-27--single-production-repository-clarification).
 

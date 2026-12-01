@@ -182,7 +182,12 @@ class Tests(unittest.TestCase):
             settings_for_test()
         workflow = (ROOT / ".github/workflows/source_research_probe.yml").read_text(encoding="utf-8")
         self.assertIn("if: ${{ inputs.scope == 'feature3-expanded-prepare' }}", workflow)
-        self.assertIn("if: ${{ inputs.scope == 'feature3-expanded-post' }}", workflow)
+        self.assertNotIn("secrets.", workflow)
+        delivery = (ROOT / ".github/workflows/private_delivery.yml").read_text(encoding="utf-8")
+        self.assertIn("inputs.scope == 'feature3-expanded-post'", delivery)
+        self.assertIn("github.ref == 'refs/heads/main'", delivery)
+        self.assertIn("github.run_attempt == 1", delivery)
+        self.assertEqual(delivery.count("rehearsal_claims.py execute feature3-expanded-post\n"), 1)
 
 
 if __name__ == "__main__":

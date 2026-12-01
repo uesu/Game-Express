@@ -15,6 +15,14 @@ holds. After a live-workflow update, confirm a real monitor run starts/completes
 a successful dispatch or PR CI is not proof of live execution. A hold can still
 occur: this policy reduces unattended exposure, not the security gate itself.
 
+Manual public discovery lives in `source_research_probe.yml` (read-only, no secrets).
+Private dispatches live in `private_delivery.yml`; its default claim rehearsal has no
+Discord transport. Never push rehearsal claims to a code/PR head, even with `[skip ci]`.
+Use `.github/scripts/rehearsal_claims.py` on `rehearsal-claims`; only a fresh claim permits
+one request. Replays and interrupted claims never permit another send. Keep claimed locks
+and terminal holds forever. Live monitor/recovery/catch-up and deployment require main.
+See [workflow architecture](docs/WORKFLOW-ARCHITECTURE.md) for approval limits and #183 migration.
+
 ### Evidence-Driven Maintenance, Acceptance and Workspace Hygiene
 
 Continue the specified existing PR with concise diffs and no extra standalone audit markdown files.
@@ -135,7 +143,7 @@ nothing more. Do not add `discord.py`, a token, a gateway, or any always-on proc
 
 1. **`monitor.yml` must keep `cancel-in-progress: false`.** A run can sit between "posted to
    Discord" and "state committed"; cancelling there causes a double post. `ci.yml` *does* cancel —
-   that is fine and intentional.
+   keyed by head SHA — duplicates of one head may cancel, different heads must not.
 2. **Actions stay SHA-pinned.** `uses: owner/repo@<40-char sha>  # vX.Y.Z`. Never "tidy" a pin
    back into a tag — tags are mutable and have been weaponised (CVE-2025-30066). Dependabot
    maintains both halves.
