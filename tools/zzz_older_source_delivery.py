@@ -30,7 +30,7 @@ from gamexpress.state import State  # noqa: E402
 from tools import dedicated_channel_rehearsal as claim_tool  # noqa: E402
 from tools import dedicated_routes_probe as routes  # noqa: E402
 
-LOCK = "tools/zzz_older_source_lock.json"
+LOCK = "tools/zzz_older_source_v2_lock.json"
 ROUTE = "https://discord.com/api/webhooks/333333333333333333/test"
 NOTE = ("🧪 HISTORICAL TEST — publisher notices, simulated clock and isolated state; "
         "video and reopening not verified")
