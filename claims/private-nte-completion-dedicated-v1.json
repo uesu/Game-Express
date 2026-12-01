@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T12:15:40.750769+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T12:15:49.517246+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-nte-completion-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "712aa64093600db494aca025ef261f940a4ddf81",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
