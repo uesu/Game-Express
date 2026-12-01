@@ -941,3 +941,11 @@ does **not** approve that run or guarantee it satisfies branch-protection requir
 The automation job remains PR-event-only. Do not use `pull_request_target` to run untrusted PR
 code or loosen repository approval/secret settings to silence the prompt. The production
 monitor and guarded delivery claims are unchanged.
+
+A follow-up read-only older ZZZ probe held before any Discord send: the third fixed X post
+was unavailable through the configured adapter, and a direct official-site fetch did not pass
+its parser preflight. The official website pages above were independently readable for research,
+but a source page in a browser is not proof that the production intake can retrieve it. The
+unready probe was removed instead of leaving a broken manual workflow. No 2.7/2.8/3.0 test
+messages were sent. Matching archived filenames to versions or phases remains unverified;
+therefore no historical videos were assigned on that basis.
