@@ -207,7 +207,11 @@ def parse_gryphline_main_background(response: object) -> dict[str, str] | None:
     safe_video = _gryphline_asset_url(video, (".mp4", ".webm")) if video else ""
     if (image and not safe_image) or (video and not safe_video):
         return None
-    return {"image": safe_image, "video": safe_video}
+    result = {"image": safe_image, "video": safe_video}
+    image_md5 = background.get("md5")
+    if safe_image and isinstance(image_md5, str) and re.fullmatch(r"[0-9a-fA-F]{32}", image_md5):
+        result["image_md5"] = image_md5.lower()
+    return result
 
 
 GRYPHLINE_WEB_PROXY = "https://launcher.gryphline.com/api/proxy/web/batch_proxy"

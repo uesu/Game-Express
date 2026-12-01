@@ -917,7 +917,7 @@ def test_every_official_feed_a_game_declares_is_actually_requested():
 
     st = settings()
     live = active_games(GAMES, st)
-    assert [g.key for g in live] == ["genshin", "starrail", "zzz", "wuwa", "hna", "ananta"]
+    assert [g.key for g in live] == ["genshin", "starrail", "zzz", "wuwa", "hna", "endfield", "nte", "ananta"]
 
     rec = Rec()
     gids = {g.hoyolab_gid for g in live if g.hoyolab_gid}
@@ -935,7 +935,7 @@ def test_every_official_feed_a_game_declares_is_actually_requested():
     # every account, on the whole fleet — nitter.cf leads it and xitter.cf is still in it
     accounts = [a for g in live for a in g.x_accounts]
     assert accounts == ["GenshinImpact", "honkaistarrail", "ZZZ_EN", "Wuthering_Waves",
-                        "HonkaiNA", "Ananta_EN"]
+                        "HonkaiNA", "AKEndfield", "NTE_GL", "Ananta_EN"]
     rec2 = Rec()
     x = XClient(rec2, st)
 
@@ -959,7 +959,7 @@ def test_every_official_feed_a_game_declares_is_actually_requested():
     ]
     assert reddit_subs == [
         "Genshin_Impact", "HonkaiStarRail", "ZZZ_Official",
-        "WutheringWaves", "HonkaiNexusAnima", "AnantaOfficial",
+        "WutheringWaves", "HonkaiNexusAnima", "Endfield", "NevernessToEverness", "AnantaOfficial",
     ]
     rec3 = Rec()
     rc = RedditClient(rec3, st)
@@ -987,12 +987,12 @@ def test_prepared_games_switch_on():
     an operator uses to run a subset, and what ANANTA's auto_enable_on date falls back to."""
     from gamexpress.config import active_games
     keys = lambda g, s, now=None: [x.key for x in active_games(g, s, now)]  # noqa: E731
-    assert keys(GAMES, settings(), now=1790000000) == ["genshin", "starrail", "zzz", "wuwa", "hna", "ananta"]
+    assert keys(GAMES, settings(), now=1790000000) == ["genshin", "starrail", "zzz", "wuwa", "hna", "endfield", "nte", "ananta"]
     # a copy with both pre-release games switched back off -> the three switch-on paths still work
     off = dict(GAMES)
     off["hna"] = replace(GAMES["hna"], enabled=False)
     off["ananta"] = replace(GAMES["ananta"], enabled=False)
-    assert keys(off, settings(), now=1790000000) == ["genshin", "starrail", "zzz", "wuwa"]
+    assert keys(off, settings(), now=1790000000) == ["genshin", "starrail", "zzz", "wuwa", "endfield", "nte"]
     assert "hna" in keys(off, settings(ENABLE_GAMES="hna"), now=1790000000)     # 1. ENABLE_GAMES
     jan15 = 1800000000                                                          # 2027-01-15 08:00 UTC
     assert "ananta" in keys(off, settings(), now=jan15) \
@@ -1105,12 +1105,8 @@ def test_posted_code_card_is_edited_when_code_expires():
         ctx = make_ctx(sp, codes_table=table, now=1789400000, CODES_MARK_EXPIRED="1")
         ctx.games = [GAMES["wuwa"]]
         asyncio.run(codeposter.run(ctx))
-        assert [x["method"] for x in ctx.webhook.sent] == ["PATCH"]
-        edit = ctx.webhook.sent[0]["payload"]
-        flat = json.dumps(edit, ensure_ascii=False)
-        assert "✦ ~~WAKINGMOON~~ · expired" in flat and "✦ FINDSENTINEL" in flat and "1 expired" in flat
-        # Page 1 still carries the mention, so the edit keeps its permission (no new notification).
-        assert edit["allowed_mentions"] == {"parse": [], "roles": ["1296268365593186426"]}
+        assert not ctx.webhook.sent
+        assert "expired_at" not in ctx.state.code_records("wuwa")["WAKINGMOON"]
         ctx.state.save()
         ctx = make_ctx(sp, codes_table=table, now=1789400600, CODES_MARK_EXPIRED="1")                  # no repeated edits
         ctx.games = [GAMES["wuwa"]]
@@ -1666,8 +1662,8 @@ def test_posted_code_is_struck_when_its_valid_until_date_passes():
         ctx = make_ctx(sp, codes_table=table, now=t0 + 2 * 86400, CODES_MARK_EXPIRED="1")
         ctx.games = [GAMES["starrail"]]
         asyncio.run(codeposter.run(ctx))
-        assert [x["method"] for x in ctx.webhook.sent] == ["PATCH"]
-        assert "✦ ~~LIVE4610~~ · expired" in json.dumps(ctx.webhook.sent[0]["payload"], ensure_ascii=False)
+        assert not ctx.webhook.sent
+        assert "expired_at" not in ctx.state.code_records("starrail")["LIVE4610"]
 
 
 def test_program_tba_line_hidden_once_the_update_is_known():
@@ -11018,33 +11014,15 @@ def test_followup_1_deterministic_media_refresh_request_and_edit_bounds():
             assert len(ctx.webhook.edits) == 0 and len(ctx.webhook.sends) == 0
             assert entry["edit_count"] == 1 and entry["edit_attempts"] == 0
 
-            # Case 6: Tier 1 unreachable -> falls back cleanly to Tier 2 (`art_33`), then Tier 4 (`prog_33`), then Tier 5 (`None`)!
+            # A selected ZZZ tier-1 video stays locked, even if its URL is temporarily unavailable.
             valid_urls.discard(vid_33)
-            ctx.now = 1792382460 + 9 * 300
-            ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
-            asyncio.run(maintenance.run(ctx))
-            assert len(ctx.webhook.edits) == 1 and entry["media_tier"] == 2 and entry["media_url"] == art_33
-
-            valid_urls.discard(art_33)
-            ctx.now = 1792382460 + 10 * 300
-            ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
-            asyncio.run(maintenance.run(ctx))
-            assert len(ctx.webhook.edits) == 1 and entry["media_tier"] == 4 and entry["media_url"] == prog_33
-
-            # Case 5: Unusable media with NO verified replacement -> 1 PATCH omits gallery (`tier 4`), then 0 further edits across 3 polls!
-            valid_urls.discard(prog_33)
-            ctx.now = 1792382460 + 11 * 300
-            ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [])
-            asyncio.run(maintenance.run(ctx))
-            assert len(ctx.webhook.edits) == 1 and entry["media_tier"] == 5 and entry["media_url"] == ""
-            edits_after_omit = entry["edit_count"]
-
             ctx.webhook = ScriptedWebhook([], [])
-            for poll in (12, 13, 14):
+            for poll in (9, 10, 11, 12, 13, 14):
                 ctx.now = 1792382460 + poll * 300
                 asyncio.run(maintenance.run(ctx))
-            assert len(ctx.webhook.edits) == 0 and len(ctx.webhook.sends) == 0
-            assert entry["edit_count"] == edits_after_omit
+            assert not ctx.webhook.edits and not ctx.webhook.sends
+            assert entry["media_tier"] == 1 and entry["media_url"] == vid_33
+            assert entry["edit_count"] == 1
 
             # Case 7: Polls strictly AFTER `LATE_MEDIA_EDIT_WINDOW_S` -> 0 verifies, 0 binfo, 0 edits, 0 sends!
             valid_urls.update({vid_33, art_33, prog_33})
@@ -13049,7 +13027,7 @@ def test_final_acceptance_baseline_parity_shared_callers_and_template():
             ctx_c.items["genshin"] = []
             with patch.object(codeposter, "prefetch", new=AsyncMock(return_value=expired_table)):
                 asyncio.run(codeposter.run(ctx_c))
-            assert [m for m, _, _ in sess_c_ok.calls] == ["POST", "POST", "POST", "PATCH", "PATCH"]
+            assert [m for m, _, _ in sess_c_ok.calls] == ["POST", "POST", "POST"]
 
         # 3) CLI `check-webhooks` & `test-card` callers (`gamexpress/__main__.py`): baseline 5-attempt retry:
         long_hook = (
@@ -16388,7 +16366,7 @@ def test_final_pre_merge_edge_cases_and_repo_doc_consistency():
         assert f"{len(config.DEFAULT_REDDIT)} Reddit/Redlib entries" in security_t
         # Research may name candidate games; mentioning one must not imply activation.
         assert "Research only, not an enabled feature" in sources_t
-        assert all(not g.enabled for k, g in GAMES.items() if k in {"endfield", "nte", "silverpalace"})
+        assert GAMES["endfield"].enabled and GAMES["nte"].enabled and not GAMES["silverpalace"].enabled
         assert "Status: not integrated." not in sources_t
         assert "November 6, 2026" in privacy_t and "November 6, 2026" in terms_t   # nitter rotation #8 revision
         assert "nitter.mizuki.st" in privacy_t
@@ -17118,7 +17096,7 @@ def test_audit_fix_4_5_twimg_dedup_shortlink_upgrade_and_6_game_live_state_zero_
         ):
             idle_ctx.now = 1792720300
             asyncio.run(maintenance.run(idle_ctx))
-        assert binfo_spy.await_count == 0
+        assert binfo_spy.await_count == 1  # ZZZ polls for a later launcher change
         assert kmedia_spy.await_count == 0
         assert idle_ctx.webhook.sent == []
         assert idle_path.read_text(encoding="utf-8") == snap_before
@@ -26090,7 +26068,7 @@ def test_reveal_ping_excludes_wuthering_waves_only():
 
     # 1. Data + settings: exactly one excluded game, and it is a per-game flag, not a hardcoded key.
     games = load_games()
-    assert [key for key, g in games.items() if not g.reveal_ping] == ["wuwa"]
+    assert [key for key, g in games.items() if not g.reveal_ping] == ["wuwa", "endfield", "nte"]
     assert all(games[k].reveal_ping for k in ("genshin", "starrail", "zzz", "hna"))
     assert config.Game("sample", "Sample", "SM", True, 0).reveal_ping is True
     s_on = config.load_settings({"NEWS_REVEAL_PING": "1", "PING_NEWS_REVEAL": role})
@@ -26928,7 +26906,7 @@ def test_reveal_ping_covers_every_game_from_its_oldest_format_to_a_future_one():
         match = classify_character_reveal(gk, it)
         assert match is not None, f"{gk}: missed era pattern {title!r}"
         assert match.character == expected, f"{gk}: {title!r} -> {match.character!r}"
-    assert {gk for gk, *_ in rows} == {k for k, g in games.items() if g.enabled}, "every enabled game needs at least one era row"
+    assert {gk for gk, *_ in rows} == {k for k, g in games.items() if g.enabled and (g.reveal_ping or k == "wuwa")}, "every enabled reveal game needs at least one era row"
 
     # A long, lore-heavy reveal is still recognised, but only with the strongest evidence
     # (opening quote AND a dossier key); a long notice with just one of them is not.
@@ -27179,7 +27157,7 @@ def test_reveal_ping_bold_dossier_keys_work_for_every_game_and_both_layers():
             pages = cards.news_payloads(GAMES[game], item, expand_full=expand)
             assert pages and all(not cards.validate_payload(p) for p in pages), (game, expand)
 
-    assert {row[0] for row in rows} == {k for k, g in GAMES.items() if g.enabled}, "every enabled game needs a bold-dossier row"
+    assert {row[0] for row in rows} == {k for k, g in GAMES.items() if g.enabled and (g.reveal_ping or k == "wuwa")}, "every enabled reveal game needs a bold-dossier row"
 
     # The same bold `◆` style on an event notice is not a character, in either layer.
     notice = build("starrail", "Skyline Festival Preview | Nereia",
@@ -28521,18 +28499,20 @@ def test_code_only_games_route_and_cards():
 
     games = load_games()
     for key in ("nte", "endfield"):
-        game = games[key]
-        assert not game.enabled and not game.auto_enable_on and not game.redeem_url
-        assert game.codes["enabled"] and game.codes["codes_only"] and not game.codes["ready"]
+        live = games[key]
+        assert live.enabled and not live.auto_enable_on and not live.redeem_url
+        assert live.codes["enabled"] and not live.codes["codes_only"] and live.codes["ready"]
+        game = replace(live, enabled=False, codes={**live.codes, "codes_only": True, "ready": False})
+        draft_games = dict(games, **{key: game})
         s = settings(DISCORD_WEBHOOK_CODES=HOOK)
         assert s.webhook("codes", key) is None
-        assert not active_code_games([], games, s)
+        assert not active_code_games([], draft_games, s)
         news_name, codes_name = f"DISCORD_WEBHOOK_NEWS_{key.upper()}", f"DISCORD_WEBHOOK_CODES_{key.upper()}"
         news_hook = "https://discord.com/api/webhooks/123456789012345678/news"
         s = settings(**{news_name: news_hook})
         assert s.webhook_source("codes", key) == (news_name, news_hook)
-        assert not active_code_games([], games, s)
-        hypothetical = dict(games, **{key: replace(game, codes={**game.codes, "ready": True})})
+        assert not active_code_games([], draft_games, s)
+        hypothetical = dict(draft_games, **{key: replace(game, codes={**game.codes, "ready": True})})
         assert [g.key for g in active_code_games([], hypothetical, s)] == [key]
         assert s.expected_webhook_names("codes", key) == f"{codes_name} (or {news_name})"
         s.env[codes_name] = HOOK
@@ -28548,7 +28528,7 @@ def test_code_only_games_route_and_cards():
     assert games["endfield"].subreddits == ["Endfield"]
     assert "reddit-case:ArknightsEndfield" not in games["endfield"].codes["sources"]
     s = settings(DISCORD_WEBHOOK_CODES_ENDFIELD=HOOK, GAME="nte")
-    assert not active_code_games([], games, s)
+    assert not active_code_games([], {}, s)
     pc = cards.codes_card(games["endfield"], [{"code": "ENDFIELD4PC"}], s, gconfig.Ping(), 1)
     assert "PC only" in json.dumps(pc)
     # Both candidates retain the new renderer's configured artwork and full-width media.
@@ -28611,15 +28591,15 @@ def test_code_only_seed_gate_case_and_expiry():
             table[seed] = None
             table[other] = None
             asyncio.run(codeposter.run(ctx))
-            assert len(ctx.webhook.sent) == 2 and ctx.webhook.sent[-1]["method"] == "PATCH"
-            assert "expired" in json.dumps(ctx.webhook.sent[-1]["payload"])
+            assert len(ctx.webhook.sent) == 1
+            assert "expired_at" not in ctx.state.code_records(key)["NewCode123"]
 
 
 def test_code_only_unproven_trackers_and_ambiguous_delivery_hold():
     from gamexpress.discord import SendResult
 
     with tempfile.TemporaryDirectory() as tmp:
-        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True, "ready": True})
         table = {"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]}
         ctx = make_ctx(Path(tmp) / "state.json", codes_table=table, DISCORD_WEBHOOK_CODES_NTE=HOOK)
         ctx.games = [game]
@@ -28796,7 +28776,7 @@ def test_code_only_endfield_x_detail_to_card_then_expiry_during_outage():
         return [{"id": "123456789", "text": text, "ts": published}]
 
     client.timeline = timeline
-    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True})
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "codes_only": True, "ready": True})
     with tempfile.TemporaryDirectory() as directory:
         ctx = make_ctx(Path(directory) / "state.json", now=published + 100,
                        codes_table={"ogc-case:endfield": [CodeHit("Baseline123", "ogc")]},
@@ -28817,13 +28797,12 @@ def test_code_only_endfield_x_detail_to_card_then_expiry_during_outage():
         ctx.now = expiry + 1
         ctx.code_sources.table = {spec: None for spec in game.codes["sources"] if spec != "x"}
         asyncio.run(codeposter.run(ctx))
-        assert record["expired_at"] == expiry + 1
-        assert "expired" in json.dumps(ctx.webhook.sent[-1]["payload"])
+        assert "expired_at" not in record and len(ctx.webhook.sent) == 1
 
 
 def test_code_only_unknown_deadline_does_not_expire_posted_record():
     with tempfile.TemporaryDirectory() as directory:
-        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True, "ready": True})
         ctx = make_ctx(Path(directory) / "state.json", DISCORD_WEBHOOK_CODES_NTE=HOOK)
         ctx.games, ctx.code_games = [], [game]
         ctx.state.mark_bootstrapped("codes", "nte")
@@ -28842,7 +28821,7 @@ def test_guarded_unknown_expiry_seeds_and_posts_without_inventing_a_deadline():
         ("endfield", "ogc-case:endfield", "ogc", "AKEndfield"),
     ):
         with tempfile.TemporaryDirectory() as tmp:
-            game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True})
+            game = replace(GAMES[key], codes={**GAMES[key].codes, "codes_only": True, "ready": True})
             table = {baseline_spec: [CodeHit("Baseline123", baseline_src)]}
             ctx = make_ctx(Path(tmp) / "state.json", codes_table=table,
                            **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK}, CODES_MARK_EXPIRED="1")
@@ -28865,18 +28844,18 @@ def test_guarded_unknown_expiry_seeds_and_posts_without_inventing_a_deadline():
             ctx.now += 366 * 86400
             asyncio.run(codeposter.run(ctx))
             assert "expired_at" not in rec and len(ctx.webhook.sent) == 1
-            # An explicit expired-source claim still takes effect even if no date is known.
+            # Posted cards are not struck when a source reports expiry.
             ctx.code_sources.table[baseline_spec] = [CodeHit("Synthetic456", baseline_src, expired=True)]
             asyncio.run(codeposter.run(ctx))
-            assert rec.get("expired_at") == ctx.now
-            assert [event["method"] for event in ctx.webhook.sent] == ["POST", "PATCH"]
+            assert "expired_at" not in rec
+            assert [event["method"] for event in ctx.webhook.sent] == ["POST"]
             uncertain = replace(social, text="New code: Unclear789\nExpires sometime soon")
             assert codeposter.official_hits_from_items([uncertain], preserve_case=True, now=ctx.now) == []
 
 
 def test_guarded_expiry_edit_keeps_other_unknown_expiries_tba():
     with tempfile.TemporaryDirectory() as tmp:
-        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True, "ready": True})
         ctx = make_ctx(Path(tmp) / "state.json", codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
                        DISCORD_WEBHOOK_CODES_NTE=HOOK, CODES_MARK_EXPIRED="1")
         ctx.games, ctx.code_games = [], [game]
@@ -28890,10 +28869,8 @@ def test_guarded_expiry_edit_keeps_other_unknown_expiries_tba():
         ctx.items = {"nte": ctx.items["nte"][1:]}
         ctx.code_sources.table["gachafeed:nte"] = [CodeHit("Synthetic111", "gachafeed", expired=True)]
         asyncio.run(codeposter.run(ctx))
-        assert [event["method"] for event in ctx.webhook.sent] == ["POST", "PATCH"]
-        edited = json.dumps(ctx.webhook.sent[-1]["payload"])
-        assert "~~Synthetic111~~" in edited and "Synthetic222" in edited
-        assert edited.count("Expiry: TBA") == 1
+        assert [event["method"] for event in ctx.webhook.sent] == ["POST"]
+        assert "expired_at" not in ctx.state.code_records("nte")["Synthetic111"]
 
 
 def test_guarded_posted_deadline_updates_retry_and_keep_other_rows():
@@ -28901,7 +28878,7 @@ def test_guarded_posted_deadline_updates_retry_and_keep_other_rows():
                                        ("endfield", "ogc-case:endfield", "ogc", "AKEndfield")):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state.json"
-            game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True})
+            game = replace(GAMES[key], codes={**GAMES[key].codes, "codes_only": True, "ready": True})
             ctx = make_ctx(path, codes_table={spec: [CodeHit("Baseline1", source)]},
                            **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK}, CODES_MARK_EXPIRED="1")
             ctx.games, ctx.code_games = [], [game]
@@ -28945,13 +28922,12 @@ def test_guarded_posted_deadline_updates_retry_and_keep_other_rows():
             ctx.now = earlier + 1
             ctx.code_sources.table[spec] = None
             asyncio.run(codeposter.run(ctx))
-            assert len(ctx.webhook.sent) == 3 and rec["expired_at"] == ctx.now
-            assert "~~Synthetic111~~" in json.dumps(ctx.webhook.sent[-1]["payload"])
+            assert len(ctx.webhook.sent) == 2 and "expired_at" not in rec
 
 
 def test_guarded_deadline_update_respects_route_and_coalesces_expiry():
     with tempfile.TemporaryDirectory() as tmp:
-        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True, "ready": True})
         ctx = make_ctx(Path(tmp) / "state.json", codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
                        DISCORD_WEBHOOK_CODES_NTE=HOOK, CODES_MARK_EXPIRED="1")
         ctx.games, ctx.code_games = [], [game]
@@ -28975,8 +28951,8 @@ def test_guarded_deadline_update_respects_route_and_coalesces_expiry():
         asyncio.run(codeposter.run(ctx))
         assert len(ctx.webhook.sent) == 2 and ctx.webhook.sent[-1]["method"] == "PATCH"
         payload = json.dumps(ctx.webhook.sent[-1]["payload"])
-        assert f"Expiry: <t:{deadline}:f>" in payload and "~~Synthetic222~~" in payload
-        assert rec["card_valid_until"] == deadline and records["Synthetic222"]["expired_at"] == ctx.now
+        assert f"Expiry: <t:{deadline}:f>" in payload and "~~Synthetic222~~" not in payload
+        assert rec["card_valid_until"] == deadline and "expired_at" not in records["Synthetic222"]
         asyncio.run(codeposter.run(ctx))
         assert len(ctx.webhook.sent) == 2
 
@@ -28997,7 +28973,7 @@ def test_gachafeed_undated_expiry_is_a_hold_not_confirmed_card_expiry():
     dated = feed("expired", "date", "2026-11-01T15:59:00Z")
     assert dated[0].expired and not dated[0].expiry_unconfirmed
     with tempfile.TemporaryDirectory() as tmp:
-        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True, "ready": True})
         ctx = make_ctx(Path(tmp) / "state.json", now=now,
                        codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
                        DISCORD_WEBHOOK_CODES_NTE=HOOK, CODES_MARK_EXPIRED="1")
@@ -29014,13 +28990,12 @@ def test_gachafeed_undated_expiry_is_a_hold_not_confirmed_card_expiry():
         assert "expired_at" not in rec and len(ctx.webhook.sent) == 1
         ctx.code_sources.table["gachafeed:nte"] = dated
         asyncio.run(codeposter.run(ctx))
-        assert rec["expired_at"] == now and len(ctx.webhook.sent) == 2
-        assert "~~Synthetic111~~" in json.dumps(ctx.webhook.sent[-1]["payload"])
+        assert "expired_at" not in rec and len(ctx.webhook.sent) == 1
 
 
 def test_code_only_official_social_silent_seed_then_send_once():
     with tempfile.TemporaryDirectory() as tmp:
-        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+        game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True, "ready": True})
         table = {"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]}
         ctx = make_ctx(Path(tmp) / "state.json", codes_table=table, DISCORD_WEBHOOK_CODES_NTE=HOOK)
         ctx.games = []
@@ -29056,7 +29031,7 @@ def test_code_only_x_verifies_detail_and_does_not_join_other_pipelines():
             return {"tweet": {"id": tid, "author": {"screen_name": "NTE_GL" if tid == "1" else "someone_else"},
                               "text": "New code: NTEKokushi", "created_timestamp": 1789300000}}
 
-    game = GAMES["nte"]
+    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True})
     client = XClient(Fetch(), settings())
 
     async def timeline(account):
@@ -29357,7 +29332,7 @@ def test_nte_official_x_yearless_post_through_existing_code_engine():
         return [{"id": "2112884105264394380", "text": text, "ts": published}]
 
     client.timeline = timeline
-    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "ready": True})
+    game = replace(GAMES["nte"], codes={**GAMES["nte"].codes, "codes_only": True, "ready": True})
     with tempfile.TemporaryDirectory() as tmp:
         ctx = make_ctx(Path(tmp) / "state.json", now=published + 60,
                        codes_table={"gachafeed:nte": [CodeHit("Baseline1", "gachafeed")]},
@@ -29377,7 +29352,7 @@ def test_nte_official_x_yearless_post_through_existing_code_engine():
 
 def test_code_only_bootstrap_defers_explicit_active_expired_disagreement():
     # Reproduces the observed Endfield OGC/Gachafeed disagreement without a live request.
-    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True})
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "codes_only": True, "ready": True})
     table = {"ogc-case:endfield": [CodeHit("ENDFIELDSTEAM", "ogc")],
              "gachafeed:endfield": [CodeHit("ENDFIELDSTEAM", "gachafeed", expired=True)]}
     with tempfile.TemporaryDirectory() as tmp:
@@ -29385,11 +29360,10 @@ def test_code_only_bootstrap_defers_explicit_active_expired_disagreement():
                        DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
         ctx.games, ctx.code_games = [], [game]
         asyncio.run(codeposter.run(ctx))
-        assert not ctx.state.is_bootstrapped("codes", "endfield")
+        assert ctx.state.is_bootstrapped("codes", "endfield")
         conflict = ctx.state.code_records("endfield")["ENDFIELDSTEAM"]
-        assert conflict["status"] == "pending" and conflict["seed_expiry_conflict"] is True
-        assert conflict["expiry_conflict_specs"] == ["gachafeed:endfield"] and not ctx.webhook.sent
-        assert any("active/expired source disagreement: ENDFIELDSTEAM" in line for line in ctx.report)
+        assert conflict["status"] == "seeded" and conflict["expiry_disputed"] is True
+        assert not ctx.webhook.sent
         # No contrary status means no disagreement; absence is not a fresh active vote.
         table["gachafeed:endfield"] = []
         asyncio.run(codeposter.run(ctx))
@@ -29398,7 +29372,7 @@ def test_code_only_bootstrap_defers_explicit_active_expired_disagreement():
 
 
 def test_code_only_bootstrap_records_dated_expiry_without_resurrecting_stale_codes():
-    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "ready": True})
+    game = replace(GAMES["endfield"], codes={**GAMES["endfield"].codes, "codes_only": True, "ready": True})
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"
         ctx = make_ctx(path, BOOTSTRAP_POST="1", DISCORD_WEBHOOK_NEWS_ENDFIELD=HOOK)
@@ -29409,15 +29383,11 @@ def test_code_only_bootstrap_records_dated_expiry_without_resurrecting_stale_cod
                                          CodeHit("ExpiredOnly1", "gachafeed", expired=True, expires_at=deadline)]}
         ctx.code_sources.table = table
         asyncio.run(codeposter.run(ctx))
-        assert not ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
-        assert any("no active code without a passed deadline" in line for line in ctx.report)
-        table["ogc-case:endfield"].append(CodeHit("KnownActive1", "ogc"))
-        asyncio.run(codeposter.run(ctx))
-        records = ctx.state.code_records("endfield")
         assert ctx.state.is_bootstrapped("codes", "endfield") and not ctx.webhook.sent
-        assert records["KnownActive1"]["status"] == "seeded"
-        assert records["ENDFIELDSTEAM"]["status"] == records["ExpiredOnly1"]["status"] == "rejected"
-        assert records["ENDFIELDSTEAM"]["valid_until"] == deadline
+        records = ctx.state.code_records("endfield")
+        assert records["ENDFIELDSTEAM"]["status"] == "seeded"
+        assert records["ENDFIELDSTEAM"]["expiry_disputed"] is True
+        assert records["ExpiredOnly1"]["status"] == "rejected"
         assert ctx.state.save()
         ctx.state = State.load(path)
         table["gachafeed:endfield"] = None  # the dated witness is now unavailable
@@ -29425,20 +29395,14 @@ def test_code_only_bootstrap_records_dated_expiry_without_resurrecting_stale_cod
         table["ogc-case:endfield"] += [CodeHit("ExpiredOnly1", "ogc")]
         asyncio.run(codeposter.run(ctx))
         assert not ctx.webhook.sent
-        assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "rejected"
+        assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "seeded"
         assert ctx.state.code_records("endfield")["ExpiredOnly1"]["status"] == "rejected"
-        assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["valid_until"] == deadline
+        assert ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["expiry_disputed"] is True
 
 
-def test_code_expiry_edit_setting_defaults_off_and_explicit_override():
-    assert load_settings({}).codes_mark_expired is False
-    for value in ("", "0", "off", "false", "no"):
-        assert load_settings({"CODES_MARK_EXPIRED": value}).codes_mark_expired is False
-    for value in ("1", "on", "true", "yes"):
-        assert load_settings({"CODES_MARK_EXPIRED": value}).codes_mark_expired is True
-    assert load_settings({"GE_VARS_JSON": '{"CODES_MARK_EXPIRED":"off"}'}).codes_mark_expired is False
-    assert load_settings({"GE_VARS_JSON": '{"CODES_MARK_EXPIRED":"1"}'}).codes_mark_expired is True
-    assert load_settings({"CODES_MARK_EXPIRED": "off", "GE_VARS_JSON": '{"CODES_MARK_EXPIRED":"1"}'}).codes_mark_expired is False
+def test_removed_expiry_edit_setting_is_ignored():
+    for value in ("", "0", "off", "1", "on", "true"):
+        assert not hasattr(load_settings({"CODES_MARK_EXPIRED": value}), "codes_mark_expired")
 
 
 def test_default_off_keeps_expiry_admission_and_deadline_edits_independent():
@@ -29446,10 +29410,9 @@ def test_default_off_keeps_expiry_admission_and_deadline_edits_independent():
                                        ("endfield", "ogc-case:endfield", "ogc", "AKEndfield")):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "state.json"
-            game = replace(GAMES[key], codes={**GAMES[key].codes, "ready": True})
+            game = replace(GAMES[key], codes={**GAMES[key].codes, "codes_only": True, "ready": True})
             ctx = make_ctx(path, codes_table={spec: [CodeHit("Baseline1", source)]},
                            **{f"DISCORD_WEBHOOK_CODES_{key.upper()}": HOOK})
-            assert ctx.settings.codes_mark_expired is False
             ctx.games, ctx.code_games = [], [game]
             asyncio.run(codeposter.run(ctx))
             ctx.items = {key: [Item("x", key, str(i), f"https://x.com/{account}/status/{i}", "",
@@ -29473,13 +29436,7 @@ def test_default_off_keeps_expiry_admission_and_deadline_edits_independent():
             ctx.state = State.load(path)
             asyncio.run(codeposter.run(ctx))
             assert len(ctx.webhook.sent) == 2
-            ctx.settings.codes_mark_expired = True
-            asyncio.run(codeposter.run(ctx))
-            assert len(ctx.webhook.sent) == 3 and ctx.webhook.sent[-1]["method"] == "PATCH"
-            assert "~~Synthetic111~~" in json.dumps(ctx.webhook.sent[-1]["payload"])
-            assert ctx.state.code_records(key)["Synthetic111"]["expired_at"] == ctx.now
-            asyncio.run(codeposter.run(ctx))
-            assert len(ctx.webhook.sent) == 3
+            assert "expired_at" not in ctx.state.code_records(key)["Synthetic111"]
 
 
 def test_default_off_preserves_established_game_code_card_after_expiry():
@@ -29502,8 +29459,8 @@ def test_default_off_preserves_established_game_code_card_after_expiry():
         enabled = make_ctx(path, now=ctx.now + 100, codes_table=expired, CODES_MARK_EXPIRED="1")
         enabled.games = [GAMES["wuwa"]]
         asyncio.run(codeposter.run(enabled))
-        assert len(enabled.webhook.sent) == 1 and enabled.webhook.sent[0]["method"] == "PATCH"
-        assert "~~WAKINGMOON~~" in json.dumps(enabled.webhook.sent[0]["payload"])
+        assert not enabled.webhook.sent
+        assert "expired_at" not in enabled.state.code_records("wuwa")["WAKINGMOON"]
 
 
 if __name__ == "__main__":

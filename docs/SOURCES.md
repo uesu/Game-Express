@@ -362,8 +362,9 @@ release = Phase 1, `startsAt` ~3 weeks later = Phase 2).
    and ennead are one family.
 5. Otherwise the code stays pending for 14 days, and the reason is shown in the job summary.
 
-A posted code that every source now lists as expired is struck through on the posted card
-(`CODES_MARK_EXPIRED`, default off; set to `1` to enable expiry edits globally).
+Posted codes are not automatically struck through when expiry is observed. For NTE and
+Endfield, an active/expired disagreement does not veto otherwise eligible active evidence; its
+deadline is displayed as TBA.
 
 All code sources are fetched **in parallel, each URL once per run**, even when several games
 share it.
@@ -609,13 +610,13 @@ with one body image and unchanged production state; the test is locked against r
   prefilled official web redemption URL. Compare [Endfield](https://game8.co/games/Arknights-Endfield/archives/571509)
   and [NTE](https://game8.co/games/Neverness-to-Everness/archives/593718); expiry claims can
   conflict or be stale, so do not equate a 200 response with usable live codes.
-- **Feature 2 draft; not rollout ready:** The codes-only adapters retain exact token case,
+- **Feature 2 guarded sources:** The NTE/Endfield adapters retain exact token case,
   explicit expiry and in-game redemption instructions; Endfield `ENDFIELD4PC` is labelled PC-only.
-  They are still guarded by `ready: false` because neither source independence nor a complete
-  first baseline has been demonstrated. Trackers conservatively share one family; a community
+  They are enabled in the development configuration, but source independence and a complete
+  first baseline have not been demonstrated. Trackers conservatively share one family; a community
   Reddit post without a known tracker citation can provide a second family, following the existing
   engine's two-source model, but an absent citation does not prove independence. Adding a
-  destination does not enable fetching, seeding or sending. No game-account redemption has been
+  destination is required for seeding and sending. No game-account redemption has been
   tested. Other platform/region restrictions may not be captured. In full-feature mode, guarded
   official code items must match the target game, have a recognized source and a nonfuture
   publication timestamp. NTE's day-only schedule items have no publication instant and are held;
@@ -629,8 +630,8 @@ with one body image and unchanged production state; the test is locked against r
   prove any present or future redemption. OGC's Endfield collectors use Game8/Mobalytics; Gachafeed
   describes multiple community/manual upstreams, so its independence per code is unproven.
   EndfieldHub also showed internally stale active/expired information. For production, find a
-  reliable independent witness or authenticated official/validator feed, account for platform and
-  region, and establish a complete baseline before changing the readiness guard.
+  reliable independent witness or authenticated official/validator feed, and account for platform and
+  region; a complete baseline remains unproven.
 - [Private synthetic-card run 46261159145](https://github.com/uesu/Game-Express/actions/runs/46261159145)
   confirmed one explicitly labelled test message for each game using `FEATURE3_TEST_WEBHOOK`;
   no production state or route was used. This is delivery evidence, not visual inspection or live
@@ -718,9 +719,9 @@ with one body image and unchanged production state; the test is locked against r
   cannot prove a complete baseline. In runner probe 46328066941, NTE Gachafeed returned two active
   codes, OGC returned an empty list, and NTEbuild and Fandom were unavailable, malformed or stale;
   Endfield OGC returned five active rows, including the publisher-expired `ENDFIELDSTEAM`, while
-  Gachafeed marked it expired. A first-run active/expired dispute without a passed explicit date
-  defers the seed; a passed explicit deadline instead wins under the existing expiry rule and is
-  durably rejected during seed, so an unavailable dated source cannot let the stale token reappear.
+  Gachafeed marked it expired. An active/expired dispute no longer defers the seed or an otherwise
+  eligible post; its expiry is TBA. An expired-only token or unopposed passed deadline remains
+  ineligible, and silent baselines are not backfilled.
   A reissue of the same token needs operator review. A missing code is not an expiry vote, and
   absence of a disagreement does not prove correctness or completeness. Both X timelines
   were reachable with no eligible recent code, and public Reddit fallbacks were unreachable; that
@@ -1239,7 +1240,7 @@ endpoints and existing caches only (never headless browsers or HTML scraping):
 | Wuthering Waves | Global English Kuro new-protocol index/background and launcher information carousel; legacy `G153` launcher remains fallback | (1) matching-version `.mp4` clip keeping signed `?auth_key=…` query parameters intact, (2) matching-version textless first-frame artwork, (3) carousel image only when `carouselNotes` names the matching version (unlabeled PV/showcase slides are rejected), (4) `overrides.json` / Special Program key art, or (5) omit gallery. Dated background assets must fall inside that version's launch window; legacy URLs retain first-seen memo + CDN `Last-Modified` validation. Signed URLs expire and renew inside `LATE_MEDIA_EDIT_WINDOW_S` (`24 h` / `86,400 s`, `MAX_LATE_MEDIA_ATTEMPTS = 3` consecutive failed `PATCH` calls reset on `res.ok`, `MAX_LATE_EDITS = 6` total succeeded `PATCH` calls, per-run URL check deduplication) only when corroborating source metadata binds the exact asset. CN is deliberately unused. |
 | ANANTA | Official X (`@Ananta_EN`) + verified official Reddit (`u/AnantaOfficial`) + `config/overrides.json` / `program_announcements.json` (`easebar.com`, `anantagame.com`, `netease.com`, `163.com`, `pbs.twimg.com`, `redd.it` allowlisted) | Tier 4 (`overrides.json` `image` pin → Special Program / launch art) → Tier 5 clean gallery omission; no verified automatic launcher background integration. Prelaunch identity remains default-off. |
 | HNA | Prepared official/social and reviewed override paths; currently no configured launcher | Default-off prelaunch draft; no active HoYoPlay game ID or automatic launcher background feed is configured. |
-| NTE / Endfield / Silver Palace | Official news/social and reviewed per-version overrides where applicable; Endfield global English launcher banner + announcement metadata | Disabled drafts. Reviewed `launch_video` / `launch_image` may be used at tiers 1 / 2. NTE 1.5 uses the operator-confirmed Peebify MP4 only after a bounded complete-response SHA-256 check. For future NTE versions, one read-only Peebify feed query per routed run tracks a single consistent hash; a recent change can be associated heuristically with one officially timed numeric launch, with the card labelled unconfirmed and the complete file digest checked before selection. The feed supplies no version/phase proof, its future content may not be the desired launcher background, and a direct URL can change before Discord fetches it. For an existing exact named Endfield identity, launcher banner artwork linked to a published explicitly named update-notice article can be used at tier 2 after normal image verification; ambiguous matches hold. A bounded read-only POST asks the two art metadata slots when needed, with a per-run memo. When Endfield maintenance is opted in, one additional bounded read-only POST per run observes the unversioned main background. A fresh change can be associated heuristically with one officially timed named update only with a recent prior observation and matching published launcher article/banner; the card labels the association unconfirmed. First sightings, stale baselines, ambiguous windows and reused URLs are held. This does not infer phase two or guarantee identity. A manual Endfield catalogue supplies user-identified 1.5–1.7 clips subject to observation times and normal verification; phase two uses the existing guarded path. See [research](NEW_GAME_SCHEDULE_RESEARCH.md#reviewed-endfield-media-catalogue). |
+| NTE / Endfield / Silver Palace | Official news/social and reviewed per-version overrides where applicable; Endfield global English launcher banner + announcement metadata | NTE/Endfield enabled in development; Silver Palace remains disabled. Reviewed `launch_video` / `launch_image` may be used at tiers 1 / 2. NTE 1.5 uses the operator-confirmed Peebify MP4 only after a bounded complete-response SHA-256 check. For future NTE versions, one read-only Peebify feed query per routed run tracks a single consistent hash; a recent change can be associated heuristically with one officially timed numeric launch, with the card labelled unconfirmed and the complete file digest checked before selection. The feed supplies no version/phase proof, its future content may not be the desired launcher background, and a direct URL can change before Discord fetches it. For an existing exact named Endfield identity, launcher banner artwork linked to a published explicitly named update-notice article can be used at tier 2 after normal image verification; ambiguous matches hold. A bounded read-only POST asks the two art metadata slots when needed, with a per-run memo. When Endfield maintenance is opted in, one additional bounded read-only POST per run observes the unversioned main background. A fresh change can be associated heuristically with one officially timed named update only with a recent prior observation and matching published launcher article/banner; the card labels the association unconfirmed. First sightings, stale baselines, ambiguous windows and reused URLs are held. The separate later-change path may infer phase two, but does not guarantee identity. A manual Endfield catalogue supplies user-identified 1.5–1.7 clips subject to observation times and normal verification; phase two uses the existing guarded path. See [research](NEW_GAME_SCHEDULE_RESEARCH.md#reviewed-endfield-media-catalogue). |
 
 HoYoPlay branch/basic-info parsers ignore malformed entries and explicit error envelopes rather than
 letting one malformed game entry abort all games or trust error-response data. On the Kuro new-protocol

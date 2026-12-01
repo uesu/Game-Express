@@ -555,7 +555,6 @@ class Settings:
     test_mode: bool = False            # TEST_MODE=1 -> post current items, mark cards as TEST (never commit)
     enable_games: set[str] = field(default_factory=set)   # ENABLE_GAMES=hna,ananta -> switch on prepared games
     aliases: dict[str, list[str]] = field(default_factory=dict)   # game key -> extra env-name slugs (GI, HSR…)
-    codes_mark_expired: bool = False   # opt in to editing posted cards when expiry is confirmed
     countdown_estimates: bool = True   # COUNTDOWN_ESTIMATES=0 -> never fill times from countdown sites
     program_media: bool = True         # PROGRAM_MEDIA=0 -> never look an announcement up on the news page
     banner_feed: bool = True           # BANNER_FEED=0 -> never fill banner lineups from hub.json
@@ -868,7 +867,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         test_mode=_bool(env, "TEST_MODE"),
         enable_games={g.strip().lower() for g in _env(env, "ENABLE_GAMES").split(",") if g.strip()},
         aliases=aliases,
-        codes_mark_expired=_bool(env, "CODES_MARK_EXPIRED", False),
         news_enabled=news_enabled,
         news_games=_game_set_env(env, "NEWS_GAMES", aliases),
         news_group_long_strips=_bool(env, "NEWS_GROUP_LONG_STRIPS", False),

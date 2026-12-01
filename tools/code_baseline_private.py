@@ -31,9 +31,7 @@ END = "https://discord.com/api/webhooks/333333333333333333/test"
 SEQUENCE = (("POST", NTE, "SyntheticNTE123", "Expiry: TBA"),
             ("POST", END, "SyntheticAKE123", "Expiry: TBA"),
             ("PATCH", NTE, "SyntheticNTE123", "Expiry: <t:"),
-            ("PATCH", END, "SyntheticAKE123", "Expiry: <t:"),
-            ("PATCH", NTE, "~~SyntheticNTE123~~", "expired"),
-            ("PATCH", END, "~~SyntheticAKE123~~", "expired"))
+            ("PATCH", END, "SyntheticAKE123", "Expiry: <t:"))
 
 
 def require(condition):
@@ -67,7 +65,7 @@ def claim(run_id):
 
 
 class PrivateBoundary:
-    """Exactly two fake game routes, two posts and four same-message edits; never retry."""
+    """Exactly two fake game routes, two posts and two same-message edits; never retry."""
     def __init__(self, request):
         self.request, self.ids, self.attempts = request, {}, 0
         self.held = False
@@ -116,7 +114,7 @@ async def exercise(boundary):
     games = load_games()
     games = [replace(games[k], codes={**games[k].codes, "ready": True}) for k in ("nte", "endfield")]
     settings = load_settings({"DISCORD_WEBHOOK_CODES_NTE": NTE, "DISCORD_WEBHOOK_CODES_ENDFIELD": END,
-                              "CODES_MARK_EXPIRED": "1"})
+                              "NO_PING": "1"})
     now = 1_800_000_000  # synthetic clock, not a prediction
     table = {"gachafeed:nte": None, "ogc-case:nte": [CodeHit("BaselineNTE123", "ogc")],
              "ogc-case:endfield": None, "gachafeed:endfield": [CodeHit("BaselineAKE123", "gachafeed")]}
@@ -124,7 +122,8 @@ async def exercise(boundary):
         path = Path(tmp) / "state.json"
         async def step(clock, items):
             ctx = Ctx(settings=settings, games=[], code_games=games, state=State.load(path), fetcher=None,
-                      webhook=boundary, x=None, code_sources=Sources(table), overrides={}, now=clock, items=items)
+                      webhook=boundary, x=None, code_sources=Sources(table), overrides={}, now=clock,
+                      code_social_items=items)
             await codeposter.run(ctx)
             require(not ctx.errors and not boundary.held)
             ctx.state.save()
@@ -144,10 +143,10 @@ async def exercise(boundary):
         await step(now + 2, {})
         require(boundary.attempts == 4)
         await step(deadline + 1, {})
-        require(boundary.attempts == 6)
+        require(boundary.attempts == 4)
         await step(deadline + 2, {})
-        require(boundary.attempts == 6)
-        print("::notice title=Private guarded code rehearsal::confirmed posts=2, edits=4; replay adds none; "
+        require(boundary.attempts == 4)
+        print("::notice title=Private guarded code rehearsal::confirmed posts=2, edits=2; replay adds none; "
               "synthetic sources/clock and fake routes; no production state or route verification", flush=True)
 
 
@@ -185,7 +184,7 @@ async def self_test():
         return SendResult(True, 200, message_id=mid)
     boundary = PrivateBoundary(request)
     await exercise(boundary)
-    require(count == 2 and boundary.attempts == 6)
+    require(count == 2 and boundary.attempts == 4)
     calls = []
     async def ambiguous(*args):
         calls.append(True)

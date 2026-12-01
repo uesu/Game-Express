@@ -602,7 +602,8 @@ def self_test():
         assert all(g.enabled and not g.codes["codes_only"] and g.codes["guarded"] and g.codes["ready"]
                    for g in games.values())
         configured = load_games()
-        assert all(not configured[k].enabled and not configured[k].codes["ready"] for k in games)
+        assert all(configured[k].enabled and configured[k].codes["ready"] and
+                   not configured[k].codes["codes_only"] for k in games)
         hook = NoNetworkWebhook()
         assert asyncio.run(hook.send("https://example.invalid", {})).ok
         assert asyncio.run(hook.edit("https://example.invalid", "x", {})).ok

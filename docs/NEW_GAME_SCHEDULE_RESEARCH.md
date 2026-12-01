@@ -1,11 +1,9 @@
-# NTE and Endfield schedule research (draft, not activated)
+# NTE and Endfield schedule research
 
-This is guarded development work, not a production rollout. Both games remain disabled and
-`codes_only`; their code readiness gate is also closed. The Feature 1/4 paths below have offline
-coverage but are **not complete or release-ready**. The independent `codes.guarded` setting
-retains strict code handling when a later reviewed configuration enables full-game features;
-it does not open `codes.ready`. Offline coverage also verifies that maintenance-only execution
-gathers publisher notices without enabling schedule or codes.
+The development branch enables NTE and Endfield for schedule, maintenance and guarded codes.
+This is not a production deployment: production route values remain unverified and must be checked
+before rollout. First observations seed silently; source coverage and redemption are not guaranteed.
+The sections below include historical research and observations from before this branch activation.
 
 ## Configuration planning (not an activation instruction)
 
@@ -24,12 +22,10 @@ file `variables and secrets for game express.txt` lists both code-secret names i
 and lists `MAINTENANCE_GAMES=genshin,starrail,zzz,wuwa,nte,endfield` and `CODES_MARK_EXPIRED=off`
 for each. This file is a settings inventory, not proof of current live configuration or secret
 values. Code-specific secrets are optional when the NEWS routes already target the intended game
-channels; when present, the code-specific secret takes precedence. Expiry edits now default off;
-turning them on affects existing games too. The monitor workflow passes
+channels; when present, the code-specific secret takes precedence. Automatic expiry strike-throughs and the old expiry variable are removed in this branch. The monitor workflow passes
 repository secrets and variables through JSON, as does the current production `monitor.yml`;
 actual values, destinations and any environment-scoped secrets still need separate verification.
-`ENABLE_GAMES` alone cannot bypass `codes_only`, and
-`codes.ready` remains closed. Adding or changing a route can itself affect the next monitor
+Adding or changing a route can itself affect the next monitor
 run: HNA/ANANTA are already enabled, and adding a mirror can backfill an existing unsettled card.
 Do not add or change production settings merely to rehearse this draft.
 
@@ -38,7 +34,7 @@ Do not add or change production settings merely to rehearse this draft.
 | Schedule primary | `DISCORD_WEBHOOK_SCHEDULE` (or `DISCORD_WEBHOOK_SCHEDULE_<GAME>`) | Existing schedule routing; per-game route moves the primary. |
 | Silent schedule copies | `DISCORD_WEBHOOK_SCHEDULE_MIRROR_HNA`, `_ANANTA`, `_NTE`, `_ENDFIELD`, `_SILVERPALACE` (each with the full prefix) | Separate optional game-channel copies. NTE/Endfield/Silver do not use generic mirror fallback; HNA/ANANTA can. |
 | Feature 4 | `DISCORD_WEBHOOK_MAINTENANCE_HNA`, `_ANANTA`, `_NTE`, `_ENDFIELD`, `_SILVERPALACE` (each with the full prefix) | Dedicated game route plus the `MAINTENANCE_GAMES` **variable** selecting the game; HNA/ANANTA retain a legacy unnumbered `1.0` fallback. Silver's route has not been verified. |
-| NTE/Endfield codes | `DISCORD_WEBHOOK_CODES_NTE`, `_ENDFIELD` (full prefix), optional overrides of the existing dedicated `DISCORD_WEBHOOK_NEWS_NTE`, `_ENDFIELD` routes | Draft games and code readiness remain gated; adding a secret alone does not enable codes. |
+| NTE/Endfield codes | `DISCORD_WEBHOOK_CODES_NTE`, `_ENDFIELD` (full prefix), optional overrides of the existing dedicated `DISCORD_WEBHOOK_NEWS_NTE`, `_ENDFIELD` routes | Enabled in this branch; dedicated route and successful silent seed are required. |
 | Private rehearsal | `FEATURE3_TEST_WEBHOOK` in the development repository | Private test only; all simulated routes terminate at that one channel. |
 
 Silver Feature 4 now has a disabled prospective maintenance-only path, but no verified launch
@@ -121,8 +117,8 @@ Names alone do not verify values, channel destinations, permissions, or delivery
 mirror and must not be inferred from the Silver Palace news route. Do not change production settings
 or send test messages before review and separate authorization.
 
-Both new games still need a reviewed configuration change to join the full-game pipeline; adding
-secrets alone does not enable them. With the normal default silent schedule bootstrap, even a
+Both games join the full-game pipeline in this development branch; the production runtime remains
+unchanged until deployment. With the normal default silent schedule bootstrap, even a
 future program already present on the first run is seeded rather than posted. Only a newly
 observed program after bootstrap opens the normal card, unless the operator deliberately chooses
 a reviewed bootstrap/repost operation. Do not switch the global `BOOTSTRAP_POST` on casually:
@@ -380,12 +376,12 @@ still unverified. The previously completed synthetic private rehearsal did not s
 The guarded initial code seed can use an alternate configured snapshot tracker if its preferred
 source is unavailable, or two successfully parsed empty tracker snapshots if no active code is
 listed. It still silently records the available entries and requires the dedicated route and
-unresolved-dispute checks. A tracker missing at bootstrap gets its own first nonempty snapshot
+normal evidence checks; expiry disagreements do not hold it. A tracker missing at bootstrap gets its own first nonempty snapshot
 silently seeded when it returns; this avoids mistaking historical tracker rows for new discoveries.
 The trade-off is that a truly new code in that first delayed snapshot can be suppressed. An already
 accepted official hit and codes already seen by an established tracker follow the usual gate.
 This is an automatic bounded mitigation, not proof of complete baseline or future delivery; the
-ready gates and disabled defaults remain unchanged.
+development configuration now enables both games and their guarded code readiness.
 
 The user confirmed the intended routing: Special Programs post in the shared schedule channel and
 mirror to each game channel; preload, maintenance, servers-live and phase-two cards belong in that
@@ -419,9 +415,8 @@ not a live API probe, and do not establish complete source coverage.
 
 [Gachafeed's Endfield page](https://gachafeed.moe/endfield/codes/) says an expired label may
 follow a code dropping off its source list, as well as an end date or source-marked expiry. Its
-undated expired label is therefore insufficient by itself to strike a posted card: it remains a
-candidate-dispute hold, while a passed explicit date or a separate supported expiry witness can
-still mark the card. This does not certify other trackers' provenance or establish redemption.
+undated expired label is not proof of expiry. A conflicting active/expired claim is represented as
+TBA and does not independently block a code; posted cards are not struck through automatically. This does not certify other trackers' provenance or establish redemption.
 
 The opt-in development paths reuse the validated candidate readers and turn their `article_blocks`
 into separate schedule items. Each complete listing is walked twice; the adapter reads at most
@@ -580,7 +575,8 @@ The operator's screenshots visually identify five archived Endfield channel-6 cl
 1.6 phase one, 1.6 phase two and 1.7 respectively. The archived API observations do not carry
 those identities: neither the changed URL nor the image hash proves the version, phase, or when
 both clips were first available. The user was unsure whether the second 1.6 clip was available at
-preload. Do not derive a phase-two notification from a changed, unversioned URL. The NTE Drive
+preload. A later changed unversioned URL can now produce an explicitly inferred phase-two card;
+it is not publisher confirmation. The NTE Drive
 archive is a user-confirmed source of historical launcher backgrounds, but its folder links are
 not direct Discord media; website backgrounds were explicitly rejected by the operator.
 
@@ -747,19 +743,47 @@ claiming exact preload opening from an “already available” article, or infer
 from the scheduled end. Completion continues to require the established confirmed live signal.
 No state reset, production workflow, Discord send, or activation was performed for this research.
 
+### Historical launcher pattern probe
+
+Read-only GitHub archive inspection found the operator-supplied ZZZ video and image filenames in
+[UIGF global `nap_global` archive](https://github.com/UIGF-org/HoYoPlay-Launcher-Background/tree/3ff930ba95ceb969c64ea849ab0629698eb8bad4/output/hoyoplay_global_text/nap_global):
+video file additions were recorded in commits `ef54ca78bd1a` (September 9), `43aad5d47e0c`
+(September 30), `9efe84345ed1` (October 21), and `8b943afcd47e` (November 11, 2026).
+The latter two filenames match the user's 3.3 first/later examples. The path date is an asset
+path, and a Git commit is an archive observation, not proof of first availability, a phase label,
+or a paired API response. The operator supplied the 3.3 phase associations. The earlier two files
+are historical changes, not independently identified phase events.
+
+The [Endfield channel-6 archive](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/e0dc312f79aceac4644f822f4cfd8a3643b65e3d/output/akEndfield/launcher/web/6/main_bg_image/en-us/all.json)
+records the visually identified 1.6 videos on October 14 and November 5 with the same image URL
+and MD5. It also records two distinct image URLs on March 11–12 with identical reported image
+MD5. Runtime preserves this optional publisher-reported hash and does not treat a URL-only image
+change with the same hash as a new image; this is a metadata-based duplicate guard, not a verified
+full-file hash. Missing hashes fall back to URL identity and cannot rule out duplicates. The
+checked-in four-row archive excerpt is replayed offline; poll intervals, update identity and
+webhook responses in the replay are synthetic, not historical delivery evidence. Sparse archive
+rows alone do not satisfy or prove the 48-hour active-observation guard.
+
+`tools/phase_media_probe.py` and the `phase-media-readonly` workflow scope check a current public
+launcher snapshot and bounded media signatures for fixed user-identified examples, without
+credentials, Discord or production state. Such preflights cannot establish playback, first
+availability, version, or phase. A changed asset alone remains an inferred association, not a
+publisher-confirmed phase identity; the listed historical cases are not a universal pattern.
+
 ### Observed mid-update launcher changes (draft)
 
-In addition to the launch-window inference above, a new and verified NTE or Endfield video
-observed during a current update can produce a silent **Phase 2 Dynamic Background** card.
+In addition to launch-window selection, a newly detected and verified ZZZ or Endfield launcher
+video or image observed during a current update can produce a silent **Phase 2 Dynamic Background** card.
 Both the phase and version are inferred, not publisher-confirmed: a change alone does not prove
 that phase two began. The prior observation must be no more than 48 hours old; first
 sightings, reused media, changes more than 12 hours old, and historical baselines do not post.
-A unique latest officially timed update, 7–60 days old, and a previously posted launch milestone
-are required. Known upcoming maintenance within three days or conflicting/held timing blocks the
+A unique latest officially timed update no more than 60 days old and a posted or seeded launch
+milestone are required. A lower-tier posted milestone can still upgrade during its 24-hour media
+window; a tier-1 video remains locked and a different later asset posts separately. Known upcoming maintenance within three days or conflicting/held timing blocks the
 inference. These intervals are conservative safety bounds, not asserted publisher schedules;
 if information is missing or an update changes unusually early/late, the event can be held.
-NTE requires full feed SHA-256 verification; Endfield requires the publisher content-addressed
-path and bounded video preflight, not a full playback test. Posted and ambiguous outcomes are
+ZZZ requires the publisher CDN; Endfield requires the publisher content-addressed path. Both use
+bounded media preflight, not a full playback test. NTE is excluded from phase-two posting. Posted and ambiguous outcomes are
 persisted and imported from peer state to prevent routine replays, but this is not a distributed
 lock and cannot eliminate a crash between Discord accepting a POST and state persistence.
 A subsequent dedicated-channel rehearsal exercised this path with synthetic state and verified clips;

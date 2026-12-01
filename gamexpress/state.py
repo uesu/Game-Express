@@ -183,9 +183,12 @@ class State:
                         changed = True
                     elif cur.get("status") == "pending" and status in ("posted", "seeded", "rejected", "ambiguous", "posting"):
                         old_deadline = cur.get("valid_until")
+                        old_disputed = cur.get("expiry_disputed") is True
                         old_seed_hold = cur.get("seed_expiry_conflict") is True
                         old_conflicts = copy.deepcopy(cur.get("expiry_conflict_specs"))
                         cur.update(copy.deepcopy(rec))
+                        if old_disputed:
+                            cur["expiry_disputed"] = True
                         if status == "seeded" and old_seed_hold:
                             cur["seed_expiry_conflict"] = True
                             cur["expiry_conflict_specs"] = old_conflicts
@@ -211,6 +214,9 @@ class State:
                             if rec.get("seed_expiry_conflict") is True and cur.get("seed_expiry_conflict") is not True:
                                 cur["seed_expiry_conflict"] = True
                                 changed = True
+                    if rec.get("expiry_disputed") is True and cur.get("expiry_disputed") is not True:
+                        cur["expiry_disputed"] = True
+                        changed = True
                     peer_until, local_until = rec.get("valid_until"), cur.get("valid_until")
                     if type(peer_until) is int and peer_until > 0 and (type(local_until) is not int or local_until <= 0 or peer_until < local_until):
                         cur["valid_until"] = peer_until

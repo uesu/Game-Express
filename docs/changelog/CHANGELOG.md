@@ -2,17 +2,20 @@
 
 ## Unreleased — Silver Palace schedule draft and prelaunch review
 
-- Default `CODES_MARK_EXPIRED` to off globally. Removing an explicit `off` variable after deploying
-  this version preserves expiry-edit behavior; set it to `1` to opt in. This does not disable
-  expiry admission checks or guarded future-deadline card updates.
+- Enable NTE and Endfield schedule, maintenance selection and guarded codes in the development
+  configuration. Route and production deployment verification remain separate.
+- Remove the `CODES_MARK_EXPIRED` setting and automatic expiry strike-throughs; its old value is
+  ignored. NTE/Endfield active/expired disagreements no longer block independently eligible codes
+  and render as TBA; established games retain their admission gates.
+- Detect a later ZZZ or Endfield launcher asset as an inferred phase-two card, sent separately
+  rather than replacing a tier-1 video. NTE is excluded from phase-two detection.
 - For guarded new-game codes, allow a usable alternate snapshot tracker to seed silently when the
   preferred tracker is unavailable; two parsed empty tracker snapshots can also seed without an
   invented active code. A delayed tracker's first nonempty snapshot is recorded silently so old
   entries are not mistaken for new ones. This can suppress a real new code and does not prove a
   complete baseline; existing dedicated routes, evidence gates and disabled defaults remain.
 - Gachafeed can label a code expired when it merely drops off a source list. Treat its undated
-  expired labels as a candidate dispute, not confirmed expiry of a posted card; a passed explicit
-  deadline or another supported expiry witness still marks it. No source or readiness gate is added.
+  expired labels as an uncertain expiry claim, not confirmation of a posted card's status.
 - Silently refresh a posted guarded-code card when a future expiry deadline is learned or shortened.
   Rebuild all rows together, retain the confirmed rendered deadline and retry failed edits during
   source outages. This does not validate redemption or change the new games' readiness gates.
@@ -68,11 +71,6 @@
   no earlier than the archive's recorded observation; expand the read-only probe to five clips.
   The 1.4 video remains research-only because its first archived observation is mid-patch and does
   not identify its phase. These observations do not prove historical preload availability.
-- For guarded code games only, hold active/expired disagreements even when an active claim is
-  official. A pending conflict survives source outages, restarts and guarded peer merges both
-  before and after initial seeding; it clears when each disagreeing configured source answers
-  without the expired claim. Tokens seen before a deferred seed remain silent. This can delay valid
-  codes when a tracker is stale; unguarded games retain their existing precedence.
 - Prepare Silver Palace maintenance-only delivery for a prospective explicitly named official
   launch notice, independently of schedule state, with a readable unnumbered `Official Launch`
   label and already-published timestamp guard. Offline tests use synthetic notice wording and

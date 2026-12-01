@@ -12,13 +12,13 @@ Single-source / disputed codes wait as 'pending' (up to 14 days) until confirmed
 First run for a game = silent seed (existing codes are recorded, not posted).
 
 Expiry dates: when a source gives an explicit valid-until date (the fandom wikis do) and it
-has passed, the code counts as EXPIRED no matter who else still lists it (wikis often leave
-24-hour livestream codes under "Active" for days; aggregators never delete anything).
+has passed, the code counts as EXPIRED for established games (wikis often leave 24-hour
+livestream codes under "Active" for days; aggregators never delete anything). NTE/Endfield
+conflicting active and expired claims retain the normal active-evidence gate and display TBA.
 PromoGacha is an aggregator: its entries count as the upstream they were copied from.
 
-Posted cards stay accurate: when a posted code's valid-until date passes, or every source
-that still mentions it lists it as EXPIRED, the original message is edited silently — the
-code is struck through and its Redeem button removed when CODES_MARK_EXPIRED is explicitly enabled.
+Posted cards are not marked expired automatically. Guarded cards may still receive
+a silent correction when a known deadline changes or becomes disputed.
 """
 
 from __future__ import annotations
@@ -175,7 +175,11 @@ async def prefetch(ctx) -> dict[str, list[CodeHit] | None]:
 
 
 def remember_guarded_deadline(record: dict, info: dict) -> None:
-    """Keep the earliest observed explicit deadline, never silently extend a token."""
+    """Keep dated evidence, but show TBA after conflicting expiry claims."""
+    if info.get("expiry_disputed"):
+        record["expiry_disputed"] = True
+    if record.get("expiry_disputed"):
+        return
     deadlines = [v for v in (record.get("valid_until"), info.get("valid_until"), info.get("expired_until"))
                  if type(v) is int and v > 0]
     if deadlines:
@@ -195,8 +199,9 @@ def guarded_tracker_marker(game_key: str, spec: str) -> str:
 def usable_guarded_seed(hit: CodeHit, grouped: dict, records: dict, now: int) -> bool:
     rec = records.get(hit.code) or {}
     until = rec.get("valid_until")
-    retained_expired = type(until) is int and 0 < until <= now
     info = grouped.get(hit.code)
+    retained_expired = (not rec.get("expiry_disputed") and not (info or {}).get("expiry_disputed")
+                        and type(until) is int and 0 < until <= now)
     return (bool(info) and not hit.expired and not info["hard_expired_by"]
             and not retained_expired and rec.get("status") not in ("rejected", "ambiguous"))
 
@@ -242,6 +247,28 @@ async def run(ctx) -> None:
         bootstrapped = ctx.state.is_bootstrapped("codes", game.key)
         records = ctx.state.code_records(game.key)
         strict = guarded_codes(game)
+        relaxed_expiry = game.key in ("nte", "endfield") and strict
+        if relaxed_expiry:
+            for info in grouped.values():
+                if info["sources"] and info["expired_by"]:
+                    # The active evidence must still independently satisfy the normal
+                    # gate; an expired vote cannot itself count as a witness.
+                    info["expiry_disputed"] = True
+                    info["expired_by"] = set()
+                    info["confirmed_expired_by"] = set()
+                    info["hard_expired_by"] = set()
+                    info["expired_until"] = None
+                    info["valid_until"] = None
+            for rec in records.values():
+                if rec.get("seed_expiry_conflict"):
+                    rec["expiry_disputed"] = True
+                    rec.pop("seed_expiry_conflict", None)
+                    rec.pop("expiry_conflict_specs", None)
+                    if not bootstrapped and rec.get("status") == "pending":
+                        rec["status"] = "seeded"  # pre-baseline observation; never backfill
+                elif rec.get("expiry_conflict_specs"):
+                    rec["expiry_disputed"] = True
+                    rec.pop("expiry_conflict_specs", None)
         new_count = sum(1 for code in grouped if code not in records)
         if strict and not bootstrapped and len(records) + new_count > MAX_GUARDED_CODE_RECORDS:
             ctx.warnings.append(f"{game.short}: code seed deferred — durable code ledger capacity exceeded; review required")
@@ -266,7 +293,7 @@ async def run(ctx) -> None:
                     rec.pop("seed_expiry_conflict", None)
                     rec.pop("expiry_conflict_specs", None)
                 remember_guarded_deadline(rec, info)
-        if strict and not bootstrapped:
+        if strict and not relaxed_expiry and not bootstrapped:
             # Preserve undated disagreements across a deferred seed as well. A
             # source going offline is not evidence that its expired claim cleared.
             for code, info in grouped.items():
@@ -347,7 +374,7 @@ async def run(ctx) -> None:
                                       f"{seed_source} was unavailable or had no usable active code")
                 conflicts = sorted(code for code, info in grouped.items()
                                    if info["sources"] and info["expired_by"] and not info["hard_expired_by"])
-                if conflicts:
+                if conflicts and not relaxed_expiry:
                     more = f" … +{len(conflicts) - 8} more" if len(conflicts) > 8 else ""
                     ctx.report.append(f"{game.short}: initial code seed deferred — active/expired source disagreement: "
                                       f"{', '.join(conflicts[:8])}{more}")
@@ -372,7 +399,6 @@ async def run(ctx) -> None:
         silent_seed = not s.bootstrap_post or bool(game.codes.get("always_seed_silently"))
         min_sources = int(game.codes.get("min_sources") or s.codes_min_sources)
         to_post: list[dict] = []
-        newly_expired: set[str] = set()
         waiting: list[str] = []
         expired_skipped = 0
         capacity_skipped = 0
@@ -385,11 +411,8 @@ async def run(ctx) -> None:
                 rec["durable"] = True
                 remember_guarded_deadline(rec, info)
                 until = rec.get("valid_until")
-                if type(until) is int and 0 < until <= now:
-                    if rec.get("status") == "posted" and not rec.get("expired_at") and s.codes_mark_expired:
-                        rec["expired_at"] = now
-                        newly_expired.add(code)
-                    elif rec.get("status") in ("pending", "posting"):
+                if not rec.get("expiry_disputed") and type(until) is int and 0 < until <= now:
+                    if rec.get("status") in ("pending", "posting"):
                         rec.update(status="rejected", gate="previously observed explicit deadline passed")
                     continue
             if strict and not rec and info["hard_expired_by"]:
@@ -408,17 +431,7 @@ async def run(ctx) -> None:
                                  "durable": True}
                 remember_guarded_deadline(records[code], info)
                 continue
-            if (rec and rec.get("status") == "posted" and info["hard_expired_by"] and not rec.get("expired_at")
-                    and s.codes_mark_expired):
-                rec["expired_at"] = now                   # its valid-until date passed
-                newly_expired.add(code)
-                continue
             if not info["sources"]:
-                # nobody lists it as active any more — only expiry bookkeeping for posted codes
-                if (rec and rec.get("status") == "posted" and info["confirmed_expired_by"]
-                        and not rec.get("expired_at") and s.codes_mark_expired):
-                    rec["expired_at"] = now
-                    newly_expired.add(code)
                 continue
             if rec:
                 if now - int(rec.get("last_seen") or 0) > LAST_SEEN_GRANULARITY:
@@ -448,7 +461,7 @@ async def run(ctx) -> None:
             else:
                 eval_info = info
             ok, why = gate(eval_info, min_sources, guarded=strict)
-            if strict and rec and rec.get("status") == "pending":
+            if strict and not relaxed_expiry and rec and rec.get("status") == "pending":
                 # A transient tracker outage must not erase a previously observed
                 # disagreement. A successful fresh answer clears its own vote only
                 # when it no longer marks this exact case-sensitive code expired.
@@ -472,7 +485,8 @@ async def run(ctx) -> None:
                 if strict:
                     known_deadlines = [v for v in (info.get("valid_until"), (rec or {}).get("valid_until"))
                                        if type(v) is int and v > 0]
-                    candidate["valid_until"] = min(known_deadlines) if known_deadlines else None
+                    candidate["valid_until"] = (None if info.get("expiry_disputed") or (rec or {}).get("expiry_disputed")
+                                                else min(known_deadlines) if known_deadlines else None)
                 to_post.append(candidate)
                 records[code] = {**(rec or {}), "status": "posting", "first_seen": (rec or {}).get("first_seen", now),
                                  "last_seen": now, "sources": sorted(eval_info["sources"]),
@@ -496,7 +510,7 @@ async def run(ctx) -> None:
             elif rec.get("status") == "pending" and rec.get("gate") != why:
                 rec["gate"] = why
             pending = records.get(code)
-            if (strict and pending and pending.get("status") == "pending"
+            if (strict and not relaxed_expiry and pending and pending.get("status") == "pending"
                     and info["sources"] and info["expired_by"] and not info["hard_expired_by"]):
                 witnesses = {spec for spec, result in results.items() if result is not None
                              and any(h.code == code and h.expired for h in result)}
@@ -505,16 +519,11 @@ async def run(ctx) -> None:
                         set(pending.get("expiry_conflict_specs") or []) | witnesses)
         if strict:
             # A retained deadline remains binding even if every source is offline.
-            for code, rec in records.items():
+            for rec in records.values():
                 until = rec.get("valid_until")
-                deadline_passed = type(until) is int and 0 < until <= now
-                observed_expiry = type(rec.get("expiry_observed_at")) is int and rec["expiry_observed_at"] > 0
+                deadline_passed = not rec.get("expiry_disputed") and type(until) is int and 0 < until <= now
                 if deadline_passed and rec.get("status") in ("pending", "posting"):
                     rec.update(status="rejected", gate="previously observed explicit deadline passed")
-                elif (rec.get("status") == "posted" and s.codes_mark_expired and not rec.get("expired_at")
-                      and (deadline_passed or observed_expiry)):
-                    rec["expired_at"] = now
-                    newly_expired.add(code)
             if capacity_skipped:
                 ctx.warnings.append(f"{game.short}: durable code ledger full; {capacity_skipped} new code(s) "
                                     "held for operator review")
@@ -543,10 +552,12 @@ async def run(ctx) -> None:
             # The confirmed-render marker survives outages and permits a failed PATCH to retry.
             deadline_updates = {code for code, rec in records.items()
                                 if rec.get("status") == "posted" and not rec.get("expired_at")
-                                and type(rec.get("valid_until")) is int and rec["valid_until"] > now
-                                and rec.get("card_valid_until") != rec["valid_until"]}
-        if newly_expired or deadline_updates:
-            await _mark_expired(ctx, game, records, newly_expired, deadline_updates)
+                                and ((rec.get("expiry_disputed") and rec.get("card_valid_until") is not None)
+                                     or (not rec.get("expiry_disputed") and type(rec.get("valid_until")) is int
+                                         and rec["valid_until"] > now
+                                         and rec.get("card_valid_until") != rec["valid_until"]))}
+        if deadline_updates:
+            await _update_deadlines(ctx, game, records, deadline_updates)
         if to_post:
             await _post(ctx, game, to_post, records)
 
@@ -603,31 +614,21 @@ async def _post(ctx, game: Game, codes: list[dict], records: dict) -> None:
                 break
 
 
-async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str],
-                        deadline_updates: set[str] | None = None) -> None:
-    """Silently rebuild affected messages for expiry and newly learned deadlines."""
+async def _update_deadlines(ctx, game: Game, records: dict, deadline_updates: set[str]) -> None:
+    """Silently rebuild affected messages for known or disputed deadlines."""
     s = ctx.settings
     webhook = s.webhook("codes", game.key)
     by_msg: dict[str, list[str]] = {}
-    for code in sorted(newly_expired | (deadline_updates or set())):
+    for code in sorted(deadline_updates):
         rec = records[code]
-        if guarded_codes(game) and code in newly_expired:
-            # Retain even undated expiry evidence if the edit cannot be confirmed.
-            rec.setdefault("expiry_observed_at", ctx.now)
         mid = rec.get("message_id")
         if mid:
             by_msg.setdefault(str(mid), []).append(code)
         elif guarded_codes(game):
-            if code in newly_expired:
-                rec.pop("expired_at", None)
             ctx.warnings.append(f"{game.short}: cannot update {code} — posted message ID is missing; review required")
     for mid, affected in by_msg.items():
-        dead = [code for code in affected if code in newly_expired]
         first = records[affected[0]]
         if not webhook or webhook_fingerprint(webhook) != first.get("webhook_fp"):
-            if guarded_codes(game):
-                for code in dead:
-                    records[code].pop("expired_at", None)
             ctx.report.append(f"ℹ️ {game.short}: {', '.join(affected)} — the card was posted through another "
                               "webhook, so it can't be edited from here")
             continue
@@ -638,7 +639,7 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str],
             row = {"code": code, "rewards": r.get("rewards"), "sources": r.get("sources", []),
                    "expired": bool(r.get("expired_at"))}
             if guarded_codes(game):
-                row["valid_until"] = r.get("valid_until")
+                row["valid_until"] = None if r.get("expiry_disputed") else r.get("valid_until")
             chunk.append(row)
         part = tuple(first.get("msg_part") or (1, 1))
         payload = codes_card(game, chunk, s, s.ping("codes", game.key), int(first.get("posted_at") or ctx.now), part)
@@ -648,16 +649,11 @@ async def _mark_expired(ctx, game: Game, records: dict, newly_expired: set[str],
                 # This PATCH renders every row, including peers not individually changed this run.
                 for code in order:
                     r = records.get(code) or {}
-                    until = r.get("valid_until")
+                    until = None if r.get("expiry_disputed") else r.get("valid_until")
                     if type(until) is int and until > 0:
                         r["card_valid_until"] = until
-            if dead:
-                ctx.report.append(f"🧊 {game.short}: marked expired on the posted card: {', '.join(dead)}")
-            updated = [code for code in affected if code not in newly_expired]
-            if updated:
-                ctx.report.append(f"ℹ️ {game.short}: updated expiry on the posted card: {', '.join(updated)}")
+                    else:
+                        r.pop("card_valid_until", None)
+            ctx.report.append(f"ℹ️ {game.short}: updated expiry on the posted card: {', '.join(affected)}")
         else:
-            if guarded_codes(game):
-                for code in dead:
-                    records[code].pop("expired_at", None)
             ctx.warnings.append(f"{game.short}: could not edit the code card {mid} ({res.status}) {res.error}")

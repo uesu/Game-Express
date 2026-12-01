@@ -386,7 +386,7 @@ def test_game_express_reddit_scope_is_the_six_official_subs_and_its_accounts():
 
     targets = reddit_targets([g for g in load_games().values() if g.enabled])
     assert targets["sub"] == {"Genshin_Impact", "HonkaiStarRail", "ZZZ_Official", "WutheringWaves",
-                              "HonkaiNexusAnima", "AnantaOfficial"}
+                              "HonkaiNexusAnima", "Endfield", "NevernessToEverness", "AnantaOfficial"}
     assert targets["user"] == {"genshinimpact", "HonkaiStarRail", "ZZZ_Official",
                                "HonkaiNexusAnima", "AnantaOfficial"}
     assert not [t for t in targets["sub"] | targets["user"] if "leak" in t.lower()]
@@ -455,7 +455,7 @@ def test_three_candidate_subreddits_are_parseable_but_not_automatically_official
     assert _run(client.subreddit(names[1]))[0]["text"] == "Complete synthetic body"
     assert len(fetcher.cdn_calls) == 1
     assert len(fetcher.calls) == 1 and "discord.com" in fetcher.calls[0][0]
-    assert all(not g.enabled for k, g in load_games().items() if k in {"nte", "endfield", "silverpalace"})
+    assert load_games()["nte"].enabled and load_games()["endfield"].enabled and not load_games()["silverpalace"].enabled
 
 
 def test_candidate_code_relay_reads_exact_case_and_ignores_expired_or_old():
@@ -679,14 +679,16 @@ def test_endfield_relay_waits_for_tracker_and_blocks_expiry_dispute():
         assert not ctx.webhook.sent
         ctx.code_sources.tracker = [CodeHit("EndMix123", "ogc", expired=True)]
         _run(codeposter.run(ctx))
-        assert not ctx.webhook.sent and "expired" in ctx.state.code_records("endfield")["EndMix123"]["gate"]
+        assert not ctx.webhook.sent and ctx.state.code_records("endfield")["EndMix123"]["gate"] == "only reddit"
+        assert ctx.state.code_records("endfield")["EndMix123"]["expiry_disputed"] is True
         ctx.code_sources.tracker = [CodeHit("EndMix123", "ogc", expires_at=int(NOW + 3600))]
         _run(codeposter.run(ctx))
         assert len(ctx.webhook.sent) == 1
         assert ctx.webhook.sent[0]["fp"] == webhook_fingerprint(settings.env["DISCORD_WEBHOOK_NEWS_ENDFIELD"])
         assert "EndMix123" in json.dumps(ctx.webhook.sent[0]["payload"])
         rec = ctx.state.code_records("endfield")["EndMix123"]
-        assert rec["status"] == "posted" and rec["valid_until"] == int(NOW + 3600)
+        assert rec["status"] == "posted" and rec["expiry_disputed"] is True
+        assert "Expiry: TBA" in json.dumps(ctx.webhook.sent[0]["payload"])
         assert rec["gate"] == "2 source families (provenance unverified)"
         assert state.save()
         ctx.state = State.load(Path(tmp) / "state.json")
@@ -767,7 +769,7 @@ def test_candidate_x_account_shapes_work_in_isolated_non_live_test():
         items = _run(client.items(game, lambda text: "update" in text, since_ts=500))
         assert calls == [account] and len(items) == 1 and items[0].game == key
         assert items[0].url == f"https://x.com/{account}/status/100"
-    assert all(not g.enabled for k, g in load_games().items() if k in {"nte", "endfield", "silverpalace"})
+    assert load_games()["nte"].enabled and load_games()["endfield"].enabled and not load_games()["silverpalace"].enabled
 
 
 def test_relay_007_updates_attachments_and_edits():

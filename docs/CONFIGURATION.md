@@ -61,7 +61,7 @@ instead:
 DISCORD_WEBHOOK_<FEATURE>_MIRROR_<GAME>  →  DISCORD_WEBHOOK_<FEATURE>_MIRROR
 ```
 
-For the draft NTE, Endfield and Silver Palace schedule cards the generic mirror is **not** a
+For NTE, Endfield and the draft Silver Palace schedule cards the generic mirror is **not** a
 fallback: each requires `DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE`,
 `DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD` or `DISCORD_WEBHOOK_SCHEDULE_MIRROR_SILVERPALACE`,
 respectively. This prevents a shared mirror intended for a different game from receiving their
@@ -162,7 +162,6 @@ being dropped. A codes drop split across several messages mentions the role on *
 | `BANNER_SEARCH` | on | `0` = never look banner notices up by title (HoYoLAB search, Kuro's article menu) — see [BANNER_DATABASE.md](BANNER_DATABASE.md#finding-the-notice-by-title) |
 | `GACHA_WIKI` | on | `0` = never fill banner line-ups from the game wikis ([BANNER_DATABASE.md](BANNER_DATABASE.md)) |
 | `CODES_MIN_SOURCES` | 2 | independent community sources needed for an unverified code |
-| `CODES_MARK_EXPIRED` | off | set to `1` to opt in globally to striking through posted codes when expiry is confirmed; missing and explicit `off` behave alike |
 | `EDIT_ON_UPDATE` | on | silent in-place edits when official info arrives |
 | `POST_ON_MAINTENANCE_NOTICE` | on | a maintenance notice may also post the card — only for a version whose announcement is already known |
 
@@ -226,14 +225,11 @@ subtitle.
 
 ---
 
-### NTE and Endfield redemption codes — draft, not active
+### NTE and Endfield redemption codes
 
-The Feature 2 master switch remains on by default. These two games are separately guarded with
-`codes.ready: false` pending proven independent, fresh sources and a complete initial baseline;
-configuring a webhook does **not** turn them on yet. The branch implements code-only routing so
-schedule, maintenance and regular news are not enabled by this integration. `codes.guarded: true`
-keeps the strict code corroboration, case, expiry and ambiguous-delivery rules even if a later,
-separately reviewed rollout changes `codes_only` to false to enable schedule and maintenance.
+NTE and Endfield are enabled in this development branch for the full-game pipeline, with guarded
+codes ready. Production remains unchanged until deployment and dedicated destinations require
+verification. `codes.guarded: true` retains case, evidence and ambiguous-delivery protections.
 In that full-feature mode, code-specific X discovery still validates post details separately and
 never replaces the schedule's gathered items. Guarded code candidates from gathered official items
 must match the game, have a known source and a positive publication timestamp no later than the
@@ -248,61 +244,23 @@ The monitor's existing JSON catch-all passes those secrets to the runtime; no ne
 is needed. Generic code webhooks do not substitute for these routes; the existing explicit
 `FORCE_WEBHOOK` test override remains available.
 
-The first ready run is silent even with `BOOTSTRAP_POST=1`. It prefers its configured seed source,
-but another configured snapshot tracker with a usable active code can serve if that source is down.
-If two tracker readers successfully return parsed snapshots with no active tokens, an empty silent
-baseline can be established; an outage or malformed response is not an empty snapshot. A missing
-route, too few usable source responses, or an unresolved active/expired disagreement still defers
-seeding. The first nonempty snapshot of a tracker that was unavailable at bootstrap is silently
-recorded on arrival; codes exclusively from that snapshot do not become new posts just because a
-source recovered. Already known pending records and separately accepted official hits retain their
-normal gates. An empty delayed snapshot does not establish that tracker's history, so its first
-later nonempty snapshot is silent and can suppress a genuinely new code. These rules mitigate
-backfill without proving tracker completeness, source independence or that every new code is caught.
-For a passed explicit deadline, the
-existing expiry rule wins: the draft records that
-code as rejected, even if another source still calls it active, and does not resurrect it when the
-dated source is unavailable. An actually reissued code with the same token needs operator review.
-An active code with **no stated expiry date** may be silently seeded, and a subsequently discovered
-code may be posted with no invented deadline when it independently satisfies the normal evidence
-and route gates. The guarded card displays `Expiry: TBA` when unknown or the supported known
-deadline when available. Unknown expiry does not mean permanent or proven redeemable. Official social/news
-text with an explicitly stated but unparseable expiry is not accepted as undated active evidence;
-a passed deadline still takes precedence. Pending candidates older than 14 days
-are rejected rather than posted belatedly, regardless of whether their expiry is known. The disabled
-readiness gate, source availability, seed completeness and corroboration still apply.
+The first ready run is silent even with `BOOTSTRAP_POST=1`. A configured snapshot tracker can
+establish a silent baseline; two successfully parsed empty snapshots can also establish one.
+Delayed snapshot trackers are seeded silently. A missing route, unavailable sources or insufficient
+active evidence can still defer delivery. NTE and Endfield active/expired disagreements no longer
+block a silent baseline or an otherwise eligible code: the active sources must still independently
+pass the normal gate, and the deadline is shown as `Expiry: TBA`. The disagreement marker is
+durable and remains TBA across outages and peer imports, rather than claiming the code is active
+or redeemable. An expired-only code or an unopposed passed deadline remains ineligible. Legacy
+seed-conflict holds migrate to silent seeds, without backfilling. Pending candidates still age out
+and first observations retain normal replay and source-family protections.
 
-Existing active codes are intentionally seeded silently. A guarded candidate with simultaneous active and undated expired claims stays pending,
-including when the active claim is official. While pending, the disagreeing configured source
-must answer again without an expired claim before the hold clears; an outage, removed source or
-ambiguous answer cannot clear it. The initial seed also retains this disagreement across an
-outage; once resolved, a token observed during the deferred seed is seeded silently, not backfilled.
-Pending holds are carried across guarded peer-state merges. This deliberately favors avoiding stale
-code posts over prompt delivery; a stale tracker can delay a valid code. A source omitting a code is
-not an expiry vote. Gachafeed also states that it may label a code expired when a source stops listing
-it. Its undated expired label therefore holds a disputed candidate but is not sufficient to strike an
-already-posted card; a passed explicit date or another supported expiry witness still can. None of
-this proves the baseline is complete or independently validates each code, so inspect
-it before activation. Trackers with unverified
-common ancestry are one source family, and source outages cannot supply stale second votes. Exact
-case is retained. When a future explicit deadline is learned after posting, the guarded card is
-silently edited to replace `Expiry: TBA` (or a later displayed deadline); edits for the same message
-are combined. The confirmed rendered deadline is retained, so a failed edit can be retried even
-if the source goes offline. Previously posted records with a known deadline and no render marker
-receive one reconciliation edit. This is an idempotent card edit, not an expiry or reissue check.
-For guarded games, pending, seeded and posted records retain the earliest observed explicit
-deadline; later evidence cannot silently extend it. Explicit passed deadlines are also retained
-for codes observed only as expired, including while an initial seed is deferred; such a record
-cannot serve as a usable seed later. Once a retained deadline passes, pending codes are rejected
-even during outages and posted cards are marked expired when `CODES_MARK_EXPIRED` is on.
-With the default off, confirmed expiry still prevents a new guarded code from posting, but the
-posted message remains unchanged for expiry. A newly learned future deadline may still trigger a
-silent card edit independently of this setting. If expiry edits are later enabled, a retained dated
-deadline can trigger an edit during an outage; an undated expiry observed only while edits were
-off is not necessarily retained and may require the source to report it again.
-For posted cards, observed expiry without a date is retained if an edit fails, so the same card
-can be retried during a source outage. A missing message ID or different webhook prevents the edit
-and requires review; it is not recorded as a successful edit. A genuine extension or same-token
+Posted codes are not automatically marked expired. The former `CODES_MARK_EXPIRED` setting is
+ignored and can be removed after this runtime is deployed; the default-off behavior of established
+games remains unchanged. Existing explicit `1` no longer enables strike-through edits. Guarded
+cards can still be silently corrected when a future deadline is learned or a conflict changes a
+previously displayed deadline to TBA. A missing message ID or changed webhook prevents edits and
+requires review. A genuine extension or same-token
 reissue requires review; the conservative rule can suppress a legitimate correction. Older records
 without a retained deadline cannot recover one from an unavailable source.
 
@@ -315,7 +273,7 @@ is not a distributed lock. A guarded successful response without a message ID is
 and stops remaining cards that run. A Discord-accepted POST followed by a crash before state is
 durably persisted can still have an uncertain outcome; inspect and reconcile it rather than blindly
 retrying. These controls do not prove initial baseline completeness.
-The code-only draft connects `NTE_GL` / `AKEndfield` via the existing X engine and
+The guarded code pipeline connects `NTE_GL` / `AKEndfield` via the existing X engine and
 `NevernessToEverness` / `Endfield` via the existing Reddit/Devvit reader. Endfield also has an
 `endfield-news` source that uses the validated official bulletin reader for recent text articles.
 It performs two complete listing walks (up to 20 pages each), at most 24 recent detail reads
@@ -420,7 +378,7 @@ not automatic proof. Only HTTPS MP4/WebM with a successful existing allowlisted 
 preflight can be sent. Peebify's mutable paths are excluded from this mechanism: its hash/query
 cannot prove future responses will serve the reviewed bytes. Do not set a future timestamp or
 represent a URL change, proximity, current launcher version or an image hash as confirmed phase
-identity. Separately, the bounded NTE/Endfield mid-update observation heuristic described in
+identity. Separately, the bounded ZZZ/Endfield mid-update observation heuristic described in
 `NEW_GAME_SCHEDULE_RESEARCH.md` may post a video as inferred phase two.
 
 If present and verified when this installation first posts a preload (or maintenance if it
@@ -457,7 +415,7 @@ operator identifications and archive evidence. This does not enable Endfield.
 `config/games.json` has an Endfield-only `reviewed_display_versions` mapping from **exact** named
 updates to reviewed numeric labels. These labels render in schedule and maintenance cards (short
 label `AKE`) but do not alter persistent `name:` / `program:` identities, join records, associate
-media, infer future version numbers or activate the disabled game. Unknown names remain names and
+media, infer future version numbers or activate a game by itself. Unknown names remain names and
 unbound programs remain “Upcoming”. Review evidence before adding a mapping; malformed entries or
 an oversized table are ignored. See [research and provenance](NEW_GAME_SCHEDULE_RESEARCH.md).
 
@@ -1049,7 +1007,7 @@ webhook secret, and `MAINTENANCE_ENABLED=0` turns the whole feature off:
 |---|---|---|---|
 | `MAINTENANCE_ENABLED` | Variable | `1` | Master switch; on unless explicitly `0` (and overridden by `ENABLED_FEATURES=none/off/standby/0`) |
 | `MAINTENANCE_GAMES` | Variable | *(empty)* | Required explicit per-game opt-in list (e.g. `all` or `genshin,starrail,zzz,wuwa,hna,ananta`); empty activates nothing |
-| `DISCORD_WEBHOOK_MAINTENANCE_<GAME>` | Secret | *(unset)* | Dedicated per-game channel webhook (`GENSHIN`, `STARRAIL`, `HNA`, `ZZZ`, `WUWA`, `ANANTA` + aliases; draft `NTE`, `ENDFIELD` require separate review); no generic/catch-all/mirror/`FORCE_WEBHOOK` fallback |
+| `DISCORD_WEBHOOK_MAINTENANCE_<GAME>` | Secret | *(unset)* | Dedicated per-game channel webhook (`GENSHIN`, `STARRAIL`, `HNA`, `ZZZ`, `WUWA`, `ANANTA` + aliases; `NTE`, `ENDFIELD` enabled in development; production routes require review); no generic/catch-all/mirror/`FORCE_WEBHOOK` fallback |
 | `PING_MAINTENANCE_<GAME>` / `PING_MAINTENANCE` | Variable | `none` | Optional per-game or feature role ping on **Pre-Load Started** and **Maintenance Started** (`<@&ROLE>`); **Servers Live is always silent** |
 
 Behavior and safety invariants (`gamexpress/maintenance.py`):
@@ -1106,13 +1064,13 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   media preflight must also identify matching video bytes and a video/binary MIME, not a static image,
   (2) matching-version launcher artwork/WebP, (3) WuWa launcher carousel art with a matching version note,
   (4) matching-version Special Program art, (5) omitted cleanly), and the Citlali News section footer.
-  For a disabled-draft NTE game enabled explicitly for maintenance, one Peebify feed request per
+  For NTE when selected for maintenance, one Peebify feed request per
   run can detect a changed hash. With a fresh prior observation and a unique officially timed launch
   window, the version association is heuristic and labelled unconfirmed. Before selection the full
   MP4 must match the feed's SHA-256 under a 48 MiB cap; the mutable URL can still change before
   Discord fetches it. This does not prove future feed media is the intended launcher background or
   identify phase two. Existing reviewed overrides have precedence.
-  For a disabled-draft Endfield game enabled explicitly for maintenance, its global English launcher
+  For Endfield when selected for maintenance, its global English launcher
   banner art can supply tier 2 for an existing exact named identity when the launcher announcement
   names that update and links to the same official article. Future or ambiguous announcements,
   unbound program identities and unversioned background videos do not qualify for that article join.

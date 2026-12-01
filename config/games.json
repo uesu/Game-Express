@@ -183,7 +183,8 @@
     "endfield": {
       "name": "Arknights: Endfield",
       "short": "ENDFIELD",
-      "enabled": false,
+      "enabled": true,
+      "reveal_ping": false,
       "reviewed_display_versions": {
         "Old Deep Water Dies, by Rising Tide It is Denied": "1.1",
         "At the Wake of Spring": "1.2",
@@ -200,22 +201,23 @@
       "youtube": "https://www.youtube.com/@arknightsendfieldEN",
       "card": {"show_banners": true, "four_star_label": "5-Star Operators"},
       "codes": {
-        "codes_only": true,
+        "codes_only": false,
         "guarded": true,
         "enabled": true,
-        "ready": false,
+        "ready": true,
         "sources": ["ogc-case:endfield", "gachafeed:endfield", "reddit-case:Endfield", "endfield-news", "x"],
         "min_sources": 2,
         "seed_source": "ogc-case:endfield",
         "always_seed_silently": true,
         "redeem_hint": "Redeem in-game: Settings → Platform & Account → Exchange Code. Unlock Mail to claim rewards. Availability may vary by region or platform; supplies may be limited."
       },
-      "note": "Codes-only draft; provenance and complete baseline are not yet verified."
+      "note": "Schedule, maintenance and guarded codes enabled; first observations seed silently."
     },
     "nte": {
       "name": "Neverness to Everness",
       "short": "NTE",
-      "enabled": false,
+      "enabled": true,
+      "reveal_ping": false,
       "program_patterns": ["preview special program", "special preview program"],
       "banner_patterns": ["limited board"],
       "x_accounts": ["NTE_GL"],
@@ -225,17 +227,17 @@
       "card": {"show_banners": true, "four_star_label": "A-Class Characters"},
       "four_star_count": 3,
       "codes": {
-        "codes_only": true,
+        "codes_only": false,
         "guarded": true,
         "enabled": true,
-        "ready": false,
+        "ready": true,
         "sources": ["ogc-case:nte", "gachafeed:nte", "ntebuild:nte", "prydwen:nte", "fandom-nte:Redemption_Codes", "reddit-case:NevernessToEverness", "x"],
         "min_sources": 2,
         "seed_source": "gachafeed:nte",
         "always_seed_silently": true,
         "redeem_hint": "Redeem in-game via the phone menu after the opening episode; claim rewards from in-game mail. Availability may vary by region or platform; supplies may be limited."
       },
-      "note": "Codes-only draft; provenance and complete baseline are not yet verified."
+      "note": "Schedule, maintenance and guarded codes enabled; first observations seed silently."
     },
     "silverpalace": {
       "name": "Silver Palace",

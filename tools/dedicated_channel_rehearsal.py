@@ -23,7 +23,7 @@ from gamexpress.candidate_news_runner import _checkout_is_current, _origin_is_au
 from gamexpress.cards import mark_test, validate_payload  # noqa: E402
 from gamexpress.config import load_games, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
-from gamexpress.http import NTE_REVIEWED_VIDEO, NTE_REVIEWED_VIDEO_SHA256, Fetcher  # noqa: E402
+from gamexpress.http import NTE_REVIEWED_VIDEO, Fetcher  # noqa: E402
 from gamexpress.models import CodeHit  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.state import State  # noqa: E402
@@ -164,7 +164,6 @@ async def exercise_codes(transport):
                                         "sources": [spec, f"official:{key}"]}) for key, spec, _, _, _ in pairs]
     settings = load_settings({"DISCORD_WEBHOOK_CODES_NTE": schedule_test.NTE,
                               "DISCORD_WEBHOOK_CODES_ENDFIELD": schedule_test.ENDFIELD})
-    require(not settings.codes_mark_expired)
     now = 1_800_000_000
     table = {spec: [CodeHit("Baseline1", source)] for _, spec, source, _, _ in pairs}
     with tempfile.TemporaryDirectory(prefix="dedicated-code-test-") as tmp:
@@ -206,8 +205,7 @@ async def exercise(transport, fetcher):
     # Exercise the newly inferred mid-update path with verified clips and synthetic clock/state.
     games = load_games()
     start, first = 1_800_000_000, 1_801_728_000
-    pairs = (("nte", "1.6", NTE_REVIEWED_VIDEO, NTE_REVIEWED_VIDEO_SHA256),
-             ("endfield", "name:Sanctuary of Ink", f4.END2, ""))
+    pairs = (("endfield", "name:Sanctuary of Ink", f4.END2, ""),)
     with tempfile.TemporaryDirectory(prefix="dedicated-background-test-") as tmp:
         ctx = Ctx(settings=load_settings({}), games=[], state=State.load(Path(tmp) / "state.json"),
                   fetcher=fetcher, webhook=CodesBoundary(transport), x=None, code_sources=None, overrides={}, now=first)
@@ -226,8 +224,8 @@ async def exercise(transport, fetcher):
                                                         ephemeral=False, verified_cache={})
             await maintenance._send_observed_background(ctx, games[game], rec, plans, hook,
                                                         ephemeral=False, verified_cache={})
-        require(transport.posts == 16 and transport.patches == 6 and not transport.held)
-    print("::notice title=Dedicated rehearsal::16 synthetic posts, 6 edits; replay sends none; "
+        require(transport.posts == 15 and transport.patches == 6 and not transport.held)
+    print("::notice title=Dedicated rehearsal::15 synthetic posts, 6 edits; replay sends none; "
           "separate disposable state; inspect channels for display/playback")
 
 
@@ -268,7 +266,7 @@ async def self_test():
         return SendResult(True, 200, message_id=mid)
     hooks = {name: name for name in probe.NAMES if name != "FEATURE3_TEST_WEBHOOK"}
     await exercise(Transport(hooks, request), f4.FixtureFetcher())
-    require(count == 16)
+    require(count == 15)
     t = Transport(hooks, request)
     assert not (await t.call("PATCH", "DISCORD_WEBHOOK_SCHEDULE", {}, "1")).ok and t.held
     calls = []

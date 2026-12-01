@@ -726,12 +726,20 @@ PHASE2_VIDEO = "https://fastcdn.hoyoverse.com/static-resource-v2/fixture/phase2.
 
 
 def _phase2_ctx(path, now, observed_at, *, first=True):
-    ctx = _gi_ctx(path, now=now)
+    ctx = make_ctx(path, now=now, MAINTENANCE_ENABLED="1", ONLY="maintenance", MAINTENANCE_GAMES="zzz",
+                   DISCORD_WEBHOOK_MAINTENANCE_ZZZ=HOOK, PING_MAINTENANCE_ZZZ=PING)
+    ctx.games = [GAMES["zzz"]]
+    ctx.state.schedule_records("zzz")["7.2"] = {
+        "status": "posted", "data": {"version": "7.2", "preinstall_ts": GI_PRE,
+                                       "maint_start_ts": GI_START, "maint_end_ts": GI_END},
+        "prov": {"preinstall_ts": [50, 1], "maint_start_ts": [50, 1], "maint_end_ts": [50, 1]}}
+    ctx.versions["zzz"] = {"live": "7.1", "pre": "7.2", "live_tag": "7.1.0"}
+    ctx.items["zzz"] = []
     data = {"reviewed": True, "video": PHASE2_VIDEO, "observed_at": observed_at}
     override = {"phase2_media": data}
     if first:
         override["launch_video"] = GI_VIDEO
-    ctx.overrides = {"genshin": {"7.2": override}}
+    ctx.overrides = {"zzz": {"7.2": override}}
     ctx.fetcher = _Fetcher(available={GI_VIDEO, PHASE2_VIDEO})
     return ctx
 
@@ -747,8 +755,8 @@ def test_reviewed_phase2_in_initial_card_survives_edits_and_replay():
         _run(ctx)
         assert not ctx.errors and len(ctx.webhook.sends) == 1
         assert _gallery_urls(ctx.webhook.sends[0]) == [GI_VIDEO, PHASE2_VIDEO]
-        assert _vstate(ctx)["phase2"]["status"] == "included"
-        assert _vstate(ctx)["preload"]["additional_media_url"] == PHASE2_VIDEO
+        assert _vstate(ctx, "zzz", "7.2")["phase2"]["status"] == "included"
+        assert _vstate(ctx, "zzz", "7.2")["preload"]["additional_media_url"] == PHASE2_VIDEO
         ctx.state.save()
         replay = _phase2_ctx(path, GI_PRE + 120, GI_PRE - 100)
         replay.webhook = ScriptedWebhook([])
@@ -756,14 +764,14 @@ def test_reviewed_phase2_in_initial_card_survives_edits_and_replay():
         assert not replay.webhook.sends and not replay.webhook.edits
         # A future maintenance card carries both too, without a separate phase-two post.
         maint = _phase2_ctx(path, GI_START + 60, GI_PRE - 100)
-        maint.versions["genshin"] = {"live": "7.2", "pre": None, "live_tag": "7.2.0"}
+        maint.versions["zzz"] = {"live": "7.2", "pre": None, "live_tag": "7.2.0"}
         maint.webhook = ScriptedWebhook([], [SendResult(True, 200, "maint-msg")])
         _run(maint)
         assert len(maint.webhook.sends) == 1
         assert _gallery_urls(maint.webhook.sends[0]) == [GI_VIDEO, PHASE2_VIDEO]
         maint.webhook = ScriptedWebhook([SendResult(True, 200)])
-        asyncio.run(maintenance._correct_maintenance_end(maint, GAMES["genshin"], "7.2", {},
-                    _vstate(maint), HOOK, maint.settings.ping("maintenance", "genshin"), GI_START + 1800,
+        asyncio.run(maintenance._correct_maintenance_end(maint, GAMES["zzz"], "7.2", {},
+                    _vstate(maint, "zzz", "7.2"), HOOK, maint.settings.ping("maintenance", "zzz"), GI_START + 1800,
                     ephemeral=True))
         assert len(maint.webhook.edits) == 1
         assert _gallery_urls(maint.webhook.edits[0][1]) == [GI_VIDEO, PHASE2_VIDEO]
@@ -791,7 +799,7 @@ def test_reviewed_phase2_later_is_silent_idempotent_and_ambiguous_is_held():
             assert payload["allowed_mentions"] == {"parse": []}
             assert _gallery_urls(payload) == [PHASE2_VIDEO] and not validate_payload(payload)
             assert later.webhook.stop_flags == [True]
-            assert _vstate(later)["phase2"]["status"] == ("posted" if result.ok else "ambiguous")
+            assert _vstate(later, "zzz", "7.2")["phase2"]["status"] == ("posted" if result.ok else "ambiguous")
             later.state.save()
             replay = _phase2_ctx(path, observed + 120, observed)
             replay.webhook = ScriptedWebhook([])
@@ -810,8 +818,8 @@ def test_phase2_in_ambiguous_initial_send_is_held_on_replay():
         first.webhook = ScriptedWebhook([], [SendResult(False, 0, ambiguous=True)])
         _run(first)
         assert _gallery_urls(first.webhook.sends[0]) == [GI_VIDEO, PHASE2_VIDEO]
-        assert _vstate(first)["preload"]["status"] == "ambiguous"
-        assert _vstate(first)["phase2"]["status"] == "ambiguous"
+        assert _vstate(first, "zzz", "7.2")["preload"]["status"] == "ambiguous"
+        assert _vstate(first, "zzz", "7.2")["phase2"]["status"] == "ambiguous"
         first.state.save()
         retry = _phase2_ctx(path, GI_PRE + 120, observed)
         retry.webhook = ScriptedWebhook([])
@@ -830,7 +838,7 @@ def test_phase2_temporarily_unavailable_during_preload_posts_separately_once_ver
         first.fetcher = _Fetcher(available={GI_VIDEO})
         first.webhook = ScriptedWebhook([], [SendResult(True, 200, "pre-msg")])
         _run(first)
-        assert _gallery_urls(first.webhook.sends[0]) == [GI_VIDEO] and "phase2" not in _vstate(first)
+        assert _gallery_urls(first.webhook.sends[0]) == [GI_VIDEO] and "phase2" not in _vstate(first, "zzz", "7.2")
         first.state.save()
         retry = _phase2_ctx(path, GI_PRE + 120, observed)
         retry.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-msg")])
@@ -873,12 +881,12 @@ def test_phase2_http_5xx_stops_and_persists_hold():
         session = Session()
         ctx.webhook = WebhookClient(session, dry_run=False)
         _run(ctx)
-        assert session.calls == 1 and _vstate(ctx)["phase2"]["status"] == "ambiguous"
+        assert session.calls == 1 and _vstate(ctx, "zzz", "7.2")["phase2"]["status"] == "ambiguous"
         ctx.state.save()
         retry = _phase2_ctx(path, observed + 120, observed)
         retry.webhook = WebhookClient(session, dry_run=False)
         _run(retry)
-        assert session.calls == 1 and _vstate(retry)["phase2"]["status"] == "ambiguous"
+        assert session.calls == 1 and _vstate(retry, "zzz", "7.2")["phase2"]["status"] == "ambiguous"
 
 
 def test_later_phase2_never_duplicates_either_milestone_media():
@@ -1915,71 +1923,210 @@ def test_endfield_observed_background_silently_upgrades_real_runner_card():
         assert "phase2" not in rec  # a rotating unversioned slot is not phase evidence
 
 
-def test_observed_background_current_version_and_safety_guards():
+def test_zzz_observed_background_guards_and_silent_delivery():
     import copy
 
-    from gamexpress.sources import nte_launcher
-
-    start = 1800000000
-    first = start + 20 * 86400
-    digest = "b" * 64
-    url = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v=" + digest[:8]
-    assert nte_launcher.valid_video(url, digest)
-    plans = {"1.6": {"maint_start_ts": start, "maint_provenance": "official"}}
-    record = {"seeded_at": start - 100, "versions": {"1.6": {"maintenance": {"status": "posted"}}},
-              "nte_background": {"video": url, "sha256": digest, "first_seen": first,
-                                 "previous_seen": first - 3600, "reused": False}}
-    assert maintenance._observed_background_version(GAMES["nte"], record, plans, first)[0] == "1.6"
-    for changes in ({"previous_seen": 0}, {"previous_seen": first - 49 * 3600}, {"reused": True},
-                    {"owner": "1.6"}, {"sha256": "bad"}):
-        bad = copy.deepcopy(record)
-        bad["nte_background"].update(changes)
-        assert maintenance._observed_background_version(GAMES["nte"], bad, plans, first) is None
-    assert maintenance._observed_background_version(GAMES["nte"], record, plans, first + 13 * 3600) is None
-    assert maintenance._observed_background_version(GAMES["nte"], record, {**plans, "1.7": {
-        "maint_start_ts": first + 86400, "maint_provenance": "official"}}, first) is None
-    assert maintenance._observed_background_version(GAMES["nte"], record, {**plans, "1.7": plans["1.6"]}, first) is None
-    assert maintenance._observed_background_version(GAMES["nte"], record, {"1.6": {
-        **plans["1.6"], "timing_hold": 1}}, first) is None
-    bad = copy.deepcopy(record)
-    bad["versions"]["1.6"]["maintenance"]["status"] = "seeded"
-    assert maintenance._observed_background_version(GAMES["nte"], bad, plans, first) is None
-
-
-def test_observed_background_sends_once_is_silent_verified_and_survives_peer_merge():
-    start = 1800000000
-    first = start + 20 * 86400
-    digest = "b" * 64
-    url = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v=" + digest[:8]
-    plans = {"1.6": {"maint_start_ts": start, "maint_provenance": "official"}}
+    start, first = 1800000000, 1800000000 + 20 * 86400
+    old = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/10/19/old.webm"
+    video = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/09/new.webm"
+    plans = {"3.3": {"maint_start_ts": start, "maint_provenance": "official"}}
     with tempfile.TemporaryDirectory() as tmp:
         ctx = make_ctx(Path(tmp) / "state.json", now=first, ONLY="maintenance")
-        record = ctx.state.maintenance_record("nte")
-        record.update(seeded_at=start - 100, versions={"1.6": {"maintenance": {"status": "posted"}}},
-                      nte_background={"video": url, "sha256": digest, "first_seen": first,
-                                      "previous_seen": first - 3600})
+        record = ctx.state.maintenance_record("zzz")
+        record.update(seeded_at=start - 100, versions={"3.3": {"maintenance": {
+            "status": "posted", "media_url": old}}})
+        assert maintenance._zzz_background_observation(record, [{"video": old}], first - 60)
+        assert not maintenance._observed_background_version(GAMES["zzz"], record, plans, first - 60)
+        assert maintenance._zzz_background_observation(record, [{"video": video}], first)
+        assert maintenance._observed_background_version(GAMES["zzz"], record, plans, first)[0] == "3.3"
+        for changes in ({"previous_seen": 0}, {"previous_seen": first - 49 * 3600},
+                        {"locator": "https://invalid.test/new.webm"}):
+            bad = copy.deepcopy(record)
+            bad["zzz_background"].update(changes)
+            assert maintenance._observed_background_version(GAMES["zzz"], bad, plans, first) is None
+        assert maintenance._observed_background_version(GAMES["zzz"], record, plans, first + 13 * 3600) is None
+        assert maintenance._observed_background_version(GAMES["zzz"], record, {**plans, "3.4": {
+            "maint_start_ts": first + 86400, "maint_provenance": "official"}}, first) is None
+        assert maintenance._observed_background_version(GAMES["nte"], record, plans, first) is None
         ctx.fetcher = _Fetcher()
-        ctx.fetcher.verify_nte_feed_video = AsyncMock(return_value=False)
         ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "msg")])
-        asyncio.run(maintenance._send_observed_background(ctx, GAMES["nte"], record, plans, HOOK,
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["zzz"], record, plans, HOOK,
                                                          ephemeral=False, verified_cache={}))
         assert not ctx.webhook.sends
-        ctx.fetcher.verify_nte_feed_video = AsyncMock(return_value=True)
-        asyncio.run(maintenance._send_observed_background(ctx, GAMES["nte"], record, plans, HOOK,
+        ctx.fetcher.available.add(video)
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["zzz"], record, plans, HOOK,
                                                          ephemeral=False, verified_cache={}))
-        assert len(ctx.webhook.sends) == 1
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
         payload = ctx.webhook.sends[0]
-        assert _gallery_urls(payload) == [url] and payload["allowed_mentions"] == {"parse": []}
-        assert "Phase 2 Dynamic Background" in _flat(payload)
-        assert "Phase 2 inferred from a launcher change" in _flat(payload)
-        assert "version inferred from timing, not officially confirmed" in _flat(payload)
-        asyncio.run(maintenance._send_observed_background(ctx, GAMES["nte"], record, plans, HOOK,
+        assert _gallery_urls(payload) == [video] and payload["allowed_mentions"] == {"parse": []}
+        assert "Phase 2 Dynamic Background" in _flat(payload) and "Phase 2 inferred" in _flat(payload)
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["zzz"], record, plans, HOOK,
                                                          ephemeral=False, verified_cache={}))
         assert len(ctx.webhook.sends) == 1
         peer = type(ctx.state).load(Path(tmp) / "state.json")
         fresh = type(ctx.state).load(Path(tmp) / "fresh.json")
         fresh.merge_peer(peer.data, include_maintenance=True)
-        assert fresh.maintenance_record("nte")["observed_background_posts"] == record["observed_background_posts"]
+        assert fresh.maintenance_record("zzz")["observed_background_posts"] == record["observed_background_posts"]
+
+
+
+def test_zzz_multiple_new_assets_prioritize_one_video_and_remember_snapshot():
+    first = 1800000000
+    base = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/09/"
+    record = {}
+    assert maintenance._zzz_background_observation(record, [{"background": base + "old.webp"}], first)
+    assert maintenance._zzz_background_observation(record, [
+        {"background": base + "old.webp"}, {"background": base + "new.webp"},
+        {"video": base + "new.webm"}], first + 60)
+    assert record["zzz_background"]["video"] == base + "new.webm"
+    assert len(record["zzz_background"]["seen"]) == 3
+    assert not maintenance._zzz_background_observation(record, [
+        {"background": base + "old.webp"}, {"background": base + "new.webp"},
+        {"video": base + "new.webm"}], first + 120)
+
+
+def test_zzz_detects_changed_image_with_unchanged_video_and_migrates_legacy_seen():
+    first = 1800000000
+    base = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/09/"
+    video, old, new = base + "same.webm", base + "old.webp", base + "new.webp"
+    record = {"zzz_background": {"seen": [video], "last_seen": first}}
+    assert maintenance._zzz_background_observation(record, [{"video": video, "background": old}], first + 60)
+    assert record["zzz_background"]["image_tracking"]
+    assert "first_seen" not in record["zzz_background"]  # migration silently seeds paired artwork
+    assert maintenance._zzz_background_observation(record, [{"video": video, "background": new}], first + 120)
+    assert record["zzz_background"]["video"] == ""
+    assert record["zzz_background"]["image"] == new
+    assert not maintenance._zzz_background_observation(record, [{"video": video, "background": new}], first + 180)
+
+
+def test_zzz_mid_update_launcher_changes_post_new_card_without_editing_first():
+    start, first = 1800000000, 1800000000 + 20 * 86400
+    old = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/10/19/d9666bfb6df441d244dc24dfdfac5a58_8954332136235293402.webm"
+    new = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/09/e4949966c2e5037c4faf887cb29abb15_626007086342027565.webm"
+    old_image = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/10/19/7fed3cc9957dc9d9ee124489ca986432_2474341198014569023.webp"
+    new_image = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/09/ec930c54619b8284230739491e6fdc0a_8103163892211065846.webp"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, now=first, ONLY="maintenance", MAINTENANCE_GAMES="zzz",
+                       DISCORD_WEBHOOK_MAINTENANCE_ZZZ=HOOK)
+        ctx.games, ctx.items["zzz"] = [GAMES["zzz"]], []
+        ctx.versions["zzz"] = {"live": "3.3", "pre": ""}
+        ctx.state.schedule_records("zzz")["3.3"] = {
+            "status": "posted", "data": {"version": "3.3", "maint_start_ts": start},
+            "prov": {"maint_start_ts": [50, 1]}}
+        record = ctx.state.maintenance_record("zzz")
+        record.update(seeded_at=start - 1000, versions={"3.3": {"maintenance": {
+            "status": "posted", "posted_at": start, "ts": start, "message_id": "old", "media_url": old,
+            "media_tier": 1}}})
+        ctx.fetcher = _Fetcher(available={old, new})
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-two")])
+        gid = GAMES["zzz"].launcher["game_id"]
+        # Pairing and poll timing are simulated; the archive corroborates filenames,
+        # not this reconstructed API response or phase association.
+        _run(ctx, {gid: [{"video": old, "background": old_image}]})
+        assert not ctx.webhook.sends and not ctx.webhook.edits
+        ctx.now += 60
+        _run(ctx, {gid: [{"video": new, "background": new_image}]})
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
+        assert _gallery_urls(ctx.webhook.sends[0]) == [new]
+        assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        assert record["versions"]["3.3"]["maintenance"]["media_url"] == old
+        ctx.state = type(ctx.state).load(path)
+        _run(ctx, {gid: [{"video": new, "background": new_image}]})
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
+
+
+def test_zzz_detected_still_image_fallback_is_separate():
+    start, first = 1800000000, 1800000000 + 20 * 86400
+    old = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/10/19/old.webp"
+    new = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/09/ec930c54619b8284230739491e6fdc0a_8103163892211065846.webp"
+    plans = {"3.3": {"maint_start_ts": start, "maint_provenance": "official"}}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=first, ONLY="maintenance")
+        record = ctx.state.maintenance_record("zzz")
+        record.update(seeded_at=start - 1, versions={"3.3": {"maintenance": {"status": "posted", "media_url": old}}})
+        assert maintenance._zzz_background_observation(record, [{"background": old}], first - 60)
+        assert maintenance._zzz_background_observation(record, [{"background": new}], first)
+        ctx.fetcher = _Fetcher(available={new})
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-two")])
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["zzz"], record, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
+        assert _gallery_urls(ctx.webhook.sends[0]) == [new]
+        assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
+
+
+def test_endfield_archived_snapshots_replay_hash_alias_and_identified_video_change():
+    # Public archive at e0dc312f79aceac4644f822f4cfd8a3643b65e3d; timings below
+    # simulate an active poll, not the sparse archive's observation intervals.
+    snapshots = json.loads((ROOT / "tests/fixtures/launcher/endfield_archive_snapshots.json").read_text())
+    rows = [launcher_mod.parse_gryphline_main_background(row["rsp"]) for row in snapshots]
+    assert rows[0]["image"] != rows[1]["image"]
+    assert rows[0]["image_md5"] == rows[1]["image_md5"] == "31e4e9b08bfd50566e02c95ec76b39f6"
+    record = {}
+    now = 1800000000
+    assert maintenance._endfield_background_observation(record, rows[0], now)
+    assert maintenance._endfield_background_observation(record, rows[1], now + 60)
+    assert record["endfield_background"]["first_seen"] == now  # no new event
+    assert record["endfield_background"]["snapshot_image"] == rows[1]["image"]
+    assert not maintenance._endfield_background_observation(record, rows[1], now + 120)
+    assert rows[2]["image"] == rows[3]["image"]
+    assert rows[2]["video"].endswith("96b543cae04aaf6fe69e795c86602536.mp4")
+    assert rows[3]["video"].endswith("3e785e7fd09b13750d20b4c2e2f1fda0.mp4")
+    start = now - 20 * 86400
+    version = "name:Sanctuary of Ink"
+    plans = {version: {"maint_start_ts": start, "maint_provenance": "official"}}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=now, ONLY="maintenance")
+        rec = ctx.state.maintenance_record("endfield")
+        rec.update(seeded_at=start - 10, versions={version: {"maintenance": {
+            "status": "posted", "media_url": rows[2]["video"], "media_tier": 1}}})
+        assert maintenance._endfield_background_observation(rec, rows[2], now - 60)
+        assert maintenance._endfield_background_observation(rec, rows[3], now)
+        ctx.fetcher = _Fetcher(available={rows[3]["video"]})
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-two")])
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], rec, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
+        assert _gallery_urls(ctx.webhook.sends[0]) == [rows[3]["video"]]
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        assert rec["versions"][version]["maintenance"]["media_url"] == rows[2]["video"]
+        ctx.state = type(ctx.state).load(Path(tmp) / "state.json")
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"],
+                    ctx.state.maintenance_record("endfield"), plans, HOOK, ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1
+
+
+def test_endfield_new_image_with_unchanged_video_posts_once_separately():
+    start, now = 1800000000, 1800000000 + 20 * 86400
+    base = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/"
+    video = base + "aa/bb/" + "aabb" + "1" * 28 + ".mp4"
+    old = base + "cc/dd/" + "ccdd" + "2" * 28 + ".webp"
+    new = base + "ee/ff/" + "eeff" + "3" * 28 + ".webp"
+    version = "name:Sanctuary of Ink"
+    plans = {version: {"maint_start_ts": start, "maint_provenance": "official"}}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=now, ONLY="maintenance")
+        record = ctx.state.maintenance_record("endfield")
+        record.update(seeded_at=start - 100, versions={version: {"maintenance": {
+            "status": "posted", "media_url": video, "media_tier": 1}}})
+        assert maintenance._endfield_background_observation(record, {"video": video, "image": old}, now - 60)
+        assert maintenance._endfield_background_observation(record, {"video": video, "image": new}, now)
+        assert record["endfield_background"]["video"] == ""
+        ctx.fetcher = _Fetcher(available={new})
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-two")])
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], record, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
+        assert _gallery_urls(ctx.webhook.sends[0]) == [new]
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        assert not maintenance._endfield_background_observation(record, {"video": video, "image": new}, now + 1)
+        asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], record, plans, HOOK,
+                                                         ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1
+        assert maintenance._endfield_background_observation(record, {"video": video, "image": old}, now + 2)
+        assert record["endfield_background"]["reused"]
 
 
 def test_endfield_observed_background_inference_and_ambiguous_replay_hold():
@@ -2046,12 +2193,10 @@ def test_nte_mid_update_change_runs_through_maintenance_planner_once():
         assert not ctx.webhook.sends
         ctx.fetcher.digest, ctx.now = b, first + 60
         asyncio.run(maintenance.run(ctx))
-        assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == [base + b[:8]]
-        assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
-        assert "Phase 2 inferred from a launcher change" in _flat(ctx.webhook.sends[0])
+        assert not ctx.webhook.sends  # NTE does not participate in phase-two detection
         ctx.state = type(ctx.state).load(path)
         asyncio.run(maintenance.run(ctx))
-        assert len(ctx.webhook.sends) == 1
+        assert not ctx.webhook.sends
 
 
 if __name__ == "__main__":
