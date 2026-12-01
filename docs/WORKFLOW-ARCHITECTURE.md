@@ -255,15 +255,24 @@ protected state. This is preparation, not a completed scheduler cutover.
    reconciliation was denied **403 Resource not accessible by integration** before
    creating a commit. Verified state blob remained
    `8ace3f914a2d41a6c57d1ed8b66c277750af17bb` and production head remained unchanged.
-   **No state correction or hold release has occurred.** The prepared owner file
-   preserves that hold while adding only the reviewed `news.zzz` delta to current
-   state. Owner must replace the existing `state/state.json` (not upload a second
-   ledger), then have its committed diff/current remote independently checked.
-   With writers still paused, use the existing attended recovery workflow's
-   `release-monitor-hold` mode, exact current HEAD signature, article/run token
-   `46607544026:1`, `RELEASE_SHARED_MONITOR_HOLD`, and both attestations. The required
-   `source` field is ignored for this global mode. Stop on any race or mismatch;
-   never send/retry Discord or overwrite later state to clear an annotation.
+   The owner then committed the reviewed ordinary-state correction in
+   **284b9f4e36dbdec866f5e455e2e3d43bc3a1039c** (only `state/state.json` changed).
+   Independently verified byte-for-byte file SHA-256
+   `2faa3a9ff65b7d37b9e68f3f3b89d843cbbcc7eb5b292a44da15b29932f165cc`, strict
+   shared-state validity, unchanged candidate records and no candidate partials.
+   The owner dispatched existing attended recovery with exact current HEAD,
+   `release-monitor-hold`, token `46607544026:1`, confirmation and both attestations.
+   **46614909027 attempt 1 succeeded**, releasing the hold in
+   **02c89600caec2f2e7a13d8efba55ca99df3437ae**. The owner supplied its original
+   log as `Candidate news recovery (attended) #9.txt`; it reports release without
+   Discord sends. Remote state at **b6fb031be3b83e48c9c9ea9ebbfec24f8af37867**
+   compared equal to the reviewed correction with **only** the exact hold removed:
+   state blob `7f7399438bda1aac6aee2cba09c2dc43cb8393b6`, SHA-256
+   `428b72231069fa7978ad383d141732f56120f7552d3a10e7d9a96365a1156fd7`.
+   All ordinary/candidate records, including confirmed ZZZ message ID, remain.
+   This resolves the reviewed hold, not live acceptance of the replacement.
+   Cron stays owner-paused for deployment/cutover. Do not reuse these one-time
+   recovery inputs or rerun old failures; stop/re-review on any new mismatch.
 4. Only after reconciliation, merge checked replacement preparation with writers
    paused, verify production sync (including diagnostic deletion, old endpoint and
    unchanged protected state), and inspect the new workflow's first attempt. Any
