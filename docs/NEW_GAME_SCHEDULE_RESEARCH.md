@@ -811,3 +811,39 @@ preflights do not verify how the cards render or play in a user's client; operat
 needed. Its permanent lock `tools/dedicated_channel_rehearsal_lock.json` is claimed by this run;
 never reset or reuse it. This does not test production-repository secret values, prove real source
 completeness or redemption, or constitute live activation.
+
+### Source-backed dedicated-channel rehearsal
+
+[Run 46573336177](https://github.com/uesu/Game-Express/actions/runs/46573336177) fetched public
+sources afresh, verified the development webhook channel metadata, permanently claimed the new
+`tools/live_dedicated_delivery_lock.json`, and confirmed 17 **labelled, no-ping test posts** to the
+NTE, Endfield and shared schedule channels. It used disposable state and never accessed production
+state. This was a new one-shot lock, not a reset of an earlier claim. Never reuse or reset it.
+
+* Nine were rendered source-data examples: primary and mirrored schedule/update cards for each
+  game, one maintenance card per game, one tracker-code test card per game, and an explicitly
+  historical Endfield later-background example. The code cards deliberately include both tracker
+  active-labelled and expired-labelled examples for testing; the tracker status was not independently
+  verified and this manual display does **not** change the production no-auto-expiry behavior.
+* Four were primary/mirror posts by the **actual schedule planner**, replaying fetched official
+  NTE 1.5 and unnumbered Endfield program announcements with synthetic time and isolated state;
+  replay added no posts or edits. The Endfield reveal does not establish a numeric update version.
+* Four were posts by the **actual Feature 4 planner**, using preflighted reviewed NTE 1.5 and
+  Endfield 1.6/1.7 media, with synthetic preload/observation times and isolated state; replay added
+  none. Preflight is not proof that video plays in Discord. The source notice says Endfield
+  pre-download was available but did not provide its starting instant; NTE 1.5 has no established
+  preload start. The artificial preload times are explicitly labelled on the test cards.
+
+The source-backed dry run [46573168434](https://github.com/uesu/Game-Express/actions/runs/46573168434)
+ran the same planners and validated 17 payloads using a fake transport before the send. The
+actual send's Discord results confirm acceptance, not client rendering or playback. The guarded
+code poster's baseline, admission, disagreement and deduplication paths were tested in earlier
+synthetic rehearsals; the tracker examples in this run were rendered manually, not posted through
+that admission gate, and no code was redeemed. There was no current Endfield later-background change
+proved by this test and no new ZZZ channel send. Production secret destinations, initial production
+state, attended first run and deployment are still unverified.
+
+At this rehearsal the runner clock was December 1 while the stated session date was November 27;
+therefore “active”, “expired” and “current” in live tracker snapshots are source labels observed under
+that runner clock, not independently established as of the session date. These historical examples
+are not forecasts. Neither these tests nor bounded media checks can guarantee future operation.
