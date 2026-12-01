@@ -3091,6 +3091,18 @@ def test_nte_standalone_numeric_launch_collision_and_conflict_never_double_send(
         asyncio.run(maintenance.run(conflicted))
         assert not conflicted.webhook.sends and not conflicted.errors
         assert conflicted.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["hold"]
+        # A numbered launch at a different hour on the same day is a conflict,
+        # not proof that two independent maintenance windows should be sent.
+        shifted_launch = replace(launch, text=launch.text.replace("06:00", "07:00"),
+                                 reference_ts=launch.reference_ts + 86400)
+        conflict2 = make_ctx(Path(tmp) / "conflict2.json", items={"nte": [notice, shifted_launch]},
+                             now=start + 3700, **opts)
+        conflict2.games = [GAMES["nte"]]
+        conflict2.state.maintenance_record("nte")["seeded_at"] = start - 3600
+        conflict2.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="should-not-send")])
+        asyncio.run(maintenance.run(conflict2))
+        assert not conflict2.webhook.sends and not conflict2.errors
+        assert conflict2.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["hold"]
 
 
 def test_nte_standalone_peer_conflict_and_interrupted_intent_are_held():

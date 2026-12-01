@@ -335,7 +335,13 @@ class State:
                     if isinstance(peer_events, dict):
                         events = _as_dict_slot(mine, "nte_events")
                         for event_id, src in peer_events.items():
-                            if not isinstance(event_id, str) or not isinstance(src, dict):
+                            if (not isinstance(event_id, str) or not isinstance(src, dict)
+                                    or type(src.get("start_ts")) is not int or type(src.get("end_ts")) is not int
+                                    or not 1_000_000_000 <= src["start_ts"] <= 4_102_444_800
+                                    or not 0 < src["end_ts"] - src["start_ts"] <= 24 * 3600
+                                    or not isinstance(src.get("urls"), list)
+                                    or not all(isinstance(u, str) for u in src["urls"])
+                                    or src.get("status") not in (None, "seeded", "versioned", "posted", "posting", "ambiguous")):
                                 continue
                             dst = events.get(event_id)
                             if not isinstance(dst, dict):
@@ -357,7 +363,8 @@ class State:
                                 dst["urls"] = sorted(set(own_urls + urls))
                             priority = {"seeded": 1, "versioned": 1, "posted": 2, "posting": 3, "ambiguous": 3}
                             source_status = src.get("status")
-                            if priority.get(source_status, 0) > priority.get(dst.get("status"), 0):
+                            own_status = dst.get("status")
+                            if priority.get(source_status, 0) > priority.get(own_status if isinstance(own_status, str) else None, 0):
                                 dst["status"] = "ambiguous" if source_status == "posting" else source_status
                                 for field in ("posted_at", "message_id", "media_url", "version"):
                                     if field in src:

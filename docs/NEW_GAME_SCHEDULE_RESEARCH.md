@@ -1011,10 +1011,10 @@ social-item path. That was corrected without touching production state.
 
 [Live NTE/Endfield discovery 46627787311](https://github.com/uesu/Game-Express/actions/runs/46627787311)
 found the current [NTE December 2 maintenance notice](https://nte.perfectworld.com/en/article/news/gamebroad/20261130/265298.html),
-with scheduled 06:00–11:00 UTC+8 and an explicit early/late caveat. The current planner did not
+with scheduled 06:00–11:00 UTC+8 and an explicit early/late caveat. At that probe the planner did not
 associate it with a new version: it intentionally avoids overwriting a previous launch's
-maintenance with an unnumbered mid-version notice. This is a **real missing standalone maintenance
-coverage gap**, not evidence the servers are live or that a message was delivered. Do not guess a
+maintenance with an unnumbered mid-version notice. At that time there was a **standalone maintenance
+coverage gap**; this was not evidence the servers were live or that a message was delivered. Do not guess a
 version identity or convert the scheduled end to observed reopening. Endfield's named current
 update was extracted; current code sources disagreed on ENDFIELDSTEAM and several NTE sources were
 unavailable, so source claims do not prove redemption.
@@ -1022,7 +1022,7 @@ unavailable, so source claims do not prove redemption.
 **Still not a full test or merge-ready sign-off:** the new runs above were read-only or used fake
 transport. Missing inspection coverage includes actual dedicated-channel delivery and media
 playback for ZZZ 3.4 and older versions, actual code-gate channel posts, standalone NTE
-mid-version maintenance handling, additional current/older NTE/Endfield milestones and all
+mid-version dedicated delivery, additional current/older NTE/Endfield milestones and all
 other requested feature paths. Historical media attribution and actual reopening need their own
 source evidence. The reviewed-main-only secret-bearing delivery boundary must not be silently
 bypassed to manufacture a passing test; any new test channel delivery needs a reviewed secure,
@@ -1034,10 +1034,19 @@ The existing launch guard remains in place. An experimental date-keyed standalon
 **not retained**: local, isolated probes showed that a postponement could leave the old persisted
 window active, and a notice revised to a different calendar day could produce a second identity.
 Neither probe sent a Discord message. Duplicated publisher articles and source outages make a
-simple timestamp or date key insufficient to establish correction identity. The next implementation
-must reconcile article aliases and date moves, persist cancellation/conflict holds across restarts and
-peer merges, and test replay, ambiguous delivery, expiry, late corrections and pruning before it is
-safe to enable. It must also keep numbered launch records untouched and require independent evidence
-of actual reopening. `test_nte_midversion_postponement_and_reschedule_do_not_replace_launch`
+simple timestamp or date key insufficient to establish correction identity. The replacement
+implementation uses a separate event ledger with source aliases and sticky holds for conflicting or
+moved windows and postponements. It preserves holds and ambiguous delivery through peer merges and
+does not overwrite numbered launch timing. Holds are deliberately not automatically cleared: a
+correction requires reconciliation, and a scheduled end is not evidence of actual reopening. `test_nte_midversion_postponement_and_reschedule_do_not_replace_launch`
 checks only the existing launch-protection behavior; it does **not** implement or test delivery of a
 standalone maintenance event.
+
+
+[Read-only NTE event rehearsal 46636134886](https://github.com/uesu/Game-Express/actions/runs/46636134886)
+retrieved both official December 2 articles through the real listing/detail readers. The actual
+standalone maintenance planner produced one fake-transport card with one publisher image at a
+simulated milestone clock; replay, including a source outage, produced no extra send or edit.
+The card labels the end as scheduled, and no Servers Live post was asserted. This was **not**
+a Discord delivery or playback inspection. Cancellation and ambiguous corrections are held,
+not automatically reconciled; independent live evidence is still needed for reopening.

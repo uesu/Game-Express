@@ -1994,8 +1994,19 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
         start, end = event.get("start_ts"), event.get("end_ts")
         if type(start) is not int or type(end) is not int or not 0 < end - start <= 24 * 3600:
             continue
-        matches = [(v, p) for v, p in plans.items() if version_key(v) != (0, 0)
-                   and p.get("maint_provenance") == "official" and p.get("maint_start_ts") == start]
+        same_day = [(v, p) for v, p in plans.items() if version_key(v) != (0, 0)
+                    and p.get("maint_provenance") == "official" and type(p.get("maint_start_ts")) is int
+                    and schedule.TS_MIN <= p["maint_start_ts"] <= schedule.TS_MAX
+                    and nte_maintenance._key(p["maint_start_ts"]) == nte_maintenance._key(start)]
+        matches = [(v, p) for v, p in same_day if p["maint_start_ts"] == start]
+        # Two sources identifying different windows on the same publisher day
+        # cannot safely be sent as separate versioned and standalone milestones.
+        if len(matches) != len(same_day) or any(
+                p.get("maint_end_ts") is not None and p["maint_end_ts"] != end for _, p in matches):
+            event["hold"] = True
+            changed = True
+            for _, plan in same_day:
+                plan["nte_event_suppressed"] = True
         status = event.get("status")
         if status == "posting":
             event["status"] = status = "ambiguous"

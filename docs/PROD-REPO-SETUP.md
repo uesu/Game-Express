@@ -123,7 +123,7 @@ gamexpress/                      the whole package, including sources/ (no fixed
   __init__.py  __main__.py  benchmark.py  cards.py  codeposter.py  config.py
   candidate_news_catchup.py  candidate_news_checkpoint.py  candidate_news_delivery.py  candidate_news_recovery.py
   candidate_news_runner.py  day_news_candidate.py  discord.py  news_animation.py
-  http.py  maintenance.py  media.py  models.py  news_timestamps.py  preview_html.py
+  http.py  maintenance.py  media.py  models.py  news_timestamps.py  nte_maintenance.py  preview_html.py
   runner.py  samples.py  schedule.py  state.py  textutil.py  timeparse.py
   sources/__init__.py  banner_search.py  bannerfeed.py  calendarfeed.py  codes.py
           countdown.py  endfield.py  gachawiki.py  hoyolab.py  kuro.py  launcher.py  newspage.py
@@ -227,8 +227,8 @@ cp -r --parents \
   /tmp/prod/
 
 find /tmp/prod -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null
-find /tmp/prod -type f | wc -l     # expect 61 (59 runtime + 2 policy files)
-                                  # 63 if you also copied the two python-bump files
+find /tmp/prod -type f | wc -l     # expect 62 (60 runtime + 2 policy files)
+                                  # 64 if you also copied the two python-bump files
 ```
 
 **Don't trust that number on its own — verify the package instead.** The count goes stale the
