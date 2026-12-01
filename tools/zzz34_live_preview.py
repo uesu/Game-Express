@@ -109,7 +109,7 @@ async def observe():
             raise ValueError("notice extraction failed")
         settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "zzz",
                                   "DISCORD_WEBHOOK_MAINTENANCE_ZZZ": ROUTE})
-        async def scenario(clock):
+        async def scenario(clocks):
             boundary = FakeDiscord()
             with tempfile.TemporaryDirectory(prefix="zzz34-live-preview-") as tmp:
                 path = Path(tmp) / "state.json"
@@ -119,7 +119,7 @@ async def observe():
                                                            "prov": {k: [50, notice.published_ts] for k in fields}}
                 state.maintenance_record("zzz")["seeded_at"] = pre - 1
                 state.save()
-                async def step():
+                async def step(clock):
                     ctx = Ctx(settings=settings, games=[game], state=State.load(path), fetcher=fetcher,
                               webhook=boundary, x=None, code_sources=None, now=clock, overrides={},
                               versions={"zzz": version}, items={"zzz": [notice]})
@@ -127,17 +127,22 @@ async def observe():
                     if ctx.errors or ctx.warnings:
                         raise ValueError("planner reported error or warning")
                     ctx.state.save()
-                await step()
-                sent, edits = len(boundary.sent), len(boundary.edits)
-                await step()
-                if len(boundary.sent) != sent or len(boundary.edits) != edits:
-                    raise ValueError("replay unexpectedly changed a card")
-                media = sorted(set().union(*(payload_media_urls(p) for p in boundary.sent)))
-                return boundary.sent, {"fake_posts": sent, "edits": edits,
-                    "uses_provided_media": {name: url in media for name, url in CANDIDATES.items()},
-                    "media_count": len(media), "replay_extra_posts": 0, "replay_extra_edits": 0}
+                milestones = []
+                for clock in clocks:
+                    prior_posts, prior_edits = len(boundary.sent), len(boundary.edits)
+                    await step(clock)
+                    sent, edits = len(boundary.sent), len(boundary.edits)
+                    new_posts = boundary.sent[prior_posts:sent]
+                    media = set().union(*(payload_media_urls(p) for p in new_posts))
+                    await step(clock)
+                    if len(boundary.sent) != sent or len(boundary.edits) != edits:
+                        raise ValueError("replay unexpectedly changed a card")
+                    milestones.append({"fake_posts": len(new_posts), "edits": edits - prior_edits,
+                        "uses_provided_media": {name: url in media for name, url in CANDIDATES.items()},
+                        "media_count": len(media), "replay_extra_posts": 0, "replay_extra_edits": 0})
+                return boundary.sent, milestones
 
-        current_posts, current = await scenario(now)
+        current_posts, (current,) = await scenario([now])
         emit("ZZZ 3.4 planner actual-clock", {**current, "elapsed_seconds_since_preload": now - pre,
              "active_window_seconds": maintenance.ACTIVE_WINDOW_S})
         # The planner deliberately does not backfill a milestone after its bounded window.
@@ -146,12 +151,14 @@ async def observe():
         simulated = max(pre + 60, notice.published_ts + 1)
         if simulated - pre > maintenance.ACTIVE_WINDOW_S or simulated >= start:
             raise ValueError("official publication outside simulated preload delivery window")
-        replay_posts, replay = await scenario(simulated)
-        emit("ZZZ 3.4 planner event-time replay", {**replay, "clock": "simulated",
-             "launcher_media": "observed at probe time, not proven at replay time", "discord_calls": 0,
-             "state": "temporary", "server_live_asserted": False})
-        if len(replay_posts) != 1 or "Pre-Load Started" not in json.dumps(replay_posts[0]):
-            raise ValueError("expected one simulated-event-time preload card")
+        replay_posts, milestones = await scenario([simulated, start + 60])
+        emit("ZZZ 3.4 planner event-time replay", {"preload": milestones[0], "maintenance": milestones[1],
+             "clock": "simulated", "launcher_media": "observed at probe time, not proven at replay time",
+             "discord_calls": 0, "state": "temporary", "server_live_asserted": False})
+        if (len(replay_posts) != 2 or "Pre-Load Started" not in json.dumps(replay_posts[0])
+                or "Maintenance Started" not in json.dumps(replay_posts[1])
+                or "Servers Live" in json.dumps(replay_posts)):
+            raise ValueError("expected one preload and one maintenance card, but no reopening")
 
 
 def self_test():
