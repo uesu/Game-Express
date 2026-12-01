@@ -724,6 +724,7 @@ def maintenance_payload(
     estimate_source: str = "",
     observed: bool = False,
     media_inferred: bool = False,
+    scheduled_end: bool = False,
 ) -> dict:
     """Build a Pre-Load Started, Maintenance Started or Servers Live Components V2 payload.
 
@@ -771,6 +772,8 @@ def maintenance_payload(
         )
     else:
         timing = f"※ **Date Time:** <t:{int(start_ts)}:f> {MAINT_GEAR_EMOJI}"
+    if scheduled_end and kind == "maintenance" and end_ts is not None:
+        timing += "\n-# Scheduled end; actual reopening may be earlier or later"
     if observed and kind == "live":
         timing += "\n-# Detected from the game's maintenance status — official completion notice not yet published"
     elif observed:

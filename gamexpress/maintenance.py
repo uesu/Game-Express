@@ -47,7 +47,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
-from . import schedule
+from . import nte_maintenance, schedule
 from .cards import maintenance_payload, safe_url
 from .config import CONFIG_DIR, Game
 from .discord import webhook_fingerprint
@@ -1982,6 +1982,79 @@ async def run(ctx) -> None:
             ctx.errors.append(f"{game.short} maintenance failed: {exc}")
 
 
+async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, verified_cache):
+    """Deliver distinct official NTE maintenance events without inventing a version."""
+    changed = nte_maintenance.observe(record, ctx.items.get("nte", []), ctx.now)
+    events = record["nte_events"]
+    seeded_at = ctx.now if "seeded_at" not in record or record.get("paused") else int(record["seeded_at"])
+    record.setdefault("route", fp)
+    for key, event in sorted(events.items()):
+        if not isinstance(event, dict):
+            raise ValueError("invalid NTE event")
+        start, end = event.get("start_ts"), event.get("end_ts")
+        if type(start) is not int or type(end) is not int or not 0 < end - start <= 24 * 3600:
+            continue
+        matches = [(v, p) for v, p in plans.items() if version_key(v) != (0, 0)
+                   and p.get("maint_provenance") == "official" and p.get("maint_start_ts") == start]
+        status = event.get("status")
+        if status == "posting":
+            event["status"] = status = "ambiguous"
+            changed = True
+        if len(matches) > 1 or (status == "versioned" and matches and event.get("version") != matches[0][0]):
+            event["hold"] = True
+            changed = True
+        if event.get("hold") or status in ("posted", "ambiguous", "seeded"):
+            # Skip milestone handling entirely: clearing planned end times would
+            # mistakenly PATCH an already-posted version card to remove its end.
+            for _, plan in matches:
+                plan["nte_event_suppressed"] = True
+        elif matches and status != "versioned":
+            # A numbered launch owns this exact window. Preserve that ownership
+            # across replays rather than suppressing the version on the next run.
+            event["status"] = status = "versioned"
+            event["version"] = matches[0][0]
+            changed = True
+        if event.get("hold"):
+            ctx.warnings.append(f"{game.short} maintenance event {key}: conflicting or postponed notice; held")
+            continue
+        if status in ("posted", "ambiguous", "seeded", "versioned"):
+            continue
+        if start <= seeded_at:
+            event["status"] = "seeded"
+            changed = True
+            continue
+        if not seeded_at < start <= ctx.now or ctx.now - start > ACTIVE_WINDOW_S:
+            continue
+        media = None
+        for url in event.get("images") or []:
+            if isinstance(url, str) and not _is_video_url(url) and await _verify_url(ctx.fetcher, url, ctx.now, cache=verified_cache):
+                media = url
+                break
+        payload = maintenance_payload(game, "Maintenance " + key, "maintenance", start_ts=start, end_ts=end,
+                                      ping=ctx.settings.ping("maintenance", game.key), media_url=media,
+                                      scheduled_end=True)
+        # A crash or unknown outcome after intent is written is never retried.
+        event["status"] = "posting"
+        if not ephemeral:
+            ctx.state.save()
+        result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
+        if result.ambiguous or (result.ok and not result.message_id):
+            event["status"] = "ambiguous"
+            ctx.warnings.append(f"{game.short} maintenance event {key}: ambiguous delivery; held")
+        elif result.ok:
+            event.update(status="posted", posted_at=ctx.now, message_id=result.message_id, media_url=media or "")
+            ctx.report.append(f"🚀 {game.short} maintenance event {key}: posted ({result.message_id})")
+        else:
+            # A definite rejection is retryable; uncertain outcomes are not.
+            event.pop("status", None)
+            ctx.warnings.append(f"{game.short} maintenance event {key}: delivery failed ({result.status})")
+        changed = True
+        if not ephemeral:
+            ctx.state.save()
+    if changed and not ephemeral:
+        ctx.state.save()
+
+
 async def _run_game_maintenance(
     ctx,
     game: Game,
@@ -2007,6 +2080,10 @@ async def _run_game_maintenance(
             ctx.now,
             maintenance_versions=versions_state,
         )
+
+        if game.key == "nte":
+            await _run_nte_standalone(ctx, game, hook, fp, record, plans,
+                                      ephemeral=ephemeral, verified_cache=verified_cache)
 
         # Persist first-observed launcher availability timestamps immediately so repeated runs
         # and restarts never move an observation timestamp forward with `ctx.now`.
@@ -2193,6 +2270,8 @@ async def _run_game_maintenance(
                 ("live", live_ts, None, False, live_src, live_obs, live_prov),
             )
             for kind, start_ts, end_ts, is_est, est_src, is_obs, prov_tag in milestones:
+                if plan.get("nte_event_suppressed") and kind in ("maintenance", "live"):
+                    continue
                 force = _repost_matches(ctx.settings.repost, game.key, ver, kind)
                 entry = vstate.get(kind)
 

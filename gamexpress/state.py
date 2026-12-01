@@ -321,6 +321,49 @@ class State:
                                 and local_posts.get(key) != entry):
                             local_posts[key] = copy.deepcopy(entry)
                             imported += 1
+                if game == "nte":
+                    # Standalone events have their own identities and are never pruned as
+                    # numeric versions. A peer's uncertainty/intent is monotonic.
+                    incoming_days = other.get("nte_cancel_days")
+                    if isinstance(incoming_days, list) and all(type(d) is int for d in incoming_days):
+                        old_days = mine.get("nte_cancel_days")
+                        days = sorted(set((old_days if isinstance(old_days, list) else []) + incoming_days))
+                        if days != old_days:
+                            mine["nte_cancel_days"] = days
+                            imported += 1
+                    peer_events = other.get("nte_events")
+                    if isinstance(peer_events, dict):
+                        events = _as_dict_slot(mine, "nte_events")
+                        for event_id, src in peer_events.items():
+                            if not isinstance(event_id, str) or not isinstance(src, dict):
+                                continue
+                            dst = events.get(event_id)
+                            if not isinstance(dst, dict):
+                                dst = copy.deepcopy(src)
+                                if dst.get("status") == "posting":
+                                    dst["status"] = "ambiguous"
+                                events[event_id] = dst
+                                imported += 1
+                                continue
+                            prev = copy.deepcopy(dst)
+                            if ((dst.get("start_ts"), dst.get("end_ts")) !=
+                                    (src.get("start_ts"), src.get("end_ts")) or src.get("hold")
+                                    or (dst.get("status") == src.get("status") == "versioned"
+                                        and dst.get("version") != src.get("version"))):
+                                dst["hold"] = True
+                            urls = src.get("urls")
+                            if isinstance(urls, list) and all(isinstance(u, str) for u in urls):
+                                own_urls = dst.get("urls") if isinstance(dst.get("urls"), list) else []
+                                dst["urls"] = sorted(set(own_urls + urls))
+                            priority = {"seeded": 1, "versioned": 1, "posted": 2, "posting": 3, "ambiguous": 3}
+                            source_status = src.get("status")
+                            if priority.get(source_status, 0) > priority.get(dst.get("status"), 0):
+                                dst["status"] = "ambiguous" if source_status == "posting" else source_status
+                                for field in ("posted_at", "message_id", "media_url", "version"):
+                                    if field in src:
+                                        dst[field] = copy.deepcopy(src[field])
+                            if dst != prev:
+                                imported += 1
                 versions = _as_dict_slot(mine, "versions")
                 other_versions = other.get("versions")
                 for ver, vrec in (other_versions.items() if isinstance(other_versions, dict) else ()):

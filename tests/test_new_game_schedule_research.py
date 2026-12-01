@@ -2927,6 +2927,188 @@ def test_nte_midversion_postponement_and_reschedule_do_not_replace_launch():
         assert not any(k.startswith("nte-maint:") for k in plans)
 
 
+
+def _standalone_nte_notice(*, url_id="265298", start_day=2, clock="06:00", published_day=30, text_extra=""):
+    return Item("nte", "nte", url_id,
+                f"https://nte.perfectworld.com/en/article/news/gamebroad/20261130/{url_id}.html",
+                "Server Maintenance Notice: December 2",
+                f"NTE will undergo maintenance on December {start_day}, from {clock} to 11:00 (UTC+8).\n"
+                f"[Maintenance & Compensation]\n● Duration: December {start_day}, 2026, {clock} – 11:00 (UTC+8)\n"
+                "● Compensation: Annulith x300\n" + text_extra,
+                0, reference_ts=ts(f"2026-11-{published_day:02d}T00:00:00"))
+
+
+def test_nte_standalone_event_real_planner_delivery_replay_and_source_outage():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    start = ts("2026-12-01T22:00:00")
+    notice = _standalone_nte_notice()
+    duplicate = replace(notice, id="265321", url="https://nte.perfectworld.com/en/article/news/gamenews/20261201/265321.html",
+                        reference_ts=ts("2026-12-01T00:00:00"))
+    opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
+            "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def step(now, posts, sends=()):
+            ctx = make_ctx(path, items={"nte": posts}, now=now, **opts)
+            ctx.games = [GAMES["nte"]]
+            ctx.versions["nte"] = {"live": "1.5"}
+            ctx.webhook = ScriptedWebhook([], list(sends))
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors
+            ctx.state.save()
+            return ctx
+        ctx = step(ts("2026-11-29T00:00:00"), [])
+        assert not ctx.webhook.sends
+        ctx = step(ts("2026-12-01T03:00:00"), [duplicate, notice])
+        event = ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]
+        assert len(event["urls"]) == 2 and not event.get("hold")
+        assert not ctx.webhook.sends
+        ctx = step(start + 60, [], [SendResult(True, 200, message_id="321")])
+        assert len(ctx.webhook.sends) == 1
+        card = json.dumps(ctx.webhook.sends[0])
+        assert "Maintenance Started" in card and "Maintenance 2026-12-02" in card
+        assert "Servers Live" not in card and "1.5" not in card
+        assert "Scheduled end; actual reopening may be earlier or later" in card
+        assert ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] == "posted"
+        ctx = step(start + 120, [notice, duplicate])
+        assert not ctx.webhook.sends and not ctx.webhook.edits
+        ctx = step(start + 5 * 3600 + 60, [])
+        assert not ctx.webhook.sends and not ctx.webhook.edits  # planned end is not reopening
+
+
+def test_nte_standalone_conflict_postponement_and_date_move_hold():
+    from gamexpress import nte_maintenance
+
+    now = ts("2026-12-01T10:00:00")
+    original = _standalone_nte_notice()
+    moved = _standalone_nte_notice(start_day=3)
+    record = {}
+    assert nte_maintenance.observe(record, [original], now)
+    assert nte_maintenance.observe(record, [moved], now)
+    assert set(record["nte_events"]) == {"2026-12-02"}
+    assert record["nte_events"]["2026-12-02"]["hold"]
+    nte_maintenance.observe(record, [], now + 3600)
+    assert record["nte_events"]["2026-12-02"]["hold"]  # loss is not a resolution
+    record = {}
+    nte_maintenance.observe(record, [original, _standalone_nte_notice(url_id="777", start_day=3)], now)
+    assert len(record["nte_events"]) == 2 and all(e.get("hold") for e in record["nte_events"].values())
+    cancelled = replace(original, title="Server Maintenance Notice: Postponed",
+                        text="Server maintenance is postponed until further notice.", id="888",
+                        url="https://nte.perfectworld.com/en/article/news/gamebroad/20261130/888.html")
+    record = {}
+    nte_maintenance.observe(record, [cancelled], now)
+    nte_maintenance.observe(record, [original], now + 3600)
+    assert record["nte_events"]["2026-12-02"]["hold"]  # cancellation survives source loss
+    record = {}
+    nte_maintenance.observe(record, [original, _standalone_nte_notice(url_id="777", clock="07:00")], now)
+    assert record["nte_events"]["2026-12-02"]["hold"]
+    for invalid in (replace(original, official=False), replace(original, source="reddit"),
+                    replace(original, url="https://nte.perfectworld.com.evil.test/en/article/news/gamebroad/20261130/1.html")):
+        record = {}
+        nte_maintenance.observe(record, [invalid], now)
+        assert not record["nte_events"]
+
+
+def test_nte_standalone_ambiguous_peer_merge_and_expiry():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+    from gamexpress.state import State
+
+    notice = _standalone_nte_notice()
+    start = ts("2026-12-01T22:00:00")
+    opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
+            "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def ctx_at(now, sends):
+            ctx = make_ctx(path, items={"nte": [notice]}, now=now, **opts)
+            ctx.games = [GAMES["nte"]]
+            ctx.webhook = ScriptedWebhook([], list(sends))
+            return ctx
+        ctx = ctx_at(start - 3600, [])
+        asyncio.run(maintenance.run(ctx))
+        ctx.state.save()
+        ctx = ctx_at(start + 60, [SendResult(False, 0, ambiguous=True)])
+        asyncio.run(maintenance.run(ctx))
+        assert len(ctx.webhook.sends) == 1
+        ctx.state.save()
+        ctx = ctx_at(start + 120, [SendResult(True, 200, message_id="should-not-send")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends
+        event = ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]
+        assert event["status"] == "ambiguous"
+        standby = State.load(Path(tmp) / "standby.json")
+        assert standby.merge_peer(ctx.state.data, include_maintenance=True) > 0
+        assert standby.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] == "ambiguous"
+        standby.prune_maintenance(keep_versions=1)
+        assert "2026-12-02" in standby.maintenance_record("nte")["nte_events"]
+        other_path = Path(tmp) / "late.json"
+        late = make_ctx(other_path, items={"nte": [notice]}, now=start + 13 * 3600, **opts)
+        late.games = [GAMES["nte"]]
+        late.state.maintenance_record("nte")["seeded_at"] = start - 3600
+        late.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="late")])
+        asyncio.run(maintenance.run(late))
+        assert not late.webhook.sends
+
+
+
+def test_nte_standalone_numeric_launch_collision_and_conflict_never_double_send():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    start = ts("2026-12-01T22:00:00")
+    notice = _standalone_nte_notice()
+    launch = replace(notice, title="Version 1.6 Patch Notes", id="123",
+                     url="https://nte.perfectworld.com/en/article/news/gamenews/20261130/123.html")
+    opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
+            "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, items={"nte": [notice, launch]}, now=start + 60, **opts)
+        ctx.games = [GAMES["nte"]]
+        ctx.state.maintenance_record("nte")["seeded_at"] = start - 3600
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="launch")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        assert "[NTE - 1.6] Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+        assert ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] == "versioned"
+        ctx.state.save()
+        replay = make_ctx(path, items={"nte": [notice, launch]}, now=start + 120, **opts)
+        replay.games = [GAMES["nte"]]
+        replay.webhook = ScriptedWebhook([], [])
+        asyncio.run(maintenance.run(replay))
+        assert not replay.webhook.sends and not replay.errors
+        conflicted = make_ctx(Path(tmp) / "conflict.json", items={"nte": [notice, launch,
+                              _standalone_nte_notice(url_id="222", clock="07:00")]}, now=start + 60, **opts)
+        conflicted.games = [GAMES["nte"]]
+        conflicted.state.maintenance_record("nte")["seeded_at"] = start - 3600
+        conflicted.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="should-not-send")])
+        asyncio.run(maintenance.run(conflicted))
+        assert not conflicted.webhook.sends and not conflicted.errors
+        assert conflicted.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["hold"]
+
+
+def test_nte_standalone_peer_conflict_and_interrupted_intent_are_held():
+    from gamexpress.state import State
+
+    start = ts("2026-12-01T22:00:00")
+    with tempfile.TemporaryDirectory() as tmp:
+        primary = State.load(Path(tmp) / "primary.json")
+        mine = primary.maintenance_record("nte")
+        mine["nte_events"] = {"2026-12-02": {"start_ts": start, "end_ts": start + 18000, "urls": []}}
+        peer = {"maintenance": {"nte": {"nte_events": {"2026-12-02": {
+            "start_ts": start + 3600, "end_ts": start + 18000, "urls": [], "status": "posting"}}}}}
+        assert primary.merge_peer(peer, include_maintenance=True) > 0
+        event = mine["nte_events"]["2026-12-02"]
+        assert event["hold"] and event["status"] == "ambiguous"
+        assert primary.merge_peer(peer, include_maintenance=True) == 0
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
