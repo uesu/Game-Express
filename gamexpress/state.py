@@ -359,6 +359,14 @@ class State:
                                     or (dst.get("status") == src.get("status") == "versioned"
                                         and dst.get("version") != src.get("version"))):
                                 dst["hold"] = True
+                            # Unknown legacy first-notice provenance stays
+                            # unknown; choosing the newer day could let an old
+                            # cancellation be incorrectly bypassed.
+                            if (type(dst.get("first_notice_day")) is int
+                                    and type(src.get("first_notice_day")) is int):
+                                dst["first_notice_day"] = min(dst["first_notice_day"], src["first_notice_day"])
+                            else:
+                                dst.pop("first_notice_day", None)
                             urls = src.get("urls")
                             if isinstance(urls, list) and all(isinstance(u, str) for u in urls):
                                 own_urls = dst.get("urls") if isinstance(dst.get("urls"), list) else []

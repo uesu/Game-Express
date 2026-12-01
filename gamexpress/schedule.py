@@ -983,6 +983,15 @@ def _endfield_update_banners(item: Item) -> list[Extract]:
 def extract(game: Game, item: Item) -> Extract | None:
     if game.key == "silverpalace" and not item.official:
         return None
+    if game.key == "nte" and maintenance_completed(item):
+        # A regional-only completion is not proof of a global reopening. This
+        # applies to numbered launches too, not just standalone events. Also
+        # reject explicit correction/denial language in the notice opening.
+        lead = f"{item.title or ''}\n{(item.text or '')[:400]}"
+        if re.search(r"\b(?:asia|sea|europe|european|americas?|japan|regional|region|"
+                     r"only|some|not|never|incorrect|mistake|retracted|withdrawn|"
+                     r"offline|unavailable|closed|postponed|delayed|extended)\b", lead, re.I):
+            return None
     kind = classify(game, item)
     if not kind:
         return None

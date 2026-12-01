@@ -215,6 +215,29 @@ async def historical_completion():
                  "discord_calls": 0, "completion_tested": True, "state": "temporary"})
 
 
+async def historical_regional_completion():
+    """Verify the real Asia/SEA-only post cannot become global completion."""
+    game = load_games()["nte"]
+    social_time = ts("2026-09-16T02:44:52")
+    post_id = "2100053273499885887"
+    settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte"})
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35)) as session:
+        x = XClient(Fetcher(session), settings)
+        x._timelines["NTE_GL"] = [{"id": post_id, "ts": social_time, "text": "maintenance"}]
+        posts = await x.official_code_items(game, lambda text: "maintenance" in text.lower(), social_time - 3600)
+        if not posts:
+            emit("NTE regional completion guard", {"social_detail": "unavailable", "tested": False,
+                 "discovery": "fixed historical candidate; no timeline replay", "discord_calls": 0})
+            return
+        post = posts[0]
+        if (not schedule.maintenance_completed(post) or schedule.extract(game, post) is not None
+                or nte_maintenance.completion_identity(post, social_time + 300) is not None):
+            raise ValueError("regional-only notice was accepted as global completion")
+        emit("NTE regional completion guard", {"social": "https://x.com/NTE_GL/status/" + post_id,
+             "discovery": "fixed historical candidate; verified social detail", "tested": True,
+             "global_completion_accepted": False, "discord_calls": 0})
+
+
 def self_test():
     day = 1795996800
     post = Item("nte", "nte", "1", "https://nte.perfectworld.com/en/article/news/gamebroad/20261130/1.html",
@@ -232,6 +255,7 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["--historical"]:
         asyncio.run(historical())
         asyncio.run(historical_completion())
+        asyncio.run(historical_regional_completion())
     elif not sys.argv[1:]:
         asyncio.run(observe())
     else:

@@ -70,11 +70,16 @@ def observe(record, items, now):
             for k in aliases:
                 events[k]["hold"] = True
             continue
-        event = events.setdefault(key, {"start_ts": start, "end_ts": end, "day": day, "urls": []})
+        event = events.setdefault(key, {"start_ts": start, "end_ts": end, "day": day,
+                                        "first_notice_day": day, "urls": []})
         if not isinstance(event, dict):
             raise ValueError("invalid NTE event entry")
         if (event.get("start_ts"), event.get("end_ts")) != (start, end):
             event["hold"] = True
+        if type(event.get("first_notice_day")) is int:
+            event["first_notice_day"] = min(event["first_notice_day"], day)
+        # Legacy records without an earliest notice day remain unknown and are
+        # treated conservatively when matching a cancellation.
         event["day"] = max(int(event.get("day") or 0), day)
         if url not in event.setdefault("urls", []):
             event["urls"].append(url)
@@ -111,7 +116,15 @@ def observe(record, items, now):
     for event in events.values():
         if not isinstance(event, dict) or type(event.get("start_ts")) is not int:
             continue
+        # A near-future notice may be an unlinked reschedule, even if first
+        # published after cancellation; hold it for seven days. Beyond that,
+        # hold notices known by the cancellation day (including late-arriving
+        # old listings), but not unrelated later announcements for three months.
+        # Same-day ordering is unknown and existing holds remain sticky.
+        notice_day = event.get("first_notice_day")
         if any(day - 2 * 86400 <= event["start_ts"] <= day + 90 * 86400
+               and (event["start_ts"] <= day + 7 * 86400
+                    or type(notice_day) is not int or notice_day <= day)
                for day in record["nte_cancel_days"]):
             event["hold"] = True
     return (events, record.get("nte_cancel_days")) != before

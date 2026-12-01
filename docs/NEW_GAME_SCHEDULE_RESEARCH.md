@@ -1058,3 +1058,11 @@ dated denial holds completion for review; if an earlier live card was already se
 raises a warning but does not automatically retract or edit that card. Holds and interrupted
 posting intents survive peer merge. This deliberately narrow parser may miss unfamiliar official
 formats; source outages, scheduled end times and regional completions never imply reopening.
+
+An older standalone cancellation holds nearby events for seven days as possible unlinked moves.
+Within the following 90 days it also holds events whose earliest publisher listing day is no later
+than the cancellation day, but not unrelated later announcements. Same-day ordering is unknown and stays held. Earliest listing-day
+provenance merges conservatively across peers; older records without it fail closed. Previously
+held events are never automatically released. NTE's numbered-version extraction also rejects
+region-specific or explicitly corrected/denied completion notices, so an Asia/SEA-only reopening
+cannot produce a global Servers Live milestone through that separate path.

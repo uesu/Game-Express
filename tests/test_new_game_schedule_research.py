@@ -3309,6 +3309,78 @@ def test_nte_completion_intake_checks_real_detail_author_and_id():
             assert len(ctx.nte_completion_items) == expected
 
 
+def test_nte_old_cancellation_does_not_poison_later_unrelated_events():
+    from gamexpress import nte_maintenance
+
+    original = _standalone_nte_notice()
+    cancelled = replace(original, id="888",
+        title="Server Maintenance Notice: Postponed",
+        text="Server maintenance is postponed until further notice.",
+        url="https://nte.perfectworld.com/en/article/news/gamebroad/20261130/888.html")
+    later = replace(original, id="999", title="Server Maintenance Notice: December 30",
+        text="NTE will undergo maintenance on December 30, 2026, 06:00 – 11:00 (UTC+8).",
+        url="https://nte.perfectworld.com/en/article/news/gamebroad/20261228/999.html",
+        reference_ts=ts("2026-12-28T00:00:00"))
+    record = {}
+    nte_maintenance.observe(record, [cancelled], ts("2026-12-01T00:00:00"))
+    # A late-arriving notice published before or on the cancellation remains held.
+    nte_maintenance.observe(record, [original], ts("2026-12-01T01:00:00"))
+    assert record["nte_events"]["2026-12-02"]["hold"]
+    nte_maintenance.observe(record, [later], ts("2026-12-29T01:00:00"))
+    assert not record["nte_events"]["2026-12-30"].get("hold")
+    assert record["nte_events"]["2026-12-02"]["hold"]  # no silent clearing
+    # A later notice very close to the cancellation might be an unlinked move.
+    moved = replace(later, id="998", title="Server Maintenance Notice: December 3",
+        text="NTE will undergo maintenance on December 3, 2026, 06:00 – 11:00 (UTC+8).",
+        url="https://nte.perfectworld.com/en/article/news/gamebroad/20261201/998.html",
+        reference_ts=ts("2026-12-01T00:00:00"))
+    unlinked = {"nte_cancel_days": [ts("2026-11-30T00:00:00")]}
+    nte_maintenance.observe(unlinked, [moved], ts("2026-12-01T02:00:00"))
+    assert unlinked["nte_events"]["2026-12-03"]["hold"]
+    # Duplicate listings of the same window cannot conceal the older notice.
+    newer_alias = replace(original, id="111", reference_ts=ts("2026-12-01T00:00:00"),
+        url="https://nte.perfectworld.com/en/article/news/gamenews/20261201/111.html")
+    batch = {}
+    nte_maintenance.observe(batch, [cancelled, original, newer_alias], ts("2026-12-01T02:00:00"))
+    assert batch["nte_events"]["2026-12-02"]["hold"]
+    assert batch["nte_events"]["2026-12-02"]["first_notice_day"] == ts("2026-11-30T00:00:00")
+    from gamexpress.state import State
+    with tempfile.TemporaryDirectory() as tmp:
+        primary = State.load(Path(tmp) / "primary.json")
+        standby = State.load(Path(tmp) / "standby.json")
+        nte_maintenance.observe(primary.maintenance_record("nte"), [newer_alias], ts("2026-12-01T02:00:00"))
+        nte_maintenance.observe(standby.maintenance_record("nte"), [cancelled, original], ts("2026-12-01T02:00:00"))
+        primary.merge_peer(standby.data, include_maintenance=True)
+        merged = primary.maintenance_record("nte")["nte_events"]["2026-12-02"]
+        assert merged["first_notice_day"] == ts("2026-11-30T00:00:00") and merged["hold"]
+        # Old persisted events lack a trusted minimum, so fail closed.
+        legacy = {"nte_events": {"2026-12-02": {"start_ts": ts("2026-12-01T22:00:00"),
+                   "end_ts": ts("2026-12-02T03:00:00"), "day": ts("2026-12-01T00:00:00"),
+                   "urls": []}}, "nte_cancel_days": [ts("2026-11-30T00:00:00")]}
+        nte_maintenance.observe(legacy, [], ts("2026-12-01T02:00:00"))
+        assert legacy["nte_events"]["2026-12-02"]["hold"]
+
+
+def test_nte_regional_or_corrected_completion_never_reopens_numbered_launch():
+    game = GAMES["nte"]
+    start = ts("2026-09-15T16:00:00")
+    post = item("nte", "Version 1.3 Update Maintenance Notice",
+                "Version 1.3 maintenance begins September 16, 2026 at 00:00 (UTC+8) "
+                "and ends at 12:00 (UTC+8).", source="nte", published="2026-09-15T00:00:00")
+    # Official Sept 16 region-only wording, with a version reference added to
+    # verify it cannot bind to a numbered launch either.
+    regional = item("nte", "", "Asia & SEA Server Maintenance Complete\n"
+                    "Maintenance is complete and the servers are back online. Version 1.3.",
+                    source="x", published="2026-09-16T02:44:00")
+    assert schedule.extract(game, regional) is None
+    plans = maintenance.resolve_version_plans(game, {}, [post, regional], {}, {}, start + 12 * 3600)
+    assert plans["1.3"]["live_ts"] is None
+    correction = replace(regional, text="Version 1.3 maintenance completed. Correction: servers are not online.")
+    assert schedule.extract(game, correction) is None
+    good = replace(regional, text="Version 1.3 maintenance completed. The servers are back online.")
+    assert schedule.extract(game, good).fields.get("maint_completed_ts")
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
