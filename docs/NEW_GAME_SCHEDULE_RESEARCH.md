@@ -949,3 +949,27 @@ but a source page in a browser is not proof that the production intake can retri
 unready probe was removed instead of leaving a broken manual workflow. No 2.7/2.8/3.0 test
 messages were sent. Matching archived filenames to versions or phases remains unverified;
 therefore no historical videos were assigned on that basis.
+
+
+### Older ZZZ source-backed notice rehearsal
+
+The earlier failed probes sent no messages. The official HoYoLAB notices for
+[2.7](https://www.hoyolab.com/article/44286983), [2.8](https://www.hoyolab.com/article/44915538),
+and [3.0](https://www.hoyolab.com/article/45467132) were subsequently fetched via the existing
+HoYoLAB full-post adapter, with publisher identity, titles and timing checked. The read-only
+[preview](https://github.com/uesu/Game-Express/actions/runs/46589942160) passed the real
+maintenance planner with fake transport and isolated state. The first delivery attempt
+[46590023063](https://github.com/uesu/Game-Express/actions/runs/46590023063) stopped before
+the claim and any send because its initial lock value did not match the claim guard. Its lock
+remains untouched. A fresh separate lock with the correct initial value was used for
+[46590154423](https://github.com/uesu/Game-Express/actions/runs/46590154423): the route and
+notices were revalidated, six silent TEST posts (preload and maintenance per version) were
+confirmed in the dedicated ZZZ channel and replays added none. Historical clocks were simulated;
+no video, phase mapping, or actual reopening was asserted. The new lock is permanently claimed.
+This is not a complete end-to-end test of every requested milestone.
+
+The [official Endfield Steam milestone announcement](https://endfield.gryphline.com/en-us/news/3838)
+explicitly identifies ENDFIELDSTEAM and its redemption period; this is publisher evidence, not
+proof that a user redeemed it. The existing offline regression exercises the official article
+reader and production code gate with reconstructed source data and a historical clock; it is not
+new live-channel delivery evidence.
