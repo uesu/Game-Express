@@ -111,6 +111,8 @@ async def observe():
             emit("Official code inputs", {"nte_detail_verified": len(nte_items) == 1,
                  "endfield_detail_verified": bool(article), "timeline_discovery": "fixed ID only"})
             raise ValueError("one or more official historical details unavailable")
+        emit("Official code inputs", {"nte_detail_verified": True, "endfield_detail_verified": True,
+             "timeline_discovery": "fixed ID only"})
         nte = nte_items[0]
         if extract_exact_social_codes(nte.text) != ["NTENIGHT1021"]:
             raise ValueError("NTE official detail does not contain expected exact code")
@@ -135,6 +137,9 @@ async def observe():
             actual_ctx, actual_posts = await run(actual)
             record = historical_ctx.state.code_records(key).get(code) or {}
             now_record = actual_ctx.state.code_records(key).get(code) or {}
+            emit(f"{key} code diagnostic", {"historical_posts": len(posts),
+                 "historical_status": record.get("status"), "actual_posts": len(actual_posts),
+                 "actual_status": now_record.get("status")})
             if (len(posts) != 1 or code not in json.dumps(posts[0]) or record.get("status") != "posted"
                     or actual_posts or now_record.get("status") != "rejected"):
                 raise ValueError("official code gate or current expiry hold did not match")
@@ -154,6 +159,10 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         self_test()
     elif not sys.argv[1:]:
-        asyncio.run(observe())
+        try:
+            asyncio.run(observe())
+        except Exception as exc:  # noqa: BLE001 -- this read-only job has no credentials
+            emit("Official code preview stopped", {"error_type": type(exc).__name__, "detail": str(exc)[:250]})
+            raise
     else:
         raise SystemExit("usage: official_codes_live_preview.py [--self-test]")
