@@ -27,8 +27,8 @@ def assess(channels: dict[str, str], names: dict[str, str]) -> dict[str, bool]:
         "endfield_feature_routes_share_channel": bool(end) and all(channels.get(f"DISCORD_WEBHOOK_{f}_ENDFIELD") == end
                                                                      for f in ("CODES", "MAINTENANCE", "SCHEDULE_MIRROR")),
         "games_and_schedule_are_distinct": bool(nte and end and primary) and len({nte, end, primary}) == 3,
-        "nte_channel_name_matches": bool(nte) and names.get(nte) == "neverness-news",
-        "endfield_channel_name_matches": bool(end) and names.get(end) == "endfield-news",
+        "nte_channel_name_matches": bool(nte) and names.get(nte) in {"neverness-news", "🚧┊neverness-news"},
+        "endfield_channel_name_matches": bool(end) and names.get(end) in {"endfield-news", "🚧┊endfield-news"},
         "game_and_schedule_routes_not_private": bool(private and nte and end and primary)
                                                 and private not in {nte, end, primary},
     }
@@ -67,13 +67,14 @@ async def run():
                 print(f"::warning title=Route probe held::{name} did not return usable webhook metadata")
                 return 1
             channels[name] = channel
-        targets = (channels["DISCORD_WEBHOOK_NEWS_NTE"], channels["DISCORD_WEBHOOK_NEWS_ENDFIELD"])
+        targets = (channels["DISCORD_WEBHOOK_NEWS_NTE"], channels["DISCORD_WEBHOOK_NEWS_ENDFIELD"],
+                   channels["DISCORD_WEBHOOK_SCHEDULE"])
         data = await asyncio.gather(*(read_json(session, f"https://discord.com/api/v10/channels/{target}",
                                                label=label, headers={"Authorization": f"Bot {bot}"})
-                                      for target, label in zip(targets, ("nte", "endfield"), strict=True)))
+                                      for target, label in zip(targets, ("nte", "endfield", "schedule"), strict=True)))
         channel_names = {target: row.get("name") for target, row in zip(targets, data, strict=True)
                          if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        for target, label in zip(targets, ("nte", "endfield"), strict=True):
+        for target, label in zip(targets, ("nte", "endfield", "schedule"), strict=True):
             if target in channel_names:
                 safe_name = json.dumps(channel_names[target][:100], ensure_ascii=True).replace("%", "%25")
                 print(f"::notice title=Channel name::{label}: {safe_name}")
@@ -89,6 +90,7 @@ def self_test():
                        "3" if name == "DISCORD_WEBHOOK_SCHEDULE" else "4") for name in NAMES}
     names = {"1": "neverness-news", "2": "endfield-news"}
     assert all(assess(channels, names).values())
+    assert all(assess(channels, {"1": "🚧┊neverness-news", "2": "🚧┊endfield-news"}).values())
     for name in NAMES:
         bad = dict(channels)
         bad[name] = ""
