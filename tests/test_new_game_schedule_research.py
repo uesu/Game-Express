@@ -1319,6 +1319,8 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
                 return [item(game.key, title, "Update maintenance has been completed.",
                              published="2026-11-11T02:00:00")]
             return []
+        async def official_code_items(self, game, want, since):
+            return []  # this fixture exercises numbered completion, not verified standalone X
     class Hook:
         def __init__(self, *args, **kwargs):
             self.sends, self.edits = [], []
@@ -3195,6 +3197,116 @@ def test_nte_historical_maintenance_am_range_is_not_a_version_launch():
         assert not ctx.errors and len(ctx.webhook.sends) == 1
         assert "Maintenance 2026-05-13" in json.dumps(ctx.webhook.sends[0])
         assert not ctx.state.maintenance_record("nte")["versions"]
+
+
+
+
+def _nte_completion(*, text=None, url_id="2069582914850005346", published=None):
+    return Item("x", "nte", url_id, f"https://x.com/NTE_GL/status/{url_id}", "",
+                text or "12/2 Maintenance Completed\nHey Appraiser, Maintenance is now complete and the servers are back online.",
+                published or ts("2026-12-02T03:01:00"))
+
+
+def test_nte_verified_completion_identity_and_regional_denial_safety():
+    from gamexpress import nte_maintenance
+
+    now = ts("2026-12-02T04:00:00")
+    item = _nte_completion()
+    assert nte_maintenance.completion_identity(item, now) == ("2026-12-02", item.published_ts, "complete")
+    sept = _nte_completion(text="Server Maintenance Complete: Sept 9, 2026 🎉\n"
+                           "Maintenance is complete and the servers are back online.",
+                           published=ts("2026-09-09T00:29:00"))
+    assert nte_maintenance.completion_identity(sept, now)[0] == "2026-09-09"
+    assert nte_maintenance.completion_identity(replace(item, official=False), now) is None
+    assert nte_maintenance.completion_identity(replace(item, url="https://x.com/other/status/" + item.id), now) is None
+    assert nte_maintenance.completion_identity(replace(item, published_ts=now + 1), now) is None
+    assert nte_maintenance.completion_identity(replace(item, text="Asia & SEA " + item.text), now) is None
+    assert nte_maintenance.completion_identity(replace(item, text="Maintenance is complete and servers are back online."), now) is None
+    assert nte_maintenance.completion_identity(replace(item, text=item.text + " The servers are not online."), now)[2] == "hold"
+    assert nte_maintenance.completion_identity(replace(item, text=item.text.replace("are back", "will be back")), now) is None
+
+
+def test_nte_standalone_completion_delivery_correction_and_peer_safety():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+    from gamexpress.state import State
+
+    start = ts("2026-12-01T22:00:00")
+    completion = _nte_completion()
+    opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
+            "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def step(now, posts=(), evidence=(), sends=()):
+            ctx = make_ctx(path, items={"nte": list(posts)}, now=now, **opts)
+            ctx.games = [GAMES["nte"]]
+            ctx.versions["nte"] = {"live": "1.5"}
+            ctx.nte_completion_items = list(evidence)
+            ctx.webhook = ScriptedWebhook([], list(sends))
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors
+            ctx.state.save()
+            return ctx
+        step(start - 86400)
+        step(start - 3600, [_standalone_nte_notice()])
+        step(start + 1, sends=[SendResult(True, 200, message_id="123")])
+        ctx = step(completion.published_ts + 10, evidence=[completion],
+                   sends=[SendResult(True, 200, message_id="456")])
+        assert len(ctx.webhook.sends) == 1
+        rendered = json.dumps(ctx.webhook.sends[0])
+        assert "Servers Live" in rendered and "exact reopening time is not established" in rendered
+        assert "@everyone" not in rendered
+        event = ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]
+        assert event["live_status"] == "posted"
+        assert not step(completion.published_ts + 100, evidence=[completion]).webhook.sends
+        # A later correction is sticky and merged to the peer; no automatic repost or claim of retraction.
+        denial = replace(completion, id="2069582914850005347",
+                         url="https://x.com/NTE_GL/status/2069582914850005347",
+                         text=completion.text + " Correction: the servers are not online.",
+                         published_ts=completion.published_ts + 120)
+        held = step(denial.published_ts + 1, evidence=[completion, denial])
+        assert held.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["completion_hold"]
+        assert not held.webhook.sends and held.warnings
+        peer = State.load(Path(tmp) / "peer.json")
+        peer.merge_peer(held.state.data, include_maintenance=True)
+        assert peer.maintenance_record("nte")["nte_events"]["2026-12-02"]["completion_hold"]
+        assert peer.maintenance_record("nte")["nte_events"]["2026-12-02"]["live_status"] == "posted"
+        # A pre-send intent received from the peer cannot be retried.
+        interrupted = held.state.data
+        src = interrupted["maintenance"]["nte"]["nte_events"]["2026-12-02"]
+        src["live_status"] = "posting"
+        other = State.load(Path(tmp) / "other.json")
+        other.merge_peer(interrupted, include_maintenance=True)
+        assert other.maintenance_record("nte")["nte_events"]["2026-12-02"]["live_status"] == "ambiguous"
+
+
+def test_nte_completion_intake_checks_real_detail_author_and_id():
+    from test_smoke import HOOK, make_ctx
+
+    from gamexpress import runner
+    from gamexpress.sources.twitter import XClient
+
+    start = ts("2026-12-01T22:00:00")
+    done = _nte_completion()
+    class Fetcher:
+        def __init__(self, author):
+            self.author = author
+        async def get_json(self, url, **kwargs):
+            return {"tweet": {"id": done.id, "author": {"screen_name": self.author},
+                              "text": done.text, "url": done.url, "created_timestamp": done.published_ts}}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=done.published_ts + 1, ONLY="maintenance",
+                       MAINTENANCE_GAMES="nte", DISCORD_WEBHOOK_MAINTENANCE_NTE=HOOK)
+        ctx.games = [GAMES["nte"]]
+        ctx.state.maintenance_record("nte")["nte_events"] = {
+            "2026-12-02": {"start_ts": start, "end_ts": start + 18000, "status": "posted", "urls": []}}
+        for author, expected in (("impostor", 0), ("NTE_GL", 1)):
+            x = XClient(Fetcher(author), ctx.settings)
+            x._timelines["NTE_GL"] = [{"id": done.id, "text": done.text, "ts": done.published_ts}]
+            ctx.x = x
+            asyncio.run(runner.gather_nte_completion(ctx))
+            assert len(ctx.nte_completion_items) == expected
 
 
 if __name__ == "__main__":

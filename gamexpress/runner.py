@@ -44,6 +44,7 @@ class Ctx:
     versions: dict = field(default_factory=dict)
     items: dict[str, list[Item]] = field(default_factory=dict)
     code_social_items: dict[str, list[Item]] = field(default_factory=dict)  # validated X details for guarded full games
+    nte_completion_items: list[Item] = field(default_factory=list)  # separately verified official X details
     reachable: dict[str, bool] = field(default_factory=dict)   # did ANY source answer for this game?
     report: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -301,6 +302,25 @@ async def gather_code_only_social(ctx: Ctx) -> None:
     await asyncio.gather(*(gather(game) for game in ctx.code_games or []))
 
 
+async def gather_nte_completion(ctx: Ctx) -> None:
+    """Use verified detail identity, never the ordinary timeline's inferred author."""
+    game = next((g for g in ctx.games if g.key == "nte"), None)
+    if not game or "nte" not in ctx.settings.maintenance_games:
+        return
+    record = ctx.state.data.get("maintenance", {}).get("nte", {})
+    events = record.get("nte_events", {}) if isinstance(record, dict) else {}
+    if not isinstance(events, dict) or not any(
+            isinstance(e, dict) and e.get("status") == "posted" and type(e.get("start_ts")) is int
+            and e["start_ts"] <= ctx.now <= e["start_ts"] + maintenance.LIVE_WINDOW_S
+            for e in events.values()):
+        return
+    # Broader than the completion parser so dated denials/corrections can hold
+    # a completion in the same batch. No such items join the schedule pipeline.
+    ctx.nte_completion_items = await ctx.x.official_code_items(
+        game, lambda text: bool(re.search(r"\bmaintenance\b", text, re.I)),
+        ctx.now - ctx.settings.lookback_hours * 3600)
+
+
 async def failover_check(ctx: Ctx) -> None:
     s = ctx.settings
     if not s.peer_state_url:
@@ -437,6 +457,7 @@ async def run_once(settings: Settings, games_all: dict[str, Game] | None = None,
                 await _safe_step(ctx, "codes social", gather_code_only_social(ctx))
                 await _safe_step(ctx, "codes", codeposter.run(ctx))
             if "maintenance" in features:
+                await _safe_step(ctx, "NTE completion intake", gather_nte_completion(ctx))
                 await _safe_step(ctx, "maintenance", maintenance.run(ctx))
             elif ctx.active and not settings.maintenance_enabled:
                 maint_map = state.data.get("maintenance")

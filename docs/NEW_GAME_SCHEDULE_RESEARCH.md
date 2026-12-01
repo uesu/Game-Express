@@ -315,8 +315,8 @@ The supplied Discord screenshot shows the NTE masked-ID notice rendered over mul
 [official article](https://nte.perfectworld.com/en/article/news/gamebroad/20261130/265281.html)
 contains the corresponding notice. The monitor summary does not identify that article by title or
 prove delivery to all three games, every destination, or any Feature 4 delivery. The artifact and
-screenshots are dated November 30; the session clock is November 27, so their dates are reported
-as supplied rather than represented as independently verified present-day chronology.
+screenshots are dated November 30; those are artifact timestamps, not independent proof of the
+delivery time or chronology of events outside the supplied run.
 
 A third-party [GRYPHLINE API archive](https://github.com/daydreamer-json/ak-endfield-api-archive)
 records the global Windows English `get_main_bg_image` response from the publisher's launcher
@@ -360,8 +360,7 @@ the official config-selected ZIP entry was 8,033,029 bytes and differed from the
 Peebify MP4 SHA-256 (6,851,645 bytes). This proves only those observed bytes differed, not whether
 they depict the same scene, which phase either represents, or which was available earlier.
 The referenced third-party
-commit is dated November 30, after the session's November 27 clock; this is its reported metadata,
-not independently established chronology. A filename, timestamp or checksum alone remains no
+commit is dated November 30; this is its reported metadata, not independently established chronology. A filename, timestamp or checksum alone remains no
 proof of version, phase, playable direct URL or Discord embedding.
 
 The operator-provided GI 7.2, HSR 4.7 and WuWa 3.8 CDN examples and signed ZZZ Discord example
@@ -638,8 +637,7 @@ and [announcement](https://github.com/daydreamer-json/ak-endfield-api-archive/bl
 responses, an artwork and the explicitly named `[Meeting You in the World o'Shrooms] Version Update Notes`
 share official article `/news/0740`. This is a direct link from that launcher banner to an update
 article, not a claim about its separate background video. The archive commit reports November 30;
-the session clock is November 27, so that timestamp is reported source metadata, not represented as
-an independently verified present-day observation.
+that timestamp is reported source metadata, not an independently verified present-day observation.
 
 The maintenance path now performs one bounded read-only JSON POST for both slots when a named
 Endfield milestone needs artwork. It joins only exact official article IDs, accepts only explicitly
@@ -843,9 +841,9 @@ that admission gate, and no code was redeemed. There was no current Endfield lat
 proved by this test and no new ZZZ channel send. Production secret destinations, initial production
 state, attended first run and deployment are still unverified.
 
-At this rehearsal the runner clock was December 1 while the stated session date was November 27;
-therefore “active”, “expired” and “current” in live tracker snapshots are source labels observed under
-that runner clock, not independently established as of the session date. These historical examples
+At this rehearsal the runner clock was December 1; “active”, “expired” and “current” in live
+tracker snapshots are source labels observed under that runner clock, not independently established
+as of another date. These historical examples
 are not forecasts. Neither these tests nor bounded media checks can guarantee future operation.
 
 ### Reviewed Endfield program association
@@ -1050,3 +1048,13 @@ simulated milestone clock; replay, including a source outage, produced no extra 
 The card labels the end as scheduled, and no Servers Live post was asserted. This was **not**
 a Discord delivery or playback inspection. Cancellation and ambiguous corrections are held,
 not automatically reconciled; independent live evidence is still needed for reopening.
+
+Standalone NTE completion is separately gated from schedule intake: it requires a dated,
+matching official `@NTE_GL` post whose independent detail verifies the account and post ID,
+explicitly says the servers are back online, and falls in the bounded event window. Regional,
+undated, conditional or ambiguous notices are not global reopening evidence. The silent live
+card labels the social post time as an observation, not the precise reopening time. A matching
+dated denial holds completion for review; if an earlier live card was already sent, the hold
+raises a warning but does not automatically retract or edit that card. Holds and interrupted
+posting intents survive peer merge. This deliberately narrow parser may miss unfamiliar official
+formats; source outages, scheduled end times and regional completions never imply reopening.

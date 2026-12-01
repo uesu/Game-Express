@@ -25,6 +25,7 @@ from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.sources import new_schedule, nte_candidate  # noqa: E402
+from gamexpress.sources.twitter import XClient  # noqa: E402
 from gamexpress.state import State  # noqa: E402
 from tools.new_games_runtime_probe import NoNetworkWebhook  # noqa: E402
 from tools.zzz_older_source_delivery import ts  # noqa: E402
@@ -157,6 +158,63 @@ async def historical():
                  "discovery": "fixed historical listing row; real publisher detail", **result})
 
 
+async def historical_completion():
+    """Fixed historical IDs; real publisher article and verified social detail, fake Discord."""
+    game = load_games()["nte"]
+    start = ts("2026-06-23T22:00:00")
+    social_time = ts("2026-06-24T00:46:32")  # X snowflake timestamp, timeline candidate only
+    post_id = "2069582914850005346"
+    row = {"id": "262810", "title": "Server Maintenance Notice: June 24, 2026 (UTC+8)",
+           "date": "2026-06-23",
+           "url": "https://nte.perfectworld.com/en/article/news/gamebroad/20260623/262810.html"}
+    settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
+                              "DISCORD_WEBHOOK_MAINTENANCE_NTE": ROUTE})
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35)) as session:
+        fetcher = Fetcher(session)
+        raw = await nte_candidate.news_article(fetcher, game, row)
+        post = new_schedule._normalize(raw, ts("2026-06-23T00:00:00")) if raw else None
+        if not post:
+            raise ValueError("historical publisher detail unavailable")
+        x = XClient(fetcher, settings)
+        # Historical timeline discovery is not claimed: the fixed candidate ID
+        # is admitted only if the ordinary real detail gate confirms ID/author.
+        x._timelines["NTE_GL"] = [{"id": post_id, "ts": social_time, "text": "maintenance"}]
+        boundary = FakeDiscord()
+        with tempfile.TemporaryDirectory(prefix="nte-completion-preview-") as tmp:
+            path = Path(tmp) / "state.json"
+            async def step(clock, posts=(), discover=False):
+                ctx = Ctx(settings=settings, games=[game], state=State.load(path), fetcher=fetcher,
+                          webhook=boundary, x=x, code_sources=None, now=clock, overrides={},
+                          versions={"nte": {}}, items={"nte": list(posts)})
+                if discover:
+                    await runner.gather_nte_completion(ctx)
+                await maintenance.run(ctx)
+                if ctx.errors or ctx.warnings:
+                    raise ValueError(f"planner stopped: errors={ctx.errors}, warnings={ctx.warnings}")
+                ctx.state.save()
+                return ctx
+            await step(start - 2 * 86400)
+            await step(start - 3600, [post])
+            await step(start + 60, [post])
+            ctx = await step(social_time + 120, discover=True)
+            if not ctx.nte_completion_items:
+                emit("NTE verified historical completion", {"social_detail": "unavailable",
+                     "discovery": "fixed historical candidate; no timeline replay", "discord_calls": 0,
+                     "fake_posts": len(boundary.sends), "completion_tested": False})
+                return
+            if len(boundary.sends) != 2 or "Servers Live" not in json.dumps(boundary.sends[-1]):
+                raise ValueError("verified completion did not produce exactly one live milestone")
+            await step(social_time + 180, discover=True)
+            await step(social_time + 240)
+            if len(boundary.sends) != 2 or boundary.edits:
+                raise ValueError("completion replay or source loss duplicated delivery")
+            emit("NTE verified historical completion", {"article": row["url"],
+                 "social": "https://x.com/NTE_GL/status/" + post_id,
+                 "discovery": "fixed historical candidate IDs; real publisher and verified social detail",
+                 "clock": "simulated", "fake_posts": 2, "replay_extra_posts": 0,
+                 "discord_calls": 0, "completion_tested": True, "state": "temporary"})
+
+
 def self_test():
     day = 1795996800
     post = Item("nte", "nte", "1", "https://nte.perfectworld.com/en/article/news/gamebroad/20261130/1.html",
@@ -173,6 +231,7 @@ if __name__ == "__main__":
         self_test()
     elif sys.argv[1:] == ["--historical"]:
         asyncio.run(historical())
+        asyncio.run(historical_completion())
     elif not sys.argv[1:]:
         asyncio.run(observe())
     else:

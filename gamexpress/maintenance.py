@@ -1988,6 +1988,12 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
     events = record["nte_events"]
     seeded_at = ctx.now if "seeded_at" not in record or record.get("paused") else int(record["seeded_at"])
     record.setdefault("route", fp)
+    completions = {}
+    for item in getattr(ctx, "nte_completion_items", []):
+        identity = nte_maintenance.completion_identity(item, ctx.now)
+        if identity:
+            day, posted_at, kind = identity
+            completions.setdefault(day, []).append((posted_at, kind, item.url))
     for key, event in sorted(events.items()):
         if not isinstance(event, dict):
             raise ValueError("invalid NTE event")
@@ -2025,9 +2031,45 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
             event["status"] = status = "versioned"
             event["version"] = matches[0][0]
             changed = True
+        # Never infer global reopening from a scheduled end. A verified dated
+        # official post must match this exact event and the bounded window.
+        evidence = [(t, kind, url) for t, kind, url in completions.get(key, [])
+                    if start + LIVE_MIN_DOWNTIME_S <= t <= start + LIVE_WINDOW_S]
+        if any(kind == "hold" for _, kind, _ in evidence):
+            event["completion_hold"] = True
+            changed = True
+        live_status = event.get("live_status")
+        if live_status == "posting":
+            event["live_status"] = live_status = "ambiguous"
+            changed = True
         if event.get("hold"):
             ctx.warnings.append(f"{game.short} maintenance event {key}: conflicting or postponed notice; held")
             continue
+        if event.get("completion_hold"):
+            ctx.warnings.append(f"{game.short} maintenance event {key}: completion correction held for review")
+        elif status == "posted" and not live_status:
+            eligible = [(t, url) for t, kind, url in evidence if kind == "complete"
+                        and 0 <= ctx.now - t <= ACTIVE_WINDOW_S]
+            if eligible:
+                observed_at, source_url = min(eligible)
+                payload = maintenance_payload(game, "Maintenance " + key, "live", start_ts=observed_at,
+                                              observed=True, observed_source="official completion post")
+                event.update(live_status="posting", live_evidence_url=source_url, live_observed_at=observed_at)
+                if not ephemeral:
+                    ctx.state.save()
+                result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
+                if result.ambiguous or (result.ok and not result.message_id):
+                    event["live_status"] = "ambiguous"
+                    ctx.warnings.append(f"{game.short} maintenance event {key}: ambiguous live delivery; held")
+                elif result.ok:
+                    event.update(live_status="posted", live_message_id=result.message_id)
+                    ctx.report.append(f"🚀 {game.short} maintenance event {key}: servers live ({result.message_id})")
+                else:
+                    event.pop("live_status", None)
+                    ctx.warnings.append(f"{game.short} maintenance event {key}: live delivery failed ({result.status})")
+                changed = True
+                if not ephemeral:
+                    ctx.state.save()
         if status in ("posted", "ambiguous", "seeded", "versioned"):
             continue
         if start <= seeded_at:

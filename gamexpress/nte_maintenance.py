@@ -115,3 +115,59 @@ def observe(record, items, now):
                for day in record["nte_cancel_days"]):
             event["hold"] = True
     return (events, record.get("nte_cancel_days")) != before
+
+
+def completion_identity(item, now):
+    """Return publisher-local event date and observation time from a verified X detail.
+
+    The caller must obtain the item through the strict ID/author detail gate.
+    The timestamp is when the official announcement was posted, not the exact
+    reopening. A regional-only message cannot establish global availability.
+    """
+    if (item.source != "x" or item.game != "nte" or not item.official or type(item.published_ts) is not int
+            or not 0 < item.published_ts <= now or not re.fullmatch(r"[0-9]{8,25}", str(item.id or ""))):
+        return None
+    try:
+        url = urlsplit(item.url or "")
+        if (url.scheme != "https" or url.hostname not in ("x.com", "twitter.com")
+                or url.username or url.password or url.port not in (None, 443)
+                or url.query or url.fragment
+                or not re.fullmatch(r"/nte_gl/status/" + re.escape(str(item.id)), url.path, re.I)):
+            return None
+    except ValueError:
+        return None
+    text = item.text or ""
+    lead = text[:400]
+    # An explicit date in the completion heading binds it to the maintenance
+    # date. Do not associate an undated generic server notice by proximity.
+    numeric = re.match(r"\s*(\d{1,2})/(\d{1,2})\s+maintenance\s+completed\b", lead, re.I)
+    named = re.match(r"\s*server\s+maintenance\s+complete(?:d)?\s*:\s*"
+                     r"([A-Za-z]+)\.?\s+(\d{1,2})(?:\s*,\s*(\d{4}))?\b", lead, re.I)
+    local = datetime.fromtimestamp(item.published_ts + 8 * 3600, timezone.utc)
+    if numeric:
+        month, day, year = int(numeric.group(1)), int(numeric.group(2)), local.year
+    elif named:
+        from .timeparse import MONTHS
+
+        month = MONTHS.get(named.group(1).lower())
+        day, year = int(named.group(2)), int(named.group(3) or local.year)
+    else:
+        return None
+    try:
+        event_date = datetime(year, month, day, tzinfo=timezone.utc).strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        return None
+    # Explicit uncertainty/denial in the same dated completion notice is a
+    # correction hold, not proof the servers are open. Regional statements
+    # are never promoted to a global completion or global correction.
+    if re.search(r"\b(?:asia|sea|europe|european|americas?|japan|regional|region|only|some)\b", lead, re.I):
+        return None
+    if re.search(r"\b(?:not|never|incorrect|mistake|erroneous|withdrawn|retracted|"
+                 r"postponed|delayed|extended|closed|offline|unavailable)\b", lead, re.I):
+        return event_date, item.published_ts, "hold"
+    if (not schedule.maintenance_completed(item)
+            or not re.search(r"\bservers?\s+(?:are|is|have|has)\s+(?:now\s+)?(?:back\s+)?"
+                             r"(?:online|open|live|reopened)\b", lead, re.I)
+            or re.search(r"\b(?:if|once|when|until|expected|scheduled|will|should|may|might)\b", lead, re.I)):
+        return None
+    return event_date, item.published_ts, "complete"

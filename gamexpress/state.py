@@ -348,6 +348,8 @@ class State:
                                 dst = copy.deepcopy(src)
                                 if dst.get("status") == "posting":
                                     dst["status"] = "ambiguous"
+                                if dst.get("live_status") not in (None, "posted", "ambiguous"):
+                                    dst["live_status"] = "ambiguous"
                                 events[event_id] = dst
                                 imported += 1
                                 continue
@@ -367,6 +369,22 @@ class State:
                             if priority.get(source_status, 0) > priority.get(own_status if isinstance(own_status, str) else None, 0):
                                 dst["status"] = "ambiguous" if source_status == "posting" else source_status
                                 for field in ("posted_at", "message_id", "media_url", "version"):
+                                    if field in src:
+                                        dst[field] = copy.deepcopy(src[field])
+                            if src.get("completion_hold"):
+                                dst["completion_hold"] = True
+                            live_priority = {"posted": 1, "posting": 2, "ambiguous": 2}
+                            source_live = src.get("live_status")
+                            own_live = dst.get("live_status")
+                            if source_live not in (None, "posted", "posting", "ambiguous"):
+                                source_live = "ambiguous"
+                            if (source_live == own_live == "posted" and src.get("live_message_id")
+                                    and dst.get("live_message_id")
+                                    and src["live_message_id"] != dst["live_message_id"]):
+                                dst["live_status"] = "ambiguous"
+                            elif live_priority.get(source_live, 0) > live_priority.get(own_live if isinstance(own_live, str) else None, 0):
+                                dst["live_status"] = "ambiguous" if source_live == "posting" else source_live
+                                for field in ("live_message_id", "live_evidence_url", "live_observed_at"):
                                     if field in src:
                                         dst[field] = copy.deepcopy(src[field])
                             if dst != prev:

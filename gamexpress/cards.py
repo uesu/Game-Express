@@ -725,6 +725,7 @@ def maintenance_payload(
     observed: bool = False,
     media_inferred: bool = False,
     scheduled_end: bool = False,
+    observed_source: str = "",
 ) -> dict:
     """Build a Pre-Load Started, Maintenance Started or Servers Live Components V2 payload.
 
@@ -775,7 +776,10 @@ def maintenance_payload(
     if scheduled_end and kind == "maintenance" and end_ts is not None:
         timing += "\n-# Scheduled end; actual reopening may be earlier or later"
     if observed and kind == "live":
-        timing += "\n-# Detected from the game's maintenance status — official completion notice not yet published"
+        if observed_source == "official completion post":
+            timing += "\n-# Observed from the official completion post; exact reopening time is not established"
+        else:
+            timing += "\n-# Detected from the game's maintenance status — official completion notice not yet published"
     elif observed:
         source = "official notice" if game.key == "endfield" else "launcher"
         timing += f"\n-# Observed available in {source} — official start time not published"
