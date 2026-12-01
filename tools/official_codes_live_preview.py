@@ -1,8 +1,9 @@
 """Read actual historical publisher details and exercise the production code gate offline.
 
-Timeline discovery for the fixed NTE post is stubbed; its ID, author, body and timestamp
-must still pass the real official X detail adapter. Endfield's fixed publisher detail is
-retrieved through its real validated reader. Code admission uses codeposter.run with
+Timeline discovery for the fixed NTE post and historical Endfield listing are stubbed;
+NTE's ID, author, body and timestamp must still pass the real official X detail adapter.
+Endfield uses the real validated detail reader, code-source adapter and expiry parser.
+Code admission uses codeposter.run with
 isolated state and fake Discord. Clocks are simulated where the code had not yet expired.
 No claim of live redemption or Discord delivery is made.
 """
@@ -13,8 +14,10 @@ import json
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import aiohttp
 
@@ -25,10 +28,10 @@ from gamexpress.cards import validate_payload  # noqa: E402
 from gamexpress.config import load_games, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.http import Fetcher  # noqa: E402
-from gamexpress.models import CodeHit, Item  # noqa: E402
+from gamexpress.models import Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.sources import endfield, endfield_codes  # noqa: E402
-from gamexpress.sources.codes import extract_exact_social_codes, social_expiry, unsupported_social_restriction  # noqa: E402
+from gamexpress.sources.codes import CodeSources, extract_exact_social_codes, unsupported_social_restriction  # noqa: E402
 from gamexpress.sources.twitter import XClient  # noqa: E402
 from gamexpress.state import State  # noqa: E402
 
@@ -66,9 +69,11 @@ class Source:
         return self.hits
 
 
-async def run_gate(game, clock, item=None, hits=None):
+async def run_gate(game, clock, item=None, *, fetcher=None, endfield_detail=None):
+    endfield_mode = game.key == "endfield"
+    spec = "endfield-news" if endfield_mode else "official:test"
     game = replace(game, codes={**game.codes, "ready": True, "guarded": True,
-                                "sources": ["official:test"], "seed_source": ""})
+                                "sources": [spec], "seed_source": ""})
     settings = load_settings({f"DISCORD_WEBHOOK_CODES_{game.key.upper()}": ROUTE})
     boundary = FakeDiscord()
     with tempfile.TemporaryDirectory(prefix="official-code-gate-") as tmp:
@@ -77,20 +82,30 @@ async def run_gate(game, clock, item=None, hits=None):
         state.mark_bootstrapped("codes", game.key)
         state.save()
         async def step():
-            ctx = Ctx(settings=settings, games=[], code_games=[game], state=State.load(path), fetcher=None,
-                      webhook=boundary, x=None, code_sources=Source(hits or []), overrides={}, now=clock,
+            sources = CodeSources(fetcher) if endfield_mode else Source([])
+            ctx = Ctx(settings=settings, games=[], code_games=[game], state=State.load(path), fetcher=fetcher,
+                      webhook=boundary, x=None, code_sources=sources, overrides={}, now=clock,
                       items={}, code_social_items={game.key: [item] if item else []})
             await codeposter.run(ctx)
             if ctx.errors or ctx.warnings:
                 raise ValueError("code planner reported error or warning")
             ctx.state.save()
             return ctx
-        result = await step()
-        count = len(boundary.sent)
-        await step()
-        if len(boundary.sent) != count:
-            raise ValueError("code replay produced another post")
-        return result, boundary.sent
+        with ExitStack() as stack:
+            if endfield_mode:
+                # Historical listing is not available at a simulated past clock. Only
+                # discovery is fixed; CodeSources calls the real publisher detail reader,
+                # extractor and expiry gate on every run.
+                stack.enter_context(patch.object(endfield, "snapshot", new=AsyncMock(return_value=[END_ROW])))
+                stack.enter_context(patch.object(endfield_codes.time, "time", return_value=clock))
+                if endfield_detail is not None:
+                    stack.enter_context(patch.object(endfield, "news_article", new=AsyncMock(return_value=endfield_detail)))
+            result = await step()
+            count = len(boundary.sent)
+            await step()
+            if len(boundary.sent) != count:
+                raise ValueError("code replay produced another post")
+            return result, boundary.sent
 
 
 async def observe():
@@ -127,12 +142,7 @@ async def observe():
             async def run(clock, publisher_text=publisher_text, key=key, item=item, code=code):
                 if publisher_text is None:
                     return await run_gate(games[key], clock, item=item)
-                expired, until = social_expiry(publisher_text, clock, item.published_ts)
-                if until is None:
-                    raise ValueError("official dated expiry not parsed")
-                hit = CodeHit(code, "endfield_official", verified=True, url=item.url,
-                              expired=expired, expires_at=until)
-                return await run_gate(games[key], clock, hits=[hit])
+                return await run_gate(games[key], clock, fetcher=fetcher)
             historical_ctx, posts = await run(historical)
             actual_ctx, actual_posts = await run(actual)
             record = historical_ctx.state.code_records(key).get(code) or {}
@@ -145,7 +155,9 @@ async def observe():
                 raise ValueError("official code gate or current expiry hold did not match")
             emit(f"{key} official code planner", {"source": item.url, "code": code,
                  "historical_clock_simulated": True, "fake_posts": len(posts), "replay_extra_posts": 0,
-                 "official_deadline": record.get("valid_until"), "actual_clock_posts": len(actual_posts),
+                 "official_deadline": record.get("valid_until"),
+                 "discovery": "fixed ID; publisher detail and source adapter live" if key == "endfield" else "fixed timeline ID",
+                 "actual_clock_posts": len(actual_posts),
                  "actual_clock_status": now_record.get("status"), "discord_calls": 0, "redeemed": False})
 
 
@@ -161,10 +173,14 @@ def self_test():
         assert len(sent) == 1 and ctx.state.code_records("nte")["NTENIGHT1021"]["status"] == "posted"
         ctx, sent = await run_gate(games["nte"], 1794500000, item=post)
         assert not sent and ctx.state.code_records("nte")["NTENIGHT1021"]["status"] == "rejected"
-        hit = CodeHit("ENDFIELDSTEAM", "endfield_official", verified=True, expires_at=1795622399)
-        ctx, sent = await run_gate(games["endfield"], 1791334860, hits=[hit])
+        article = Item("endfield", "endfield", END_ROW["id"], "https://endfield.gryphline.com/en-us/news/3838",
+                       END_ROW["title"], "", END_ROW["ts"], article_blocks=[{"kind": "text", "text":
+                       "▼// Redemption Code\nENDFIELDSTEAM\n▼// Redemption Time\n"
+                       "Asia Server: Oct. 6, 2026 at 19:30 – Nov. 25, 2026 at 23:59 (UTC+8)\n"
+                       "Americas / Europe Server: Oct. 6, 2026 at 06:30 – Nov. 25, 2026 at 10:59 (UTC-5)"}])
+        ctx, sent = await run_gate(games["endfield"], 1791334860, endfield_detail=article)
         assert len(sent) == 1 and ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "posted"
-        ctx, sent = await run_gate(games["endfield"], 1795700000, hits=[hit])
+        ctx, sent = await run_gate(games["endfield"], 1795700000, endfield_detail=article)
         assert not sent and ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "rejected"
 
     asyncio.run(check())
