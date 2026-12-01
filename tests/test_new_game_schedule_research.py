@@ -2805,6 +2805,70 @@ def test_new_game_update_without_program_is_not_mislabeled_as_stream():
                                                      {"version": "7.1", "maint_start_ts": 1794348000})
 
 
+def test_reviewed_endfield_link_works_in_first_batch_and_rejects_collisions():
+    from gamexpress.config import load_overrides
+
+    g = GAMES["endfield"]
+    ver = "program:1795260600"
+    name = "Meeting You in the World o'Shrooms"
+    program = item("endfield", "", "Arknights: Endfield New Version & 2.0 Reveal Special Program "
+                   "will air on Nov. 21 at 19:30 (UTC+8).", published="2026-11-16T03:00:04")
+    program.url = "https://x.com/AKEndfield/status/2122162758519025850"
+    notice = item("endfield", f"[{name}] Version Pre-Download & Update Notice",
+                  f"Pre-download for the [{name}] version is now available. "
+                  "Maintenance Time: Nov. 25, 2026 at 06:00 – Nov. 25, 2026 at 12:00 (UTC+8).",
+                  source="endfield", published="2026-11-23T00:00:00")
+    notice.url = "https://endfield.gryphline.com/en-us/news/3835"
+    opts = load_overrides()["endfield"]
+
+    def group(p=program, n=notice, records=None, maint=None):
+        extracts = [schedule.extract(g, p), schedule.extract(g, n)]
+        assert all(extracts)
+        schedule.assign_endfield_identities(g, extracts, records or {}, opts, maint)
+        return extracts
+
+    extracts = group()
+    assert [e.version for e in extracts] == [ver, ver]
+    assert all(e.fields.get("endfield_bound_name") == name for e in extracts)
+    data = schedule.merge(g, ver, extracts, {}, {}, {}, ts("2026-11-23T01:00:00"), [])
+    assert "Version 1.7 Special Program" in cards.program_title(g, data)
+    assert data["maint_start_ts"] == ts("2026-11-24T22:00:00")
+    assert data["program_ts"] == 1795260600
+    for p, n in ((replace(program, url=program.url + "0"), notice),
+                 (replace(program, official=False), notice),
+                 (program, replace(notice, url=notice.url + "0")),
+                 (program, replace(notice, official=False))):
+        es = group(p, n)
+        assert not any(e.fields.get("endfield_bound_name") for e in es)
+    for records, maint in (({ver: {}}, None), ({"name:" + name: {"status": "posted"}}, None),
+                           ({}, {"name:" + name: {"maintenance": {"status": "posted"}}})):
+        es = group(records=records, maint=maint)
+        assert not any(e.fields.get("endfield_bound_name") for e in es)
+
+
+def test_new_game_maintenance_alone_does_not_open_schedule_card():
+    from test_smoke import FanOutWebhook, make_ctx
+
+    cases = (("nte", "1.5", "Version 1.5 [Once Upon a Glitched Call] Patch Notes",
+              "NTE will undergo maintenance on Nov 11, 06:00 – 11:00 (UTC+8). "
+              "Once it's done, the all-new Version 1.5 goes live.\n"
+              "[Maintenance & Compensation]\nMaintenance Period: Nov 11, 2026, 06:00 – 11:00 (UTC+8)", "nte"),
+             ("endfield", "name:Meeting You in the World o'Shrooms",
+              "[Meeting You in the World o'Shrooms] Version Pre-Download & Update Notice",
+              "Pre-download for the [Meeting You in the World o'Shrooms] version is now available. "
+              "We plan to begin maintenance on Nov. 25, 2026 at 06:00 (UTC+8). "
+              "Asia Server: Nov. 25, 2026 at 06:00 – Nov. 25, 2026 at 12:00 (UTC+8).", "endfield"))
+    with tempfile.TemporaryDirectory() as tmp:
+        for key, ver, title, body, source in cases:
+            ctx = make_ctx(Path(tmp) / (key + ".json"), now=ts("2026-11-10T00:00:00"))
+            ctx.webhook = FanOutWebhook()
+            extract = schedule.extract(GAMES[key], item(key, title, body, source=source))
+            assert extract and extract.kind == "maintenance"
+            records = {}
+            asyncio.run(schedule._handle_version(ctx, GAMES[key], ver, [extract], records, {}, {}, True))
+            assert ctx.webhook.calls == [] and records[ver]["status"] == "tracked"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

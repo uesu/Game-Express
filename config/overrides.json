@@ -28,6 +28,15 @@
   },
 
   "endfield": {
+    "_program_links": {
+      "program:1795260600": {
+        "name": "Meeting You in the World o'Shrooms",
+        "announcement_url": "https://x.com/AKEndfield/status/2122162758519025850",
+        "notice_url": "https://endfield.gryphline.com/en-us/news/3835",
+        "proof_url": "https://www.youtube.com/live/7YZ4VIUwn5c",
+        "_why": "The official program description names Meeting You in the World o'Shrooms; the 2.0 reveal is a separate preview. The 1.7 display number is a community convention. Binding still requires the matching official announcement and update notice and does not merge existing delivery identities."
+      }
+    },
     "_reviewed_launch_media": {
       "Dreamscape of Wind and Snow": {
         "reviewed": true,

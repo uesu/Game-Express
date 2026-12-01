@@ -1127,8 +1127,9 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
     """Associate exact names and times, or an explicitly reviewed program-to-name link.
 
     An unnamed program retains its stable `program:<air-time>` identity. A reviewed
-    link requires the locked announcement URL and an independently fetched official
-    named notice URL; it cannot merge already-existing name-keyed delivery state.
+    link requires the locked announcement URL, or that exact official announcement
+    in the current batch, and an independently fetched official named notice URL;
+    it cannot merge already-existing name-keyed delivery state.
     An accepted link is carried in extract fields so each feature can persist it.
     """
     known = records if isinstance(records, dict) else {}
@@ -1194,8 +1195,18 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
                 continue
             record = known.get(ver)
             data = record.get("data") if isinstance(record, dict) else None
-            if (not isinstance(data, dict) or data.get("program_ts") != int(ver[8:])
-                    or not announcement_locked(data) or data.get("source_url") != announcement):
+            # Either a previously locked announcement or the exact official
+            # announcement fetched in this same batch can establish the program.
+            # Do not use a fresh extract to override an existing untrusted record.
+            if ver not in known:
+                matching_programs = [e for e in extracts if e.item.game == "endfield" and e.item.official
+                                     and e.item.source == "x" and e.item.url == announcement
+                                     and e.kind == "program" and e.fields.get("program_ts") == int(ver[8:])
+                                     and is_program_announcement(game, e.item.text, e.item.title)]
+                if len(matching_programs) != 1:
+                    continue
+            elif (not isinstance(data, dict) or data.get("program_ts") != int(ver[8:])
+                  or not announcement_locked(data) or data.get("source_url") != announcement):
                 continue
             previous = bindings.get(ver, set())
             if previous and {v.casefold() for v in previous} != {name.casefold()}:

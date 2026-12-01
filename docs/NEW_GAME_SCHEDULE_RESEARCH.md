@@ -847,3 +847,17 @@ At this rehearsal the runner clock was December 1 while the stated session date 
 therefore “active”, “expired” and “current” in live tracker snapshots are source labels observed under
 that runner clock, not independently established as of the session date. These historical examples
 are not forecasts. Neither these tests nor bounded media checks can guarantee future operation.
+
+### Reviewed Endfield program association
+
+The [official program replay](https://www.youtube.com/live/7YZ4VIUwn5c) names
+“Meeting You in the World o'Shrooms” in its description, independently linking the
+[November 21 announcement](https://x.com/AKEndfield/status/2122162758519025850)
+to the named [update notice](https://endfield.gryphline.com/en-us/news/3835).
+The number 1.7 is a community convention, not a claim that the publisher numbered
+this announcement; the same program also previews a separate 2.0. The reviewed
+mapping requires those exact sources and refuses to silently merge existing separate
+schedule or maintenance delivery identities. A matching announcement and notice in
+the same intake batch may establish the link without requiring a previous state lock.
+A notice alone still cannot create a Special Program card; it is tracked until an
+eligible program exists. Existing conflicting delivered identities require manual review.
