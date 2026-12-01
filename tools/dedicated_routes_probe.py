@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import sys
@@ -72,6 +73,10 @@ async def run():
                                       for target, label in zip(targets, ("nte", "endfield"), strict=True)))
         channel_names = {target: row.get("name") for target, row in zip(targets, data, strict=True)
                          if isinstance(row, dict) and isinstance(row.get("name"), str)}
+        for target, label in zip(targets, ("nte", "endfield"), strict=True):
+            if target in channel_names:
+                safe_name = json.dumps(channel_names[target][:100], ensure_ascii=True).replace("%", "%25")
+                print(f"::notice title=Channel name::{label}: {safe_name}")
     checks = assess(channels, channel_names)
     for name, passed in checks.items():
         print(f"::{ 'notice' if passed else 'warning' } title=Route verification::{name}: "
