@@ -1066,3 +1066,13 @@ provenance merges conservatively across peers; older records without it fail clo
 held events are never automatically released. NTE's numbered-version extraction also rejects
 region-specific or explicitly corrected/denied completion notices, so an Asia/SEA-only reopening
 cannot produce a global Servers Live milestone through that separate path.
+
+The `nte-completion-dedicated` private delivery profile is a reviewed-main-only, manual,
+first-attempt-only rehearsal for the June 24 standalone lifecycle. Before claiming its unique
+`private-nte-completion-dedicated-v1` key, it reads the real publisher article and ID/author-checked
+social detail, runs the production intake and planner with a simulated clock and fake transport,
+and checks that the NTE news and maintenance webhooks resolve to the expected dedicated channel.
+Only a fresh permanent claim authorizes the two silent, clearly historical TEST posts. It uses
+isolated state, disallows edits and extra posts, and holds all ambiguous outcomes. The fixed
+historical candidate IDs do not establish live timeline discovery; a Discord acceptance is not
+proof of client rendering. This profile has not been run as a real delivery on this branch.

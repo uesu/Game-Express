@@ -617,3 +617,4 @@ jobs:
       - run: python -m pip install -q -r requirements.txt
       - run: python tools/nte_standalone_live_preview.py --self-test
       - run: python tools/nte_standalone_live_preview.py --historical
+      - run: python tools/nte_dedicated_completion_delivery.py --preview

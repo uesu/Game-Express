@@ -3381,6 +3381,63 @@ def test_nte_regional_or_corrected_completion_never_reopens_numbered_launch():
     assert schedule.extract(game, good).fields.get("maint_completed_ts")
 
 
+def test_nte_dedicated_delivery_planner_guards_and_replay():
+    # The delivery tool is intentionally not synced to the production repository.
+    if not (ROOT / "tools/nte_dedicated_completion_delivery.py").exists():
+        return
+    from gamexpress.config import load_settings
+    from gamexpress.discord import SendResult
+    from gamexpress.sources.twitter import XClient
+    from tools import nte_dedicated_completion_delivery as delivery
+
+    start, observed = delivery.START, delivery.SOCIAL_TIME
+    post = Item("nte", "nte", "262810", delivery.ROW["url"], delivery.ROW["title"],
+                "Server maintenance on June 24, 2026, 06:00 – 11:00 (UTC+8).",
+                0, reference_ts=ts("2026-06-23T00:00:00"))
+    body = "6/24 Maintenance Completed\nMaintenance is now complete and the servers are back online."
+    class Fetcher:
+        async def get_json(self, url, **kwargs):
+            return {"tweet": {"id": delivery.POST_ID, "author": {"screen_name": "NTE_GL"},
+                              "text": body, "url": "https://x.com/NTE_GL/status/" + delivery.POST_ID,
+                              "created_timestamp": observed}}
+        async def verify_media(self, url):
+            return False
+        async def get_text(self, url, **kwargs):
+            return None
+    fetcher = Fetcher()
+    settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte"})
+    x = XClient(fetcher, settings)
+    x._timelines["NTE_GL"] = [{"id": delivery.POST_ID, "ts": observed, "text": body}]
+    calls = []
+    async def accepted(payload):
+        calls.append(payload)
+        return SendResult(True, 200, message_id=str(len(calls)))
+    boundary = delivery.Boundary(accepted)
+    asyncio.run(delivery.exercise(fetcher, post, x, boundary))
+    assert len(calls) == 2 and all(p["allowed_mentions"] == {"parse": []} for p in calls)
+    assert all(delivery.NOTE in json.dumps(p, ensure_ascii=False) for p in calls)
+    assert "Maintenance Started" in json.dumps(calls[0]) and "Servers Live" in json.dumps(calls[1])
+    assert not asyncio.run(boundary.send(delivery.ROUTE, calls[0])).ok and len(calls) == 2
+    async def uncertain(payload):
+        calls.append(payload)
+        return SendResult(False, 0, ambiguous=True)
+    failing = delivery.Boundary(uncertain)
+    try:
+        asyncio.run(delivery.exercise(fetcher, post, x, failing))
+    except ValueError as exc:
+        assert "held" in str(exc)
+    else:
+        raise AssertionError("ambiguous delivery must hold")
+    assert failing.held and failing.attempts == 1 and len(calls) == 3
+    valid = {"GITHUB_REPOSITORY": "uesu/Game-Express", "GITHUB_REF": "refs/heads/main",
+             "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1"}
+    assert delivery.trusted_main(valid)
+    for key, value in (("GITHUB_REF", "refs/heads/feature"), ("GITHUB_RUN_ATTEMPT", "2"),
+                       ("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REPOSITORY", "fork/repo")):
+        assert not delivery.trusted_main({**valid, key: value})
+    assert start < observed < start + maintenance.LIVE_WINDOW_S
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
