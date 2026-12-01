@@ -6,6 +6,7 @@ responses and isolated simulated clocks. They are not live event detections.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -24,6 +25,15 @@ from tools import new_games_previous_program_preview as previous  # noqa: E402
 from tools.nte_dedicated_completion_delivery import trusted_main  # noqa: E402
 
 PROFILE = "new-games-refresh-dedicated"
+
+
+class DiagnoseHistoryBoundary(history.Boundary):
+    async def send(self, route, payload, **kwargs):
+        result = await super().send(route, payload, **kwargs)
+        if self.held and self.attempts == 6:
+            print("::notice title=Historical NTE planner payload::" + json.dumps(payload, ensure_ascii=False)[:2500],
+                  flush=True)
+        return result
 
 
 async def source_data(session):
@@ -52,7 +62,7 @@ async def exercise(session, data, schedule_send, maintenance_send):
         print(f"::notice title=Fresh early maintenance preflight failure::type={type(exc).__name__}; "
               f"attempts={early_boundary.attempts}; held={early_boundary.held}", flush=True)
         raise
-    late_boundary = history.Boundary(maintenance_send)
+    late_boundary = DiagnoseHistoryBoundary(maintenance_send)
     try:
         await history.exercise(*later, late_boundary)
     except Exception as exc:
