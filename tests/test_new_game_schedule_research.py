@@ -3744,6 +3744,43 @@ def test_nte_history_reader_bounded_and_all_or_nothing():
     asyncio.run(check())
 
 
+def test_nte_inferred_initial_send_and_failed_label_edit_retry():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    game, start = GAMES["nte"], ts("2026-12-01T22:00:00")
+    old = item("nte", "Version 1.5 [Once Upon a Glitched Call] Patch Notes",
+               "NTE will undergo maintenance.\n[Maintenance & Compensation]\nMaintenance Period: Nov 11, 2026, 06:00 – 11:00 (UTC+8).",
+               source="nte", published="2026-11-09T00:00:00")
+    old = replace(old, url="https://nte.perfectworld.com/en/article/news/gamenews/20261109/264948.html")
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", items={"nte": []}, now=start + 60, ONLY="maintenance",
+                       MAINTENANCE_GAMES="nte", DISCORD_WEBHOOK_MAINTENANCE_NTE=HOOK)
+        ctx.games = [game]
+        record = ctx.state.maintenance_record("nte")
+        event = {"start_ts": start, "end_ts": start + 18000, "urls": [], "images": []}
+        record.update(seeded_at=start - 3600, nte_events={"2026-12-02": event})
+        ctx.webhook = ScriptedWebhook([], sends=[SendResult(True, 200, message_id="new")])
+        with patch.object(new_schedule, "fetch_nte_launch_history", new=AsyncMock(return_value=[old])):
+            asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        assert "[NTE - 1.5] Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+        assert event["display_version"] == "1.5" and event["status"] == "posted"
+        event["display_version"] = ""
+        record.pop("nte_version_probe_at", None)
+        ctx.webhook = ScriptedWebhook([SendResult(False, 500)])
+        with patch.object(new_schedule, "fetch_nte_launch_history", new=AsyncMock(return_value=[old])):
+            asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and len(ctx.webhook.edits) == 1 and event["display_version"] == ""
+        ctx.now += 3601
+        ctx.warnings.clear()
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)])
+        with patch.object(new_schedule, "fetch_nte_launch_history", new=AsyncMock(return_value=[old])):
+            asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and len(ctx.webhook.edits) == 1 and event["display_version"] == "1.5"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

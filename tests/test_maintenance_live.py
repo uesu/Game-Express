@@ -2394,6 +2394,88 @@ def test_endfield_bound_program_runtime_upgrades_existing_card_without_reposting
         assert not ctx.webhook.sends and not ctx.webhook.edits
 
 
+def test_nte_still_feed_hash_and_inferred_owner_safety():
+    import hashlib
+
+    from gamexpress.sources import nte_launcher
+
+    video_base = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v="
+    image_base = "https://peebify.net/launcher/wallpaper/neverness-to-everness/static-custom.webp?v="
+    def feed(video_hash, image_hash):
+        row = {"backgroundFile": video_base + video_hash[:8], "backgroundFileType": "video",
+               "backgroundFileHash": video_hash, "staticFile": image_base + image_hash[:8],
+               "staticFileType": "image", "staticFileHash": image_hash}
+        return {**row, "backgrounds": [dict(row)]}
+    va, vb, vc, ia, ib = [hashlib.sha256(x.encode()).hexdigest() for x in ("va", "vb", "vc", "ia", "ib")]
+    one, two = nte_launcher.parse_feed(feed(va, ia)), nte_launcher.parse_feed(feed(vb, ib))
+    assert one["image_sha256"] == ia and two["image_sha256"] == ib
+    malformed = feed(vb, ib)
+    malformed["staticFileHash"] = ia
+    assert "image" not in nte_launcher.parse_feed(malformed)
+    start = 1800000000
+    record = {}
+    assert maintenance._nte_background_observation(record, one, start - 100)
+    assert not record["nte_background"]["image_changed"]
+    assert maintenance._nte_background_observation(record, two, start + 1)
+    assert record["nte_background"]["image_changed"]
+    plans = {"1.6": {"maint_start_ts": start, "maint_provenance": "official"}}
+    assert maintenance._nte_background_owner(record, plans, start + 1)
+
+    class F:
+        async def verify_nte_feed_video(self, *_):
+            return False
+        async def verify_nte_feed_image(self, url, digest):
+            return url == two["image"] and digest == ib
+    async def check():
+        ctx = type("Ctx", (), {"now": start + 1, "versions": {}, "fetcher": F()})()
+        lock = {}
+        tier, url = await maintenance.resolve_launch_media(ctx, GAMES["nte"], "1.6",
+            {"nte_observed_background": record["nte_background"]}, lock, basic_info={}, program_pins={}, kuro_media={})
+        assert (tier, url) == (2, two["image"])
+        assert maintenance._media_inferred(lock, url)
+        assert not await maintenance._verify_launch_artwork(ctx.fetcher, url, ctx.now, expected_sha256="0" * 64)
+        assert not nte_launcher.valid_image(url.replace("peebify.net", "evil.test"), ib)
+    asyncio.run(check())
+    assert maintenance._nte_background_observation(record, nte_launcher.parse_feed(feed(vc, ia)), start + 2)
+    assert not record["nte_background"]["image_changed"]  # previously seen artwork must not be reassigned
+
+
+def test_nte_still_full_hash_and_transport_rejection():
+    import hashlib
+
+    import gamexpress.http as http
+
+    body = b"RIFF" + bytes(4) + b"WEBP" + bytes(40)
+    digest = hashlib.sha256(body).hexdigest()
+    url = "https://peebify.net/launcher/wallpaper/neverness-to-everness/static-custom.webp?v=" + digest[:8]
+    class Response:
+        def __init__(self, data=body, status=200, mime="image/webp", encoding="identity", length=None):
+            self.body, self.status, self.content = data, status, self
+            self.headers = {"Content-Type": mime, "Content-Encoding": encoding,
+                            "Content-Length": str(len(data) if length is None else length)}
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_): return False
+        async def iter_chunked(self, _):
+            yield self.body[:3]
+            yield self.body[3:]
+    class Session:
+        def __init__(self): self.response = Response()
+        def get(self, _url, **kw):
+            assert not kw["allow_redirects"] and kw["headers"]["Accept-Encoding"] == "identity"
+            return self.response
+    async def check():
+        session = Session()
+        fetcher = http.Fetcher(session)
+        assert await fetcher.verify_nte_feed_image(url, digest)
+        for response in (Response(body + b"changed"), Response(status=302), Response(mime="text/html"),
+                         Response(encoding="gzip"), Response(length=http.MAX_BYTES + 1),
+                         Response(b"not an image"), Response(length=len(body) + 1)):
+            session.response = response
+            assert not await fetcher.verify_nte_feed_image(url, digest)
+        assert not await fetcher.verify_nte_feed_image(url.replace("peebify.net", "evil.test"), digest)
+    asyncio.run(check())
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

@@ -364,8 +364,18 @@ def _nte_background_observation(record: dict, background: dict | None, now: int)
     reused = digest in history or digest == previous
     if isinstance(previous, str) and re.fullmatch(r"[0-9a-f]{64}", previous) and previous not in history:
         history.append(previous)
+    previous_image = memo.get("image_sha256")
+    image_history = memo.get("image_history") if isinstance(memo.get("image_history"), list) else []
+    image_history = [v for v in image_history if isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v)][-23:]
+    image_changed = (nte_launcher.valid_image(memo.get("image"), previous_image)
+                     and nte_launcher.valid_image(background.get("image"), background.get("image_sha256"))
+                     and previous_image != background.get("image_sha256")
+                     and background.get("image_sha256") not in image_history)
+    if nte_launcher.valid_image(memo.get("image"), previous_image) and previous_image not in image_history:
+        image_history.append(previous_image)
     record["nte_background"] = {**background, "first_seen": now, "last_seen": now,
-                                "previous_seen": memo.get("last_seen") or 0,
+                                "previous_seen": memo.get("last_seen") or 0, "image_changed": image_changed,
+                                "image_history": image_history[-24:],
                                 "reused": reused, "history": history[-24:], "owner": ""}
     return True
 
@@ -786,6 +796,22 @@ async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, 
     path = urlsplit(url).path.lower()
     return ((mp4 and path.endswith(".mp4") and mime in ("video/mp4", "application/octet-stream"))
             or (webm and path.endswith(".webm") and mime in ("video/webm", "video/x-matroska", "application/octet-stream")))
+
+
+async def _verify_launch_artwork(fetcher, url: str, now: int, *, cache: dict[str, bool] | None = None,
+                                 expected_sha256: str = "") -> bool:
+    if url.startswith("https://peebify.net/"):
+        if not nte_launcher.valid_image(url, expected_sha256):
+            return False
+        key = f"{url}#sha256={expected_sha256}"
+        if cache is not None and key in cache:
+            return cache[key]
+        verify = getattr(fetcher, "verify_nte_feed_image", None)
+        ok = bool(await verify(url, expected_sha256)) if callable(verify) else False
+        if cache is not None:
+            cache[key] = ok
+        return ok
+    return await _verify_url(fetcher, url, now, cache=cache)
 
 
 def _repost_matches(repost: str, game_key: str, version: str, kind: str) -> bool:
@@ -1299,7 +1325,9 @@ async def resolve_launch_media(
     if ov.get("launch_image"):
         u = str(ov["launch_image"]).strip()
         fresh_artworks.append(
-            (u, _build_asset_meta(u, version, explicit_version_link=True, extra={"asset_id": f"override:{version}:image"}))
+            (u, _build_asset_meta(u, version, explicit_version_link=True,
+                                  extra={"asset_id": f"override:{version}:image",
+                                         "hash": str(ov.get("launch_image_sha256") or "")}))
         )
     nte_observed = plan.get("nte_observed_background")
     if (game.key == "nte" and "launch_video" not in ov and isinstance(nte_observed, dict)
@@ -1307,6 +1335,13 @@ async def resolve_launch_media(
             and nte_launcher.valid_video(nte_observed.get("video"), nte_observed.get("sha256"))):
         url, digest = nte_observed["video"], nte_observed["sha256"]
         fresh_videos.append((url, _build_asset_meta(
+            url, version, extra={"asset_id": f"nte-feed-observed:{version}", "hash": digest,
+                                 "slot": "observed-launch-background"})))
+    if (game.key == "nte" and "launch_image" not in ov and isinstance(nte_observed, dict)
+            and nte_observed.get("owner") == version and nte_observed.get("image_changed") is True
+            and nte_launcher.valid_image(nte_observed.get("image"), nte_observed.get("image_sha256"))):
+        url, digest = nte_observed["image"], nte_observed["image_sha256"]
+        fresh_artworks.append((url, _build_asset_meta(
             url, version, extra={"asset_id": f"nte-feed-observed:{version}", "hash": digest,
                                  "slot": "observed-launch-background"})))
     observed_background = plan.get("endfield_observed_background")
@@ -1497,7 +1532,8 @@ async def resolve_launch_media(
                 lock["video_meta"] = cand_meta
                 if not lock.get("artwork"):
                     for art_url, art_meta in fresh_artworks:
-                        if await _verify_url(ctx.fetcher, art_url, now, cache=verified_cache):
+                        if await _verify_launch_artwork(ctx.fetcher, art_url, now, cache=verified_cache,
+                                                        expected_sha256=str(art_meta.get("hash") or "")):
                             lock["artwork"] = art_url
                             lock["artwork_meta"] = art_meta
                             break
@@ -1528,11 +1564,12 @@ async def resolve_launch_media(
     locked_carousel = bool(locked_art and game.launcher.get("type") == "kuro"
                            and locked_ameta.get("slot") == "carousel")
     if locked_art and not locked_carousel:
-        if await _verify_url(ctx.fetcher, locked_art, now, cache=verified_cache):
+        if await _verify_launch_artwork(ctx.fetcher, locked_art, now, cache=verified_cache,
+                                        expected_sha256=str(locked_ameta.get("hash") or "")):
             return 2, locked_art
         for cand_url, cand_meta in fresh_artworks:
-            if _corroborated_same_asset(cand_url, cand_meta, locked_art, locked_ameta, version) and await _verify_url(
-                ctx.fetcher, cand_url, now, cache=verified_cache
+            if _corroborated_same_asset(cand_url, cand_meta, locked_art, locked_ameta, version) and await _verify_launch_artwork(
+                ctx.fetcher, cand_url, now, cache=verified_cache, expected_sha256=str(cand_meta.get("hash") or "")
             ):
                 lock["artwork"] = cand_url
                 lock["artwork_meta"] = cand_meta
@@ -1540,7 +1577,8 @@ async def resolve_launch_media(
                 return 2, cand_url
     else:
         for cand_url, cand_meta in fresh_artworks:
-            if await _verify_url(ctx.fetcher, cand_url, now, cache=verified_cache):
+            if await _verify_launch_artwork(ctx.fetcher, cand_url, now, cache=verified_cache,
+                                            expected_sha256=str(cand_meta.get("hash") or "")):
                 lock["version"] = version
                 lock["artwork"] = cand_url
                 lock["artwork_meta"] = cand_meta
@@ -1733,9 +1771,9 @@ async def _resolve_live_signal(ctx, game: Game, ver: str, plan: dict, vstate: di
 
 def _media_inferred(vstate: dict, media_url: str | None) -> bool:
     lock = vstate.get("launch_media") or {}
-    meta = lock.get("video_meta") or {}
-    return (bool(media_url) and lock.get("video") == media_url
-            and meta.get("slot") == "observed-launch-background")
+    return bool(media_url and any(lock.get(kind) == media_url
+                and (lock.get(kind + "_meta") or {}).get("slot") == "observed-launch-background"
+                for kind in ("video", "artwork")))
 
 
 async def _zzz_concurrent_video(ctx, game: Game, version: str, plan: dict, primary: str | None,
@@ -2579,6 +2617,11 @@ async def _run_game_maintenance(
                                     cur_url_unusable = not await _verify_launch_video(
                                         ctx.fetcher, cur_url, ctx.now, cache=verified_cache,
                                         expected_sha256=str(video_meta.get("hash") or ""))
+                                elif cur_tier == 2:
+                                    artwork_meta = (vstate.get("launch_media") or {}).get("artwork_meta") or {}
+                                    cur_url_unusable = not await _verify_launch_artwork(
+                                        ctx.fetcher, cur_url, ctx.now, cache=verified_cache,
+                                        expected_sha256=str(artwork_meta.get("hash") or ""))
                                 else:
                                     cur_url_unusable = not await _verify_url(ctx.fetcher, cur_url, ctx.now,
                                                                               cache=verified_cache)

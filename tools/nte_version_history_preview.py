@@ -54,6 +54,13 @@ async def main():
                 "row_static_file": row.get("staticFile") if isinstance(row, dict) else None,
                 "row_static_hash": row.get("staticFileHash") if isinstance(row, dict) else None,
                 "row_static_type": row.get("staticFileType") if isinstance(row, dict) else None}), flush=True)
+        parsed = nte_launcher.parse_feed(feed)
+        if not parsed or not parsed.get("image"):
+            raise ValueError("expected single matching NTE feed video and still")
+        image_ok = await fetcher.verify_nte_feed_image(parsed["image"], parsed["image_sha256"])
+        print(f"::notice title=NTE still full digest::verified={image_ok}; no version or phase assigned", flush=True)
+        if not image_ok:
+            raise ValueError("NTE feed still failed bounded format/digest verification")
         history = await new_schedule.fetch_nte_launch_history(fetcher, game, now)
         ver = maintenance._nte_history_version(game, history, START, now)
         print("::notice title=NTE history source result::" + json.dumps({

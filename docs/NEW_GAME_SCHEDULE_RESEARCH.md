@@ -1289,3 +1289,28 @@ confirmation and its simulated clocks do not establish future source accuracy. T
 ZZZ 3.4 schedule/mirror repeat is **not** performed by this change: prior rehearsal claims
 remain spent and the 3.4 banner source discrepancy still needs independent resolution before
 posting accurate banners. Existing historical TEST messages are not live detections.
+
+### NTE version labels and still-image follow-up
+
+A bounded, double-checked official listing scan can identify numbered patch notes up to 60 days
+old solely to label an imminent standalone maintenance event. All selected details and their
+maintenance timings must be readable and unambiguous. The most recent official launch not after the
+event can provide an **inferred** display version; it does not create a launch milestone or establish
+that the event itself is a version update. An existing unversioned card is edited silently in place,
+with no replacement post or ping. Failed lookups/edits remain retryable and unknown results remain
+unversioned. [Read-only preview 46759885890](https://github.com/uesu/Game-Express/actions/runs/46759885890)
+used the real official 1.5 patch notes and a simulated existing message: one fake edit, no sends,
+no replay edits. It did not touch production Discord or state.
+
+The live Peebify NTE wallpaper feed also returned a `staticFile`, `staticFileType` and full
+`staticFileHash` both at top level and on its sole background row; the launcher source caches that
+still alongside the video. This is a third-party feed, not a publisher version or phase declaration.
+Future stills may be used only as an explicitly unconfirmed fallback when **both** the video and
+still change from a recent previous observation, the video has the existing unique official launch
+window association, and the still has not appeared in the retained hash history. Only matching
+single-row/top-level constrained HTTPS image URLs are accepted. The complete image is fetched without
+redirects, bounded to 8 MiB, format-checked and SHA-256 verified before use and again after restart.
+The initial ownerless observation, a still-only change, a reused still or an ambiguous launch is not
+assigned. This does not prove the still is official version-specific artwork, the feed is historically
+complete, or that a mutable direct URL will serve the same bytes when Discord fetches it; normal
+fallbacks remain. No historical still was invented or retroactively attributed from this observation.
