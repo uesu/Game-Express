@@ -48,7 +48,13 @@ SYNC_WORKFLOW_FILES = (
     ".github/workflows/python_version_bump.yml",
     ".github/workflows/candidate_news_recovery.yml",
     ".github/workflows/candidate_news_catchup.yml",
-    # Temporary manual no-Discord experiment; never replaces/schedules the monitor.
+    # Full monitor under a fresh identity; old endpoint retained for attended cutover.
+    ".github/workflows/game_express.yml",
+)
+
+# Exact, reviewed retirement only. Do not infer workflow deletions from the
+# allowlist: unrelated production workflows and the old cron endpoint must survive.
+RETIRED_WORKFLOW_FILES = (
     ".github/workflows/workflow_execution_probe.yml",
 )
 
@@ -304,6 +310,11 @@ def sync_tree(
                 dpath.parent.mkdir(parents=True, exist_ok=True)
                 dpath.write_bytes(merged_wf)
                 updated.append(rel_wf)
+        for retired_wf in RETIRED_WORKFLOW_FILES:
+            dpath = dst_root / retired_wf
+            if dpath.is_file():
+                dpath.unlink()
+                removed.append(retired_wf)
         for dev_wf in DEV_ONLY_WORKFLOW_FILES:
             dpath = dst_root / dev_wf
             if dpath.is_file():

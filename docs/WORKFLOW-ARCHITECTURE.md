@@ -197,34 +197,64 @@ never mandate approval for another actor/event.
   scheduler and protected live state unchanged unless separately authorized.
 
 
-## Temporary fresh-workflow experiment (owner authorized)
+## Fresh monitor identity: attended replacement (owner authorized)
 
-`workflow_execution_probe.yml` is a new, manual-only diagnostic synced to the
-production repository. It does **not** replace/delete/rename `monitor.yml`, change
-cron-job.org, run application code, post to Discord, or read/write live state.
-It uses the monitor's three pinned bootstrap actions, exact dispatched checkout
-SHA, read-only contents permission, no persisted checkout credential, and no
-secrets or repository-variable import. Bootstrap actions access their normal
-GitHub/package download services; the report itself has no network transport.
+The temporary `workflow_execution_probe.yml` baseline passed on attempt 1 in
+source run **46607744703** and production run **46608559634**, at production
+commit `9f70d6072ad014d8be470bb7ac7f571e110532fd`. The planned marker-update trial
+was **not performed**: the owner instead requested a full monitor replacement
+and diagnostic removal. A successful secret-free probe is not evidence that the
+secret-bearing live monitor will be exempt from approval.
 
-Procedure: merge a checked baseline, verify its production workflow blob, dispatch
-it once and inspect **attempt 1**, not just final green status. Stop on a hold or
-failure without approving/rerunning. If baseline succeeds, merge a small reviewed
-change to the probe revision marker, verify sync, then test the first dispatch on
-that updated revision. Keep both run IDs, actors, SHA, workflow identity and exact
-update diff in the experiment PR threads. Normal production monitor runs continue
-unchanged; do not manufacture extra real posting runs for this experiment.
+`game_express.yml` is the complete monitor, not the diagnostic: all inputs,
+defaults, actions, secret/variable bindings, processing commands, main guard,
+shared-run hold, persistence and recovery artifact steps match `monitor.yml`.
+Only its display name and the documented dispatch path differ. Both share the
+same repository/ref concurrency group with cancellation disabled, and neither
+has a native schedule. Keep one external scheduler, never create a second job.
+An exact parsed-workflow parity test prevents accidental behavior drift while
+both endpoints exist.
 
-This is a **read-only diagnostic**, not an exact copy of the secret-bearing
-contents-write monitor. Passing would demonstrate that a new workflow can execute
-and survive the tested update without intervention; it would **not** prove the old
-workflow identity is broken or that replacing the monitor fixes its approval
-requirement. No automatic monitor migration follows a passing probe.
+The reviewed sync retires **only** the explicitly named diagnostic, including its
+production copy; omission from the workflow allowlist still does not delete
+arbitrary workflows. Retirement and installation both require workflow scope.
+It preserves the old monitor endpoint, unrelated production workflows and all
+protected state. This is preparation, not a completed scheduler cutover.
 
-Cleanup: remove the diagnostic file, its entry from `sync_prod.py`'s workflow
-allowlist, the corresponding bump/pin entries, and its two focused regression
-tests in a reviewed PR. The current sync implementation does not delete a workflow
-merely because it leaves the allowlist: removal from production requires an
-explicitly reviewed deletion; do not broaden deletion rules. While retained, this
-manual-only file has no scheduled/automatic trigger. Never delete monitor history,
-claims, schedules or state as a diagnostic reset.
+### Required cutover order
+
+1. Pause the existing cron-job.org job and confirm all live/recovery/catch-up
+   writers are idle. Do not infer this from the absence of a current Actions job.
+2. Reconcile production hold **46607544026:1** first. Run **46607544026** delivered
+   ZZZ article **47620030** (confirmed by the owner) then failed execution and
+   persistence during a sync overlap. The overlap is observed, not yet a complete
+   root-cause finding. Run **46609054817** subsequently stopped at storage preflight,
+   before `LIVE` or persistence; it is a safety stop, not a new failed send or a
+   PR #183 dependency. The summary's generic “persistence not confirmed” does not
+   mean that later run attempted a state write.
+3. Obtain artifact **15465863154**, `shared-state-held-46607544026-1`, and original
+   job logs. Compare its base, local snapshot, latest remote, candidate evidence
+   and actual Discord deliveries. Reconcile ordinary delivery evidence as well as
+   candidate checkpoints; merely clearing the hold loses deduplication evidence.
+   The agent environment cannot download this artifact's Azure storage URL; an
+   owner-uploaded copy is required. Never blindly restore the artifact or retry.
+4. Only after reconciliation, merge checked replacement preparation with writers
+   paused, verify production sync (including diagnostic deletion, old endpoint and
+   unchanged protected state), and inspect the new workflow's first attempt. Any
+   approval hold must remain unapproved for diagnosis; don't treat a rerun as a fix.
+5. Update the **existing** cron job URL to
+   `https://api.github.com/repos/uesu/8mqzv4k2n7c/actions/workflows/game_express.yml/dispatches`.
+   Keep its existing authentication, interval and `main` payload; do not paste any
+   credential into chat. Verify one attended real run and durable state, then
+   resume that single scheduler and verify its first scheduled run.
+6. Remove `monitor.yml` in a second checked retirement PR only after the external
+   endpoint switch is confirmed. Update all active docs/tests/bump/sync references
+   and the exact committed-monitor protocol check in `candidate_news_recovery.py`
+   together: that check still intentionally requires `monitor.yml` during staging.
+   Until this final step, do not claim the old workflow is retired. Retaining its
+   manual endpoint is not a second scheduler. PR #183 remains separate and undeployed.
+
+Rollback before old-file retirement: pause writers, inspect state/holds, restore
+only the external endpoint to the retained `monitor.yml`, and verify execution
+before resuming. Never revert live state or replay an uncertain send. A rename
+cannot repair a persistence hold and is not a guarantee against future approvals.

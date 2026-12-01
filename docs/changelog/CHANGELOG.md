@@ -1,5 +1,16 @@
 # Changelog — current entries
 
+## 2026-12-01 — Attended full monitor replacement preparation
+
+- Prepare `game_express.yml` with the full existing live protocol and shared
+  concurrency; retain the old external endpoint until the owner switches cron.
+- Retire only the temporary diagnostic, including its production copy through
+  explicit scoped sync cleanup. Cover complete workflow parity, exact deletion,
+  staging, idempotency and protected held-state preservation.
+- Document the unresolved production delivery/persistence hold and evidence needed
+  before deployment or live verification. No state release, cron switch, approval
+  bypass or PR #183 deployment is included.
+
 ## 2026-12-01 — Fresh workflow execution diagnostic
 
 - Add a temporary, manual, no-Discord workflow to compare a fresh workflow identity

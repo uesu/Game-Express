@@ -167,68 +167,83 @@ class WorkflowTests(unittest.TestCase):
     def load(self, filename):
         return yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())
 
-    def test_new_execution_diagnostic_is_manual_read_only_and_cannot_deliver(self):
-        wf = self.load("workflow_execution_probe.yml")
-        self.assertEqual(wf[True], {"workflow_dispatch": None})
-        self.assertEqual(wf["permissions"], {"contents": "read"})
-        self.assertFalse(wf["concurrency"]["cancel-in-progress"])
-        self.assertEqual(set(wf["jobs"]), {"diagnostic"})
-        job = wf["jobs"]["diagnostic"]
-        self.assertIn("github.ref == 'refs/heads/main'", job["if"])
-        self.assertIn("github.repository == 'uesu/8mqzv4k2n7c'", job["if"])
-        self.assertNotIn("environment", job)
-        self.assertNotIn("permissions", job)
-        self.assertNotIn("continue-on-error", job)
-        self.assertEqual(len(job["steps"]), 4)
-        checkout, python, uv, report = job["steps"]
-        self.assertFalse(checkout["with"]["persist-credentials"])
-        self.assertNotIn("ref", checkout["with"], "must execute dispatched SHA, not moving tip")
-        self.assertTrue(python["uses"].startswith("actions/setup-python@"))
-        self.assertTrue(uv["uses"].startswith("astral-sh/setup-uv@"))
-        self.assertFalse(uv["with"]["enable-cache"])
-        text = json.dumps(wf)
-        for forbidden in ("secrets.", "github.token", "toJSON(vars)", "gamexpress", "git push",
-                          "workflow_run", "repository_dispatch", "pull_request_target"):
-            self.assertNotIn(forbidden, text)
-        # Execute the actual inline report in isolation with no network/application imports.
-        script = report["run"].removeprefix("python - <<'PY'\n").removesuffix("PY\n")
-        with tempfile.TemporaryDirectory() as td:
-            summary = Path(td) / "summary.md"
-            env = {"PROBE_REVISION": "fixture", "GITHUB_REPOSITORY": "uesu/8mqzv4k2n7c",
-                   "GITHUB_SHA": "a" * 40, "GITHUB_REF": "refs/heads/main",
-                   "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ID": "123",
-                   "GITHUB_RUN_ATTEMPT": "1", "PROBE_ACTOR": "fixture-owner",
-                   "PROBE_TRIGGERING_ACTOR": "fixture-owner", "PROBE_WORKFLOW_REF": "fixture@main",
-                   "GITHUB_STEP_SUMMARY": str(summary), "SECRET_SENTINEL": "must-not-appear"}
-            result = subprocess.run([sys.executable, "-I", "-c", script], cwd=td, env=env,
-                                    capture_output=True, text=True, timeout=10, check=True)
-            self.assertEqual(json.loads(result.stdout)["GITHUB_RUN_ATTEMPT"], "1")
-            self.assertNotIn("must-not-appear", result.stdout + summary.read_text())
-            self.assertEqual(sorted(p.name for p in Path(td).iterdir()), ["summary.md"])
-            env["GITHUB_REF"] = "refs/heads/untrusted"
-            self.assertNotEqual(subprocess.run([sys.executable, "-I", "-c", script], cwd=td, env=env,
-                                              capture_output=True, timeout=10).returncode, 0)
+    def test_replacement_preserves_the_complete_live_monitor_protocol(self):
+        old = self.load("monitor.yml")
+        new = self.load("game_express.yml")
+        self.assertEqual(new.pop("name"), "Game-Express Live Monitor")
+        old.pop("name")
+        # Every input/default, secret/variable binding, condition, shell command,
+        # action pin and permission is identical, not just a subset of steps.
+        self.assertEqual(new, old)
+        self.assertEqual(set(new[True]), {"workflow_dispatch"})
+        self.assertEqual(new["concurrency"]["group"], "game-express-${{ github.ref }}")
+        self.assertFalse(new["concurrency"]["cancel-in-progress"])
+        self.assertFalse((ROOT / ".github/workflows/workflow_execution_probe.yml").exists())
+        from gamexpress.candidate_news_recovery import (
+            SHARED_MONITOR_PROTOCOL_SHA256,
+            _shared_monitor_protocol,
+        )
+        # The sole differences are the display name and the documented API path.
+        text = (ROOT / ".github/workflows/game_express.yml").read_text().replace(
+            "name: Game-Express Live Monitor\n", "name: Game-Express Monitor\n", 1).replace(
+            "workflows/game_express.yml/dispatches", "workflows/monitor.yml/dispatches")
+        self.assertEqual(_shared_monitor_protocol(text), SHARED_MONITOR_PROTOCOL_SHA256)
 
-    def test_diagnostic_sync_copies_exact_workflow_without_changing_monitor_or_state(self):
+    def test_replacement_sync_retires_only_probe_and_preserves_old_endpoint_and_state(self):
         import sync_prod
 
-        relative = ".github/workflows/workflow_execution_probe.yml"
+        relative = ".github/workflows/game_express.yml"
+        retired = ".github/workflows/workflow_execution_probe.yml"
         self.assertIn(relative, sync_prod.SYNC_WORKFLOW_FILES)
+        self.assertNotIn(retired, sync_prod.SYNC_WORKFLOW_FILES)
+        self.assertEqual(sync_prod.RETIRED_WORKFLOW_FILES, (retired,))
         with tempfile.TemporaryDirectory() as td:
             src, dst = Path(td) / "source", Path(td) / "prod"
             (src / ".github/workflows").mkdir(parents=True)
             (dst / ".github/workflows").mkdir(parents=True)
             (src / relative).write_bytes((ROOT / relative).read_bytes())
+            (dst / retired).write_text("retired diagnostic")
             monitor = dst / ".github/workflows/monitor.yml"
             monitor.write_bytes(b"existing-live-monitor\n")
+            unrelated = dst / ".github/workflows/operator.yml"
+            unrelated.write_bytes(b"unrelated production workflow\n")
             (dst / "state").mkdir()
             state = dst / "state/state.json"
-            state.write_bytes(b'{"live":"preserve"}\n')
+            held = b'{"candidate_news_monitor_hold":"46607544026:1"}\n'
+            state.write_bytes(held)
+            # No workflow scope means neither installing nor deleting workflows.
+            skipped = sync_prod.sync_tree(src, dst, include_workflows=False)
+            self.assertEqual(skipped["updated"], [])
+            self.assertEqual(skipped["removed"], [])
+            self.assertTrue((dst / retired).exists())
             changed = sync_prod.sync_tree(src, dst)
             self.assertEqual(changed["updated"], [relative])
+            self.assertEqual(changed["removed"], [retired])
+            self.assertFalse((dst / retired).exists())
             self.assertEqual((dst / relative).read_bytes(), (src / relative).read_bytes())
             self.assertEqual(monitor.read_bytes(), b"existing-live-monitor\n")
-            self.assertEqual(state.read_bytes(), b'{"live":"preserve"}\n')
+            self.assertEqual(unrelated.read_bytes(), b"unrelated production workflow\n")
+            self.assertEqual(state.read_bytes(), held)
+            again = sync_prod.sync_tree(src, dst)
+            self.assertEqual(again["updated"], [])
+            self.assertEqual(again["removed"], [])
+
+    def test_probe_retirement_is_staged_for_production_not_silently_restored(self):
+        import sync_prod
+
+        retired = ".github/workflows/workflow_execution_probe.yml"
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            claims.git("init", "-q", str(repo))
+            path = repo / retired
+            path.parent.mkdir(parents=True)
+            path.write_text("retired diagnostic")
+            claims.git("-C", str(repo), "add", ".")
+            claims.git("-C", str(repo), "-c", "user.name=fixture", "-c",
+                       "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+            path.unlink()
+            self.assertEqual(sync_prod._stage_and_verify(repo), [retired])
+            self.assertFalse(path.exists())
 
     def test_ci_late_old_run_cannot_cancel_new_head_and_required_job_still_runs(self):
         ci = self.load("ci.yml")
