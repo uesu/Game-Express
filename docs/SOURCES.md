@@ -817,7 +817,7 @@ makes the relay answer sooner.
   explicit `gif` marker with an id-shaped target (5–64 chars of `[A-Za-z0-9_-]`) becomes media, so
   `![image](…)` and any other markdown target are never guessed into a URL. This is media
   discovery only — no new gate, and `text`, `links` and the official rule are unchanged.
-- **Settings** (shared names with News-Express, passed through `GE_SECRETS_JSON`/`GE_VARS_JSON`):
+- **Settings** (shared names with News-Express; explicit runtime secrets plus `GE_VARS_JSON`):
   secret `DISCORD_BOT_TOKEN`, Variables `INTAKE_CHANNEL_ID`, `INTAKE_READER=primary|shadow|off`,
   `INTAKE_STALE_SECONDS=1800`, `INTAKE_LOOKBACK_SECONDS=21600`, `INTAKE_QUIET_TARGETS=0`. The step
   summary carries one `📡 reddit intake: …` line whenever Reddit was consulted.

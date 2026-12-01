@@ -1,5 +1,17 @@
 # Changelog — current entries
 
+## 2026-12-01 — Named monitor runtime credentials
+
+- Replace whole-repository secret serialization in both monitor endpoints with
+  explicit supported runtime bindings. Preserve route/alias/mirror precedence,
+  candidate destinations, feed tokens, existing intake reader and optional ledger
+  credentials; unrelated deployment/admin secrets no longer enter the job env.
+- Keep variable controls, legacy tool JSON parsing, state/persistence guards and
+  permissions unchanged. Cover actual settings/routing from parsed bindings and
+  unrelated-secret exclusion; disclose remaining job-level credential exposure.
+- Investigate the explicit potentially-malicious-workflow gate with a bounded
+  first-attempt validation plan, not approval automation or a guaranteed exemption.
+
 ## 2026-12-01 — Attended full monitor replacement preparation
 
 - Prepare `game_express.yml` with the full existing live protocol and shared

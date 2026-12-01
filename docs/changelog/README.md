@@ -1,6 +1,8 @@
 # Changelog
 
-Latest: [Attended full monitor replacement preparation](CHANGELOG.md#2026-12-01--attended-full-monitor-replacement-preparation).
+Latest: [Named monitor runtime credentials](CHANGELOG.md#2026-12-01--named-monitor-runtime-credentials).
+
+Previous: [Attended full monitor replacement preparation](CHANGELOG.md#2026-12-01--attended-full-monitor-replacement-preparation).
 
 Previous: [Fresh workflow execution diagnostic](CHANGELOG.md#2026-12-01--fresh-workflow-execution-diagnostic).
 
