@@ -276,7 +276,31 @@ def rehearse(root=None):
                 except AlreadyClaimed:
                     return False
             assert list(pool.map(live_contend, range(2))).count(True) == 1
+        # These are LOCAL callbacks only, even in the real-branch scenario.
+        # Persist uncertainty on GitHub and prove replay never invokes transport.
+        calls = []
+        key = f"rehearsal-{run}-ambiguous"
+        def lost_response():
+            calls.append("accepted response lost")
+            raise TimeoutError("synthetic response loss; no network request")
+        try:
+            deliver_once(s, key, run, lost_response)
+        except HeldClaim:
+            pass
+        else:
+            raise AssertionError("ambiguous fake transport must hold")
+        assert s.read(key)["status"] == "held"
+        try:
+            deliver_once(s, key, run, lost_response)
+        except HeldClaim:
+            pass
+        assert len(calls) == 1, "held transport was retried"
+        key = f"rehearsal-{run}-interrupted"
+        assert s.claim(key, run_id=run)[1]
+        assert deliver_once(s, key, run, lost_response) == "claimed"
+        assert len(calls) == 1, "interrupted transport was resumed"
         print("PASS live consecutive claims + replay + parallel contention; NO Discord", flush=True)
+        print("PASS live ambiguous hold + interrupted claim block every replay; NO Discord", flush=True)
 
 
 # Reviewed branch-agnostic private tools. Historical journal tools retain their
