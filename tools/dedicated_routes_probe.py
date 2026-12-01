@@ -47,8 +47,10 @@ async def read_json(session, url, **kwargs):
 async def run():
     hooks = {name: os.environ.get(name, "").strip() for name in NAMES}
     bot = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
-    if not bot or any(not WEBHOOK.fullmatch(value) for value in hooks.values()):
-        print("Route probe held: one or more required dedicated credentials are missing or invalid.")
+    invalid = [name for name, value in hooks.items() if not WEBHOOK.fullmatch(value)]
+    if not bot or invalid:
+        missing = ", ".join(invalid + ([] if bot else ["DISCORD_BOT_TOKEN"]))
+        print(f"::warning title=Route probe held::Missing or invalid credentials: {missing}")
         return 1
     async with aiohttp.ClientSession(trust_env=False) as session:
         responses = await asyncio.gather(*(read_json(session, hook) for hook in hooks.values()))
@@ -56,7 +58,7 @@ async def run():
         for name, response in zip(hooks, responses, strict=True):
             channel = response.get("channel_id") if response else None
             if not isinstance(channel, str) or not channel.isdecimal():
-                print(f"Route probe held: {name} did not return usable webhook metadata.")
+                print(f"::warning title=Route probe held::{name} did not return usable webhook metadata")
                 return 1
             channels[name] = channel
         targets = (channels["DISCORD_WEBHOOK_NEWS_NTE"], channels["DISCORD_WEBHOOK_NEWS_ENDFIELD"])
@@ -66,7 +68,8 @@ async def run():
                          if isinstance(row, dict) and isinstance(row.get("name"), str)}
     checks = assess(channels, channel_names)
     for name, passed in checks.items():
-        print(f"{name}: {'PASS' if passed else 'NOT VERIFIED'}")
+        print(f"::{ 'notice' if passed else 'warning' } title=Route verification::{name}: "
+              f"{'PASS' if passed else 'NOT VERIFIED'}")
     return 0 if all(checks.values()) else 1
 
 
