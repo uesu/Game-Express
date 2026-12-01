@@ -37,7 +37,7 @@ def require(ok):
         raise ValueError("live-source test boundary held")
 
 
-async def prepare(ctx, games, settings, overrides):
+async def prepare(ctx, games, settings, overrides, *, include_program_previews=True):
     """Build only bounded, source-backed cards; missing evidence remains missing."""
     out = []
     for key in ("nte", "endfield"):
@@ -94,8 +94,9 @@ async def prepare(ctx, games, settings, overrides):
                 program_data = {"version": program_ver or "Unnumbered", **entry.fields,
                                 "title_url": item.url, "source_url": item.url, "images": item.images[:4]}
                 program_payload = schedule_payload(game, program_data, settings, Ping())
-                out.extend([("DISCORD_WEBHOOK_SCHEDULE", program_payload),
-                            (f"DISCORD_WEBHOOK_SCHEDULE_MIRROR_{key.upper()}", program_payload)])
+                if include_program_previews:
+                    out.extend([("DISCORD_WEBHOOK_SCHEDULE", program_payload),
+                                (f"DISCORD_WEBHOOK_SCHEDULE_MIRROR_{key.upper()}", program_payload)])
                 print(f"::notice title=Program source::{key}: official-account post extracted; version "
                       f"{program_ver or 'not established'}; timestamp {entry.fields['program_ts']}")
             else:
