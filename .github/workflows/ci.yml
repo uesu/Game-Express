@@ -108,6 +108,7 @@ jobs:
           python tools/live_dedicated_delivery.py --self-test
           python tools/zzz_historical_delivery.py --self-test
           python tools/zzz_older_source_delivery.py --self-test
+          python tools/zzz34_live_preview.py --self-test
           python tools/combined_schedule_delivery.py --self-test
           python tools/prelaunch_private_delivery.py --self-test
           python tools/phase2_private_delivery.py --self-test
