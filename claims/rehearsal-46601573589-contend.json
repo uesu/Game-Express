@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-01T07:50:17.653206+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "rehearsal-46601573589-contend",
+  "nonce": "9479e1d9f326430cb2ae3d66cfc9c350",
+  "run_id": "46601573589-0",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "d545d0e2aa04cae9865e55fef26ece93070e0fec",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
