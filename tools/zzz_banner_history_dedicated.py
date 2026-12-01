@@ -70,6 +70,9 @@ async def exercise(programs, notices, boundary, fetcher):
                           versions={"zzz": {}}, items={"zzz": items}, reachable={"zzz": True},
                           banners=current.banners)
                 await schedule.run(ctx)
+                if ctx.errors or ctx.warnings or boundary.held:
+                    print("::notice title=ZZZ banner planner held::" + json.dumps({
+                        "errors": ctx.errors, "warnings": ctx.warnings, "boundary_held": boundary.held}), flush=True)
                 trial.require(not ctx.errors and not ctx.warnings and not boundary.held)
                 ctx.state.save()
                 return ctx
@@ -83,6 +86,8 @@ async def exercise(programs, notices, boundary, fetcher):
             mid = entry.get("message_id")
             trial.require(mid is not None)
             await step(before + 1, [program])
+            print(f"::notice title=ZZZ banner preflight progress::{case['version']} replay "
+                  f"posts={len(boundary.sends) - sends} edits={len(boundary.edits) - edits}", flush=True)
             trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == edits)
             updated = await step(after, [notice])
             print(f"::notice title=ZZZ banner preflight progress::{case['version']} update "
