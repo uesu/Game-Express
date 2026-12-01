@@ -1970,7 +1970,9 @@ def test_observed_background_sends_once_is_silent_verified_and_survives_peer_mer
         assert len(ctx.webhook.sends) == 1
         payload = ctx.webhook.sends[0]
         assert _gallery_urls(payload) == [url] and payload["allowed_mentions"] == {"parse": []}
-        assert "version inferred" in _flat(payload) and "phase unconfirmed" in _flat(payload)
+        assert "Phase 2 Dynamic Background" in _flat(payload)
+        assert "Phase 2 inferred from a launcher change" in _flat(payload)
+        assert "version inferred from timing, not officially confirmed" in _flat(payload)
         asyncio.run(maintenance._send_observed_background(ctx, GAMES["nte"], record, plans, HOOK,
                                                          ephemeral=False, verified_cache={}))
         assert len(ctx.webhook.sends) == 1
@@ -1998,6 +2000,10 @@ def test_endfield_observed_background_inference_and_ambiguous_replay_hold():
         asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], rec, plans, HOOK,
                                                          ephemeral=False, verified_cache={}))
         assert len(ctx.webhook.sends) == 1 and next(iter(rec["observed_background_posts"].values()))["status"] == "ambiguous"
+        assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
+        assert "Phase 2 inferred from a launcher change" in _flat(ctx.webhook.sends[0])
+        assert _gallery_urls(ctx.webhook.sends[0]) == [video]
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
         ctx.state = type(ctx.state).load(Path(tmp) / "state.json")
         rec = ctx.state.maintenance_record("endfield")
         asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], rec, plans, HOOK,
@@ -2041,7 +2047,8 @@ def test_nte_mid_update_change_runs_through_maintenance_planner_once():
         ctx.fetcher.digest, ctx.now = b, first + 60
         asyncio.run(maintenance.run(ctx))
         assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == [base + b[:8]]
-        assert "phase unconfirmed" in _flat(ctx.webhook.sends[0])
+        assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
+        assert "Phase 2 inferred from a launcher change" in _flat(ctx.webhook.sends[0])
         ctx.state = type(ctx.state).load(path)
         asyncio.run(maintenance.run(ctx))
         assert len(ctx.webhook.sends) == 1

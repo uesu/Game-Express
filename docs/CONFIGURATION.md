@@ -419,7 +419,9 @@ date. The operator must retain the evidence outside this config; `reviewed: true
 not automatic proof. Only HTTPS MP4/WebM with a successful existing allowlisted bounded video
 preflight can be sent. Peebify's mutable paths are excluded from this mechanism: its hash/query
 cannot prove future responses will serve the reviewed bytes. Do not set a future timestamp or
-use a URL change, proximity, current launcher version or an image hash to infer phase identity.
+represent a URL change, proximity, current launcher version or an image hash as confirmed phase
+identity. Separately, the bounded NTE/Endfield mid-update observation heuristic described in
+`NEW_GAME_SCHEDULE_RESEARCH.md` may post a video as inferred phase two.
 
 If present and verified when this installation first posts a preload (or maintenance if it
 posted no preload), the phase-two video appears in a separate gallery alongside the selected
@@ -431,8 +433,9 @@ first can likewise post separately once verified. A separate card is suppressed 
 was already posted, or may have been posted, as either milestone's primary or additional media.
 A failed definite send retries within that window; ambiguous outcomes are held. Replays and peer
 imports preserve included/posted/ambiguous state; a new
-installation does not backfill historical cards. There is no automatic phase-two discovery,
-late backfill, phase-two URL renewal or guarantee of playback. The controls do not replace the
+installation does not backfill historical cards. This reviewed-media path has no automatic
+phase-two discovery, late backfill, phase-two URL renewal or guarantee of playback; the separate
+mid-update inference is subject to its own bounds. The controls do not replace the
 existing production writer and ambiguous-outcome procedures. No game is enabled by this setting.
 
 ### Endfield reviewed launcher media catalogue

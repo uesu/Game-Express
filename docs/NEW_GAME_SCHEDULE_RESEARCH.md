@@ -695,7 +695,8 @@ observation and association survive restarts, with baseline refreshes no more of
 The exact reviewed override still wins. A qualifying video uses the existing bounded preflight and
 24-hour silent upgrade; its card explicitly says its version association is unconfirmed. This is
 an inference, not an assertion from the publisher, and it may miss a real video or occasionally
-associate the wrong one. A changed slot does not by itself create a phase-two announcement.
+associate the wrong one. The separate mid-update inference described below can label a later
+change as phase two, without claiming publisher confirmation.
 
 The operator's latest screenshots show the previously tested NTE 1.5 and Endfield 1.6 phase-one
 and separate phase-two private cards rendering, including the AKE label and video controls. They
@@ -749,10 +750,9 @@ No state reset, production workflow, Discord send, or activation was performed f
 ### Observed mid-update launcher changes (draft)
 
 In addition to the launch-window inference above, a new and verified NTE or Endfield video
-observed during a current update can produce a silent **Launcher Background Updated** card.
-The version is inferred, and the card explicitly says the phase is unconfirmed: a change alone
-is not evidence that phase two began. Earlier statements above about not automatically identifying
-phase two remain applicable. The prior observation must be no more than 48 hours old; first
+observed during a current update can produce a silent **Phase 2 Dynamic Background** card.
+Both the phase and version are inferred, not publisher-confirmed: a change alone does not prove
+that phase two began. The prior observation must be no more than 48 hours old; first
 sightings, reused media, changes more than 12 hours old, and historical baselines do not post.
 A unique latest officially timed update, 7–60 days old, and a previously posted launch milestone
 are required. Known upcoming maintenance within three days or conflicting/held timing blocks the
