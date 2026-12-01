@@ -17,6 +17,10 @@ name: CI — compile + offline tests
 # wait for attended review/merge. Package-only Dependabot PRs remain opt-in automatic.
 
 on:
+  # Read-only validation can also be dispatched for a selected branch when a
+  # bot-generated PR run is awaiting GitHub approval. This does not approve or
+  # replace a required pull_request check, and cannot activate auto-merge.
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]

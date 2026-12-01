@@ -911,3 +911,33 @@ states pre-download from July 2 and planned launch July 4, 2024 at 10:00 UTC+8; 
 maintenance. None establishes actual completion, exact preload start when unspecified, video
 availability, delivery to Discord, or coverage for every intervening version. Those older notices
 have not been exercised as end-to-end delivery rehearsals.
+
+### Screenshot review and follow-up coverage
+
+The operator confirmed that the ZZZ 3.1/3.2 images shown in the rehearsal and the Endfield
+media are correct; the supplied screenshots also show the TEST-labelled ZZZ cards, NTE 1.5
+and Endfield 1.7 primary/mirror schedule cards. Still images show the video player and preview,
+not playback. They do not show every earlier test message, so they cannot establish whether
+those messages remain in the channels or have been cleared.
+
+The older official ZZZ notices for [2.7](https://zenless.hoyoverse.com/en-us/news/163212),
+[2.8](https://zenless.hoyoverse.com/en-us/news/163828), and
+[3.0](https://zenless.hoyoverse.com/en-us/news/164732) give pre-download starts of March 22,
+May 4 and June 15, 2026 at 12:00 UTC+8, respectively, and maintenance starts of March 24,
+May 6 and June 17 at 06:00 UTC+8, with five-hour estimates. Extraction fixtures cover those
+actual excerpts; they are not proof of a historical video, phase assignment, reopening, source
+discovery or live-channel delivery. Future historical rehearsals must verify those independently.
+A missing actual completion signal must not be replaced by the scheduled maintenance end, nor
+must a missing exact preload time be invented from a notice date.
+
+### Actions approval and read-only fallback
+
+Bot-pushed one-shot claim commits can trigger a pull-request CI run that GitHub holds for
+maintainer approval. That is GitHub's execution safeguard, not a failure of the guarded source
+probe or Discord send. A later maintainer-pushed commit generated a separate passing PR run. CI
+now also permits manual `workflow_dispatch` against a selected ref, with the same read-only test
+jobs. This can provide a separate validation result when a bot-triggered PR run is waiting; it
+does **not** approve that run or guarantee it satisfies branch-protection required PR checks.
+The automation job remains PR-event-only. Do not use `pull_request_target` to run untrusted PR
+code or loosen repository approval/secret settings to silence the prompt. The production
+monitor and guarded delivery claims are unchanged.

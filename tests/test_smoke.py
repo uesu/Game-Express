@@ -3500,6 +3500,26 @@ def test_zzz_31_and_32_publisher_notice_excerpt_times():
         assert extract.fields["maint_end_ts"] == extract.fields["maint_start_ts"] + 5 * 3600
 
 
+def test_zzz_older_publisher_notice_excerpt_times():
+    # Official website excerpts: these are extraction fixtures, not tests of
+    # discovery, historical media, actual reopening, or Discord delivery.
+    cases = (("2.7", "163212", "Champions Never Fall to the Past", "03/22", "03/24"),
+             ("2.8", "163828", "New: Eridan Sunset", "05/04", "05/06"),
+             ("3.0", "164732", "A Sleepwalker's Confession", "06/15", "06/17"))
+    for version, article_id, name, pre, update in cases:
+        text = (f"Dear Proxies,\nVersion {version} is now available for pre-download.\n"
+                f"[Pre-Download Period]\n2026/{pre} 12:00 (UTC+8) – 2026/{update} 05:50 (UTC+8)\n"
+                f"[Version Update Time]\n2026/{update} 06:00 (UTC+8): We estimate this will take five hours.")
+        item = Item("hoyolab", "zzz", article_id, f"https://zenless.hoyoverse.com/en-us/news/{article_id}",
+                    f'Version {version} "{name}" Pre-Download & Update Notice', text, 0)
+        extract = schedule.extract(GAMES["zzz"], item)
+        assert extract and extract.version == version and extract.kind == "maintenance"
+        assert extract.fields["preinstall_ts"] == int(datetime.strptime(f"2026/{pre} 04:00", "%Y/%m/%d %H:%M").replace(tzinfo=timezone.utc).timestamp())
+        assert extract.fields["maint_start_ts"] == int(datetime.strptime(f"2026/{update} 06:00", "%Y/%m/%d %H:%M").replace(tzinfo=timezone.utc).timestamp()) - 8 * 3600
+        assert extract.fields["maint_end_ts"] == extract.fields["maint_start_ts"] + 5 * 3600
+        assert not extract.fields.get("maint_completed_ts")
+
+
 def test_spelled_out_maintenance_duration_parses():
     assert find_duration_hours("We estimate this will take five hours.") == 5.0
     assert find_duration_hours("The maintenance is expected to take about three hours.") == 3.0
