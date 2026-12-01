@@ -6,7 +6,7 @@ on:
       scope:
         description: One-shot private profile or no-Discord claim rehearsal
         type: choice
-        options: [claims-rehearsal, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
+        options: [claims-rehearsal, new-games-early-dedicated, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
         default: claims-rehearsal
 
 permissions:
@@ -45,6 +45,41 @@ jobs:
           DISCORD_WEBHOOK_SCHEDULE_MIRROR_ZZZ: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_ZZZ }}
           CLAIMS_TOKEN: ${{ github.token }}
         run: python .github/scripts/rehearsal_claims.py execute zzz-schedule-history-dedicated
+
+  new-games-early-dedicated:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.scope == 'new-games-early-dedicated' }}
+    name: Endfield and NTE early-version planner rehearsal
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Verify publisher sources and planner without Discord
+        run: python tools/new_games_early_dedicated.py --preview
+      - name: Verify dedicated channels without posting
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_WEBHOOK_NEWS_NTE: ${{ secrets.DISCORD_WEBHOOK_NEWS_NTE }}
+          DISCORD_WEBHOOK_MAINTENANCE_NTE: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_NTE }}
+          DISCORD_WEBHOOK_NEWS_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_NEWS_ENDFIELD }}
+          DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
+        run: python tools/new_games_early_dedicated.py --check-route
+      - name: Claim once and run labelled dedicated planner rehearsal
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_WEBHOOK_NEWS_NTE: ${{ secrets.DISCORD_WEBHOOK_NEWS_NTE }}
+          DISCORD_WEBHOOK_MAINTENANCE_NTE: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_NTE }}
+          DISCORD_WEBHOOK_NEWS_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_NEWS_ENDFIELD }}
+          DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: python .github/scripts/rehearsal_claims.py execute new-games-early-dedicated
 
   new-games-history-dedicated:
     if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.scope == 'new-games-history-dedicated' }}
