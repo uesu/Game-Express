@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T13:01:06.241537+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T13:01:20.127607+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-zzz-latest-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "68241e15d430baca30ac00f19bbb35052beb97cd",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
