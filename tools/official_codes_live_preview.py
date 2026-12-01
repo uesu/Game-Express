@@ -79,7 +79,7 @@ async def run_gate(game, clock, item=None, hits=None):
         async def step():
             ctx = Ctx(settings=settings, games=[], code_games=[game], state=State.load(path), fetcher=None,
                       webhook=boundary, x=None, code_sources=Source(hits or []), overrides={}, now=clock,
-                      items={game.key: [item] if item else []})
+                      items={}, code_social_items={game.key: [item] if item else []})
             await codeposter.run(ctx)
             if ctx.errors or ctx.warnings:
                 raise ValueError("code planner reported error or warning")
