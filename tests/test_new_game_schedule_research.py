@@ -2903,6 +2903,30 @@ def test_new_game_maintenance_alone_does_not_open_schedule_card():
             assert ctx.webhook.calls == [] and records[ver]["status"] == "tracked"
 
 
+
+def test_nte_midversion_postponement_and_reschedule_do_not_replace_launch():
+    # These are safety regressions, not standalone-event delivery coverage.
+    g = GAMES["nte"]
+    launch_start = ts("2026-11-10T22:00:00")
+    day = ts("2026-11-30T00:00:00")
+    previous = {"1.5": {"data": {"maint_start_ts": launch_start},
+                        "prov": {"maint_start_ts": [schedule.PRIORITY["nte"], day - 21 * 86400]}}}
+    texts = (
+        "Server maintenance on December 2, 2026, 06:00 – 11:00 (UTC+8) is postponed until further notice.",
+        "Server maintenance will take place on December 3, 2026, 06:00 – 11:00 (UTC+8).",
+    )
+    for text in texts:
+        post = item("nte", "Server Maintenance Notice: December 2, 2026 (UTC+8)",
+                    text + " Eligibility: Appraisers who created a character before Version 1.5 ends.",
+                    source="nte")
+        post = replace(post, published_ts=0, reference_ts=day,
+                       url="https://nte.perfectworld.com/en/article/news/gamebroad/20261130/265298.html")
+        plans = maintenance.resolve_version_plans(g, previous, [post], {"live": "1.5"}, {}, day + 3600)
+        assert plans["1.5"]["maint_start_ts"] == launch_start
+        assert not plans["1.5"].get("postponed")
+        assert not any(k.startswith("nte-maint:") for k in plans)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

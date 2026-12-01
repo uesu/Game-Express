@@ -1027,3 +1027,17 @@ other requested feature paths. Historical media attribution and actual reopening
 source evidence. The reviewed-main-only secret-bearing delivery boundary must not be silently
 bypassed to manufacture a passing test; any new test channel delivery needs a reviewed secure,
 permanent one-shot mechanism and explicit reconciliation of prior claims.
+
+### Standalone NTE event safety investigation
+
+The existing launch guard remains in place. An experimental date-keyed standalone planner was
+**not retained**: local, isolated probes showed that a postponement could leave the old persisted
+window active, and a notice revised to a different calendar day could produce a second identity.
+Neither probe sent a Discord message. Duplicated publisher articles and source outages make a
+simple timestamp or date key insufficient to establish correction identity. The next implementation
+must reconcile article aliases and date moves, persist cancellation/conflict holds across restarts and
+peer merges, and test replay, ambiguous delivery, expiry, late corrections and pruning before it is
+safe to enable. It must also keep numbered launch records untouched and require independent evidence
+of actual reopening. `test_nte_midversion_postponement_and_reschedule_do_not_replace_launch`
+checks only the existing launch-protection behavior; it does **not** implement or test delivery of a
+standalone maintenance event.
