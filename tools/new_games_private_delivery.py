@@ -117,7 +117,7 @@ def require(condition):
         raise ValueError("private rehearsal assertion failed")
 
 
-async def exercise(boundary):
+async def exercise(boundary, *, report=True):
     games = load_games()
     games = [replace(games[k], enabled=True, codes={**games[k].codes, "codes_only": False}) for k in ("nte", "endfield")]
     settings = load_settings({"ONLY": "schedule,maintenance", "MAINTENANCE_GAMES": "nte,endfield",
@@ -163,7 +163,8 @@ async def exercise(boundary):
         before = (len(boundary.sends), len(boundary.edits))
         await step(t("2026-11-11T02:02:00"), {"nte": [notice_nte, done_nte], "endfield": [notice_end, done_end]})
         require((len(boundary.sends), len(boundary.edits)) == before)
-        print(f"::notice title=Private schedule maintenance rehearsal::confirmed sends={before[0]} edits={before[1]}; replay adds none; synthetic state only", flush=True)
+        if report:
+            print(f"::notice title=Private schedule maintenance rehearsal::confirmed sends={before[0]} edits={before[1]}; replay adds none; synthetic state only", flush=True)
 
 
 async def main():

@@ -29,6 +29,7 @@ def assess(channels: dict[str, str], names: dict[str, str]) -> dict[str, bool]:
         "games_and_schedule_are_distinct": bool(nte and end and primary) and len({nte, end, primary}) == 3,
         "nte_channel_name_matches": bool(nte) and names.get(nte) in {"neverness-news", "🚧┊neverness-news"},
         "endfield_channel_name_matches": bool(end) and names.get(end) in {"endfield-news", "🚧┊endfield-news"},
+        "schedule_channel_name_matches": bool(primary) and names.get(primary) in {"schedule", "🥮┊schedule"},
         "game_and_schedule_routes_not_private": bool(private and nte and end and primary)
                                                 and private not in {nte, end, primary},
     }
@@ -88,9 +89,9 @@ async def run():
 def self_test():
     channels = {name: ("1" if name.endswith("_NTE") else "2" if name.endswith("_ENDFIELD") else
                        "3" if name == "DISCORD_WEBHOOK_SCHEDULE" else "4") for name in NAMES}
-    names = {"1": "neverness-news", "2": "endfield-news"}
+    names = {"1": "neverness-news", "2": "endfield-news", "3": "schedule"}
     assert all(assess(channels, names).values())
-    assert all(assess(channels, {"1": "🚧┊neverness-news", "2": "🚧┊endfield-news"}).values())
+    assert all(assess(channels, {"1": "🚧┊neverness-news", "2": "🚧┊endfield-news", "3": "🥮┊schedule"}).values())
     for name in NAMES:
         bad = dict(channels)
         bad[name] = ""
@@ -99,7 +100,7 @@ def self_test():
         bad = dict(channels)
         bad[name] = "wrong"
         assert not all(assess(bad, names).values())
-    assert not all(assess(channels, {"1": "wrong", "2": "endfield-news"}).values())
+    assert not all(assess(channels, {"1": "wrong", "2": "endfield-news", "3": "schedule"}).values())
     assert WEBHOOK.fullmatch("https://discord.com/api/webhooks/123/" + "a" * 20)
     assert not WEBHOOK.fullmatch("https://discord.com.evil.test/api/webhooks/123/" + "a" * 20)
     print("PASS route verification guards")

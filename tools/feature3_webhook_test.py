@@ -186,13 +186,19 @@ class Tests(unittest.TestCase):
         self.assertIn("default: all", workflow)
         self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", workflow)
         self.assertIn("if: ${{ inputs.scope == 'feature3-post' }}", workflow)
-        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 27)
-        routes_job = workflow.split("  dedicated-routes-readonly:\n", 1)[1]
+        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 28)
+        routes_job = workflow.split("  dedicated-routes-readonly:\n", 1)[1].split("\n  dedicated-channel-test:", 1)[0]
         self.assertIn("inputs.scope == 'dedicated-routes-readonly'", routes_job)
         self.assertIn("github.ref == 'refs/heads/arena/98b5f4e1-game-express'", routes_job)
         self.assertIn("contents: read", routes_job)
         self.assertIn("python tools/dedicated_routes_probe.py --self-test", routes_job)
         self.assertIn("python tools/dedicated_routes_probe.py\n", routes_job)
+        live_job = workflow.split("  dedicated-channel-test:\n", 1)[1]
+        self.assertIn("inputs.scope == 'dedicated-channel-test'", live_job)
+        self.assertIn("github.run_attempt == 1", live_job)
+        self.assertIn("cancel-in-progress: false", live_job)
+        self.assertIn("python tools/dedicated_channel_rehearsal.py --self-test", live_job)
+        self.assertIn("python tools/dedicated_channel_rehearsal.py\n", live_job)
         code_job = workflow.split("  code-baseline-private:\n", 1)[1].split("\n  new-games-runtime:", 1)[0]
         self.assertIn("inputs.scope == 'code-baseline-private'", code_job)
         self.assertIn("github.run_attempt == 1", code_job)
