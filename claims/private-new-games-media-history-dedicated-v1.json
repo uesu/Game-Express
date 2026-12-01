@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T21:07:43.336865+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T21:08:33.410074+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-new-games-media-history-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "e9da35390df7605fee302e92760d8d3cf8eabe00",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
