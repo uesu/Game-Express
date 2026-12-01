@@ -7,8 +7,12 @@
 - Retire only the temporary diagnostic, including its production copy through
   explicit scoped sync cleanup. Cover complete workflow parity, exact deletion,
   staging, idempotency and protected held-state preservation.
-- Document the unresolved production delivery/persistence hold and evidence needed
-  before deployment or live verification. No state release, cron switch, approval
+- Block production sync on committed shared-monitor holds, with bounded refresh
+  waits and rechecks after push races; keep stale-code/persistence guards intact.
+- Pin recovery uploads to `upload-artifact` v7.0.2 (native Node 24), and report
+  preflight-blocked persistence as not attempted rather than as a new write failure.
+- Reconcile uploaded incident evidence and document the owner-only correction/release
+  required after session write denial. No state release, cron switch, approval
   bypass or PR #183 deployment is included.
 
 ## 2026-12-01 — Fresh workflow execution diagnostic

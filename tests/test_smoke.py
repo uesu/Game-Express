@@ -25297,7 +25297,8 @@ def test_live_persistence_summary_reports_observed_outcomes():
         output, report, run_log = root / 'output', root / 'summary', root / 'run-log'
         env = {**os.environ, 'PATH': str(bindir) + ':' + os.environ['PATH'],
                'GITHUB_OUTPUT': str(output), 'GITHUB_STEP_SUMMARY': str(report), 'GITHUB_REF_NAME': 'main',
-               'SHARED_STORAGE_MODE': 'separate', 'RUN_LOG': str(run_log)}
+               'SHARED_STORAGE_MODE': 'separate', 'RUN_LOG': str(run_log),
+               'PREFLIGHT_OUTCOME': 'success', 'LIVE_OUTCOME': 'success'}
         cases = [('unchanged', 0, 'unchanged', 'no staged changes observed'),
                  ('pushed', 0, 'pushed', 'committed and pushed'),
                  ('failed', 1, '', 'failed — inspect'),

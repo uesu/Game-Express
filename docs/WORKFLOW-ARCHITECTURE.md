@@ -209,7 +209,11 @@ secret-bearing live monitor will be exempt from approval.
 `game_express.yml` is the complete monitor, not the diagnostic: all inputs,
 defaults, actions, secret/variable bindings, processing commands, main guard,
 shared-run hold, persistence and recovery artifact steps match `monitor.yml`.
-Only its display name and the documented dispatch path differ. Both share the
+Both copies also update the recovery uploader to SHA-pinned `actions/upload-artifact`
+**v7.0.2**, whose action metadata uses **node24**, and distinguish failed preflight
+from attempted persistence in the summary (with actual shell-execution tests).
+The exact committed-monitor protocol digest is updated for that summary change.
+Between the two copies, only display name and the documented dispatch path differ. Both share the
 same repository/ref concurrency group with cancellation disabled, and neither
 has a native schedule. Keep one external scheduler, never create a second job.
 An exact parsed-workflow parity test prevents accidental behavior drift while
@@ -232,12 +236,34 @@ protected state. This is preparation, not a completed scheduler cutover.
    before `LIVE` or persistence; it is a safety stop, not a new failed send or a
    PR #183 dependency. The summary's generic “persistence not confirmed” does not
    mean that later run attempted a state write.
-3. Obtain artifact **15465863154**, `shared-state-held-46607544026-1`, and original
-   job logs. Compare its base, local snapshot, latest remote, candidate evidence
-   and actual Discord deliveries. Reconcile ordinary delivery evidence as well as
-   candidate checkpoints; merely clearing the hold loses deduplication evidence.
-   The agent environment cannot download this artifact's Azure storage URL; an
-   owner-uploaded copy is required. Never blindly restore the artifact or retry.
+3. The owner uploaded artifact **15465863154**, `shared-state-held-46607544026-1`,
+   into production `shared state held/`, and original logs into
+   `Game-Express Monitor #7991 error.text`. Evidence inspected at production head
+   `4af60e08eed258c8c3c0213cc731068649d5ed00`: snapshot base
+   `d6ff0a1d032c2e8c22871067961bcac0a8fdf230`, `refs/heads/main`.
+   Current remote state is logically identical to that base (including the hold).
+   The held snapshot changes **only** `news.zzz`: confirmed record for article
+   `47620030`, message `1577240556524929166`, cursor advance and three recheck
+   updates. Candidate records/seeds are unchanged; no candidate partial is in
+   flight. Original log confirms the single ordinary delivery and later stale
+   candidate-ledger check. Production code sync advanced the branch mid-run;
+   the publisher rejects non-ledger remote changes by design. Do not weaken that
+   invariant to make an old snapshot push succeed.
+
+   The owner confirmed cron paused, with an inactive screenshot; no active Actions
+   runs were present during review. Attempted compare-and-swap ordinary-state
+   reconciliation was denied **403 Resource not accessible by integration** before
+   creating a commit. Verified state blob remained
+   `8ace3f914a2d41a6c57d1ed8b66c277750af17bb` and production head remained unchanged.
+   **No state correction or hold release has occurred.** The prepared owner file
+   preserves that hold while adding only the reviewed `news.zzz` delta to current
+   state. Owner must replace the existing `state/state.json` (not upload a second
+   ledger), then have its committed diff/current remote independently checked.
+   With writers still paused, use the existing attended recovery workflow's
+   `release-monitor-hold` mode, exact current HEAD signature, article/run token
+   `46607544026:1`, `RELEASE_SHARED_MONITOR_HOLD`, and both attestations. The required
+   `source` field is ignored for this global mode. Stop on any race or mismatch;
+   never send/retry Discord or overwrite later state to clear an annotation.
 4. Only after reconciliation, merge checked replacement preparation with writers
    paused, verify production sync (including diagnostic deletion, old endpoint and
    unchanged protected state), and inspect the new workflow's first attempt. Any
@@ -258,3 +284,19 @@ Rollback before old-file retirement: pause writers, inspect state/holds, restore
 only the external endpoint to the retained `monitor.yml`, and verify execution
 before resuming. Never revert live state or replay an uncertain send. A rename
 cannot repair a persistence hold and is not a guarantee against future approvals.
+
+### Sync/live-run exclusion
+
+`sync_remote_repo` checks the **committed target state** before applying any
+updates and again after each push-race reset or workflow-scope fallback. A valid
+shared-monitor hold causes a bounded wait (up to 120 seconds per check, refreshing
+the target branch); an unreleased hold or malformed state fails deployment rather
+than returning green. The sync never writes state or clears a hold. Normal live
+runs may finish and persist during this wait. The fast-forward push race decides
+which operation wins: sync first means a stale monitor guard fails **before** any
+posting; hold first means a stale sync push fails and the retry waits. Tests use
+real local git remotes for held, successful-release and hold-after-clone races.
+This protects this sync helper and cooperating shared monitors, **not** arbitrary
+manual code uploads, force pushes, old sync code or other deployment tools. Keep
+writers paused during recovery/cutover. Historical failed-run annotations remain
+historical; do not suppress safety errors or rerun an ambiguous delivery for green.

@@ -163,6 +163,105 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(s.read("private-feature3-post-v1")["status"], "sent")
 
 
+class ProductionSyncTests(unittest.TestCase):
+    def test_shared_hold_blocks_sync_and_push_race_but_successful_monitor_unblocks_it(self):
+        for scenario in ("held", "released", "push-race"):
+            with self.subTest(scenario=scenario):
+                self._check_sync_scenario(scenario)
+
+    def _check_sync_scenario(self, scenario):
+        import sync_prod
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            remote, writer, src = base / "remote.git", base / "writer", base / "src"
+            claims.git("init", "-q", "--bare", str(remote))
+            claims.git("init", "-q", "-b", "test", str(writer))
+            claims.git("-C", str(writer), "config", "user.name", "fixture")
+            claims.git("-C", str(writer), "config", "user.email", "fixture@example.invalid")
+            (writer / "state").mkdir()
+            (writer / "gamexpress").mkdir()
+            (writer / "gamexpress/runtime.py").write_text("original runtime")
+            state = {"candidate_news_storage": "shared-v1", "news": {"preserve": "posted"}}
+            if scenario != "push-race":
+                state["candidate_news_monitor_hold"] = "123:1"
+            state_path = writer / "state/state.json"
+
+            def commit_state(message):
+                state_path.write_text(json.dumps(state))
+                claims.git("-C", str(writer), "add", ".")
+                claims.git("-C", str(writer), "commit", "-qm", message)
+                claims.git("-C", str(writer), "push", "-q", "origin", "HEAD:test")
+
+            claims.git("-C", str(writer), "remote", "add", "origin", str(remote))
+            commit_state("initial")
+            (src / "gamexpress").mkdir(parents=True)
+            (src / "gamexpress/runtime.py").write_text("new runtime")
+            original_git = sync_prod._run_git
+            pushes, sleeps = [], []
+
+            def run_git(args, **kwargs):
+                args = list(args)
+                if args[0] == "clone":
+                    # Only replace the network boundary; all clone/fetch/reset,
+                    # commit and fast-forward push decisions use real local git.
+                    args[-2] = str(remote)
+                if args[0] == "push":
+                    pushes.append(args)
+                    if scenario == "push-race" and len(pushes) == 1:
+                        state["candidate_news_monitor_hold"] = "123:1"
+                        commit_state("monitor acquires hold after sync clone")
+                return original_git(args, **kwargs)
+
+            def sleep(seconds):
+                sleeps.append(seconds)
+                if scenario == "released" and "candidate_news_monitor_hold" in state:
+                    del state["candidate_news_monitor_hold"]
+                    state["news"]["confirmed-during-wait"] = "message-id"
+                    commit_state("monitor persists and clears its own hold")
+
+            with patch.object(sync_prod, "_run_git", side_effect=run_git), \
+                    patch.object(sync_prod, "SHARED_MONITOR_WAIT_ATTEMPTS", 2), \
+                    patch.object(sync_prod.time, "sleep", side_effect=sleep), \
+                    patch("sys.stdout", new_callable=io.StringIO):
+                kwargs = {"src_root": src, "target_repo": "fixture/prod", "branch": "test",
+                          "token": "", "dry_run": False, "source_repo": "fixture/source"}
+                # A local fixture is not GitHub authentication: permit clone with
+                # a dummy token but never actually use it for any HTTP request.
+                kwargs["token"] = "fixture-unused"
+                if scenario == "released":
+                    self.assertEqual(sync_prod.sync_remote_repo(**kwargs)["status"], "synced")
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "No deployment was pushed"):
+                        sync_prod.sync_remote_repo(**kwargs)
+            self.assertTrue(sleeps)
+            self.assertEqual(len(pushes), 0 if scenario == "held" else 1)
+            self.assertEqual(json.loads(claims.git("--git-dir", str(remote), "show", "test:state/state.json").stdout), state)
+            runtime = claims.git("--git-dir", str(remote), "show", "test:gamexpress/runtime.py").stdout.decode()
+            self.assertEqual(runtime, "new runtime" if scenario == "released" else "original runtime")
+
+    def test_sync_hold_reader_rejects_malformed_committed_state_without_exposing_it(self):
+        import sync_prod
+
+        invalid = ('{"candidate_news_monitor_hold":"secret-invalid"}',
+                   '{"candidate_news_monitor_hold":null}',
+                   '{"candidate_news_storage":"shared-v1","candidate_news_monitor_hold":"1:1",'
+                   '"candidate_news_monitor_hold":"2:1"}', '["secret-invalid"]', 'not-json-secret')
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            claims.git("init", "-q", str(repo))
+            path = repo / "state/state.json"
+            path.parent.mkdir()
+            for value in invalid:
+                path.write_text(value)
+                claims.git("-C", str(repo), "add", ".")
+                claims.git("-C", str(repo), "-c", "user.name=fixture", "-c",
+                           "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+                with self.assertRaisesRegex(RuntimeError, "malformed") as caught:
+                    sync_prod._committed_monitor_held(repo)
+                self.assertNotIn("secret", str(caught.exception))
+
+
 class WorkflowTests(unittest.TestCase):
     def load(self, filename):
         return yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())
@@ -244,6 +343,30 @@ class WorkflowTests(unittest.TestCase):
             path.unlink()
             self.assertEqual(sync_prod._stage_and_verify(repo), [retired])
             self.assertFalse(path.exists())
+
+    def test_actual_persistence_summary_distinguishes_preflight_from_failed_publication(self):
+        job = self.load("game_express.yml")["jobs"]["monitor"]
+        step = next(s for s in job["steps"] if s.get("name") == "Summarize live state persistence")
+        self.assertEqual(step["env"]["PREFLIGHT_OUTCOME"], "${{ steps.state_mode.outcome }}")
+        self.assertEqual(step["env"]["LIVE_OUTCOME"], "${{ steps.run.outcome }}")
+        self.assertEqual(step["env"]["PERSIST_OUTCOME"], "${{ steps.persist_state.outcome }}")
+        self.assertEqual(step["env"]["PERSIST_RESULT"], "${{ steps.persist_state.outputs.result }}")
+        for preflight, live, persistence, result, expected in (
+            ("failure", "skipped", "skipped", "", "not attempted — live state preflight"),
+            ("success", "skipped", "skipped", "", "not attempted — live run did not start"),
+            ("success", "success", "failure", "", "failed — inspect the state persistence step"),
+            ("success", "success", "success", "pushed", "committed and pushed"),
+            ("success", "success", "success", "unchanged", "no staged changes observed"),
+            ("success", "failure", "cancelled", "", "cancelled — repository persistence not confirmed"),
+        ):
+            with self.subTest(preflight=preflight, persistence=persistence), tempfile.TemporaryDirectory() as td:
+                summary = Path(td) / "summary.md"
+                env = {**os.environ, "PREFLIGHT_OUTCOME": preflight, "LIVE_OUTCOME": live,
+                       "PERSIST_OUTCOME": persistence, "PERSIST_RESULT": result,
+                       "GITHUB_STEP_SUMMARY": str(summary)}
+                subprocess.run(["bash", "-eu", "-c", step["run"]], env=env,
+                               check=True, capture_output=True, timeout=10)
+                self.assertIn(expected, summary.read_text())
 
     def test_ci_late_old_run_cannot_cancel_new_head_and_required_job_still_runs(self):
         ci = self.load("ci.yml")
