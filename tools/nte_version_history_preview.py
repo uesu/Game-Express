@@ -77,8 +77,12 @@ async def main():
                                       "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK})
             ctx = Ctx(settings=settings, games=[game], state=state, fetcher=fetcher, webhook=fake,
                       x=None, code_sources=None, now=now, items={"nte": []}, versions={"nte": {}})
-            await maintenance._run_nte_standalone(ctx, game, HOOK, "fixture", record, {},
-                                                  ephemeral=False, verified_cache={})
+            try:
+                await maintenance._run_nte_standalone(ctx, game, HOOK, "fixture", record, {},
+                                                      ephemeral=False, verified_cache={})
+            except Exception as exc:
+                print(f"::notice title=NTE fake edit exception::{type(exc).__name__}: {exc}", flush=True)
+                raise
             print("::notice title=NTE fake edit result::" + json.dumps({
                 "errors": ctx.errors, "warnings": ctx.warnings, "sends": len(fake.sends),
                 "edits": len(fake.edits), "display_version": record["nte_events"]["2026-12-02"].get("display_version")
