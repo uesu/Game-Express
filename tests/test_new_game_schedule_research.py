@@ -3121,6 +3121,49 @@ def test_nte_standalone_peer_conflict_and_interrupted_intent_are_held():
         assert primary.merge_peer(peer, include_maintenance=True) == 0
 
 
+
+def test_nte_standalone_runner_cancellation_outage_and_interrupted_post():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    start = ts("2026-12-01T22:00:00")
+    notice = _standalone_nte_notice()
+    cancelled = replace(notice, title="Server Maintenance Notice: Postponed",
+                        text="Server maintenance is postponed until further notice.", id="888",
+                        url="https://nte.perfectworld.com/en/article/news/gamebroad/20261130/888.html")
+    opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
+            "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def step(now, posts, *, result=()):
+            ctx = make_ctx(path, items={"nte": posts}, now=now, **opts)
+            ctx.games = [GAMES["nte"]]
+            ctx.webhook = ScriptedWebhook([], list(result))
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors
+            ctx.state.save()
+            return ctx
+        step(start - 7200, [notice])
+        held = step(start - 3600, [notice, cancelled])
+        assert held.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["hold"]
+        outage = step(start + 60, [], result=[SendResult(True, 200, message_id="not-allowed")])
+        assert not outage.webhook.sends
+        # If a process dies after persisting an intent, the next run cannot retry.
+        path2 = Path(tmp) / "interrupted.json"
+        ctx = make_ctx(path2, items={"nte": [notice]}, now=start - 3600, **opts)
+        ctx.games = [GAMES["nte"]]
+        asyncio.run(maintenance.run(ctx))
+        ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] = "posting"
+        ctx.state.save()
+        ctx = make_ctx(path2, items={"nte": [notice]}, now=start + 60, **opts)
+        ctx.games = [GAMES["nte"]]
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="not-allowed")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and not ctx.webhook.sends
+        assert ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] == "ambiguous"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
