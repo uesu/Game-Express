@@ -11,12 +11,13 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import aiohttp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from gamexpress import maintenance, nte_maintenance, schedule  # noqa: E402
+from gamexpress import maintenance, nte_maintenance, runner, schedule  # noqa: E402
 from gamexpress.cards import validate_payload  # noqa: E402
 from gamexpress.config import load_games, load_settings  # noqa: E402
 from gamexpress.discord import SendResult, payload_media_urls  # noqa: E402
@@ -25,6 +26,7 @@ from gamexpress.models import Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.sources import new_schedule  # noqa: E402
 from gamexpress.state import State  # noqa: E402
+from tools.new_games_runtime_probe import NoNetworkWebhook  # noqa: E402
 
 ROUTE = "https://discord.com/api/webhooks/333333333333333333/test"
 URLS = {
@@ -98,6 +100,23 @@ async def observe():
     game = load_games()["nte"]
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35)) as session:
         fetcher = Fetcher(session)
+        # The actual-clock run exercises production orchestration and source
+        # discovery, but dry-run state and a boundary that cannot contact Discord.
+        with tempfile.TemporaryDirectory(prefix="nte-event-runner-") as tmp:
+            runtime_settings = load_settings({"STATE_PATH": str(Path(tmp) / "state.json"), "DRY_RUN": "1",
+                "ONLY": "maintenance", "MAINTENANCE_GAMES": "nte", "INTAKE_READER": "off",
+                "DISCORD_WEBHOOK_MAINTENANCE_NTE": ROUTE, "X_ENABLED": "0", "REDDIT_ENABLED": "0"})
+            with patch.object(runner, "WebhookClient", NoNetworkWebhook):
+                runtime = await runner.run_once(runtime_settings, games_all={"nte": game}, overrides={}, session=session)
+            found = {item.url for item in runtime.items.get("nte", [])} & URLS
+            event = (runtime.state.data.get("maintenance", {}).get("nte", {}).get("nte_events", {})
+                     .get("2026-12-02") or {})
+            emit("NTE actual-clock runner", {"articles_discovered": len(found),
+                 "standalone_event_discovered": event.get("start_ts") == START,
+                 "errors": len(runtime.errors), "warnings": len(runtime.warnings),
+                 "discord_network_calls": 0, "state": "temporary dry-run"})
+            if runtime.errors or not found or event.get("start_ts") != START:
+                raise ValueError("full runner did not discover the official standalone event")
         rows = await new_schedule.fetch_items(fetcher, game, schedule.wants(game), START - 7 * 86400, now)
         if not isinstance(rows, list):
             raise ValueError("official publisher scan unavailable or incomplete")
