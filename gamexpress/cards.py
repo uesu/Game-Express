@@ -366,7 +366,15 @@ def banners_block(game: Game, d: dict) -> str:
     # Roccia, Phoebe, Brant), Genshin's Chronicled Wish, HSR's Collaboration warps — one line
     # each under the label the sources agreed on (gachawiki.SPECIAL_KIND / schedule.SPECIAL_NOTICE).
     # Read as a phase, 3.8's Reverb Convene was the card's whole "Second Half" (2026-11-07).
-    for label, who in (b.get("special") or {}).items():
+    special = b.get("special") or {}
+    # State serializes object keys alphabetically. Preserve the order supplied by
+    # sources in a list so a restart cannot reorder lines and trigger a spurious
+    # edit; old records without that list use a deterministic fallback.
+    order = b.get("special_order") if isinstance(b.get("special_order"), list) else []
+    labels = list(dict.fromkeys(label for label in order if isinstance(label, str) and label in special))
+    labels.extend(sorted(label for label in special if label not in labels))
+    for label in labels:
+        who = special[label]
         if who:
             notes.append(f"※ {label}: {names(who, disp)}")
     if notes:

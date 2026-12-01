@@ -1547,6 +1547,29 @@ def test_endfield_update_notes_separate_chartered_and_refactor_banners():
     assert not [e for e in schedule.extract_all(g, unrelated) if e.fields.get("banner_phase") == 1]
 
 
+def test_special_banner_order_survives_sorted_state_save():
+    from gamexpress.state import State
+
+    g = GAMES["endfield"]
+    first, second = "RE-Factor — To Every Wish Adrift", "RE-Factor — Precious Scarlet"
+    data = {"version": "name:Meeting You in the World o'Shrooms",
+            "banners": {"special": {first: ["Gilberta"], second: ["Rossi"]},
+                        "special_order": [first, second]}}
+    original = cards.banners_block(g, data)
+    assert original.index("Gilberta") < original.index("Rossi")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        state = State.load(path)
+        state.schedule_records("endfield")["example"] = {"data": data}
+        assert state.save()
+        loaded = State.load(path).schedule_records("endfield")["example"]["data"]
+        assert cards.banners_block(g, loaded) == original
+        # Legacy state is also deterministic regardless of dictionary insertion order.
+        legacy = {"special": {first: ["Gilberta"], second: ["Rossi"]}}
+        reversed_legacy = {"special": dict(reversed(list(legacy["special"].items())))}
+        assert cards.banners_block(g, {"banners": legacy}) == cards.banners_block(g, {"banners": reversed_legacy})
+
+
 def test_new_games_omit_preload_without_evidence():
     for game in (GAMES["nte"], GAMES["endfield"]):
         assert "Pre-Install" not in cards.maintenance_block(game, {})

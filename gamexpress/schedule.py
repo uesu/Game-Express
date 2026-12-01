@@ -2298,10 +2298,12 @@ def apply_gacha_wiki(game: Game, data: dict, prov: dict, wiki: dict | None, now:
     if prov.get("b_special", [0])[0] <= PRIORITY["gachawiki"] and special != (banners.get("special") or {}):
         if special:
             banners["special"] = special
+            banners["special_order"] = list(special)
             prov["b_special"] = [PRIORITY["gachawiki"], now]
             prov["b_special_by"] = ["wiki"]
         else:
             banners.pop("special", None)
+            banners.pop("special_order", None)
             prov.pop("b_special", None)
             prov.pop("b_special_by", None)
         changed = True
@@ -2790,6 +2792,13 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                 cur_pri = prov.get("b_special", [0])[0]
                 if five and cur_pri <= PRIORITY.get(src, 10):
                     special = dict(banners.get("special") or {})
+                    # Preserve source order separately from the dict, whose keys
+                    # are sorted during state serialization.
+                    old_order = banners.get("special_order")
+                    order = ([k for k in old_order if isinstance(k, str) and k in special]
+                             if isinstance(old_order, list) else sorted(special))
+                    order = list(dict.fromkeys(order))
+                    order.extend(k for k in sorted(special) if k not in order)
                     # The same banner under the wiki's label (an X post without the bracketed
                     # name) keeps that label: one line, not two.
                     label = next((k for k, v in special.items() if _same_names(v, five)), label)
@@ -2797,6 +2806,9 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                         special[label] = five
                         banners["special"] = special
                         prov["b_special_by"] = ["official"]
+                    if label not in order:
+                        order.append(label)
+                    banners["special_order"] = order
                     prov["b_special"] = [PRIORITY.get(src, 10), ts]
                     data["banners"] = banners
                 continue
@@ -3049,6 +3061,7 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                     prov[f"b_{k}"] = [PRIORITY["override"], now]
                     prov[f"b_{k}_by"] = ["override"]
                 banners[k] = v
+                banners["special_order"] = list(v)
             elif isinstance(v, list):
                 if banners.get(k) != v or prov.get(f"b_{k}", [0])[0] != PRIORITY["override"]:
                     prov[f"b_{k}"] = [PRIORITY["override"], now]

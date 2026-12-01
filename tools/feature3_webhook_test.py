@@ -187,6 +187,12 @@ class Tests(unittest.TestCase):
         self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", workflow)
         self.assertIn("if: ${{ inputs.scope == 'feature3-post' }}", workflow)
         self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 29)
+        combined_job = workflow.split("  combined-schedule-delivery:\n", 1)[1].split("\n  zzz-historical-preview:", 1)[0]
+        self.assertIn("inputs.scope == 'combined-schedule-delivery'", combined_job)
+        self.assertIn("github.run_attempt == 1", combined_job)
+        self.assertIn("cancel-in-progress: false", combined_job)
+        self.assertIn("python tools/combined_schedule_delivery.py --self-test", combined_job)
+        self.assertIn("python tools/combined_schedule_delivery.py\n", combined_job)
         historic_job = workflow.split("  zzz-historical-delivery:\n", 1)[1].split("\n  zzz-routes-readonly:", 1)[0]
         self.assertIn("inputs.scope == 'zzz-historical-delivery'", historic_job)
         self.assertIn("github.run_attempt == 1", historic_job)
