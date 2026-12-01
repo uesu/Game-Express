@@ -6,7 +6,7 @@ on:
       scope:
         description: One-shot private profile or no-Discord claim rehearsal
         type: choice
-        options: [claims-rehearsal, new-games-early-dedicated, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
+        options: [claims-rehearsal, zzz34-pair-dedicated, new-games-early-dedicated, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
         default: claims-rehearsal
 
 permissions:
@@ -115,6 +115,37 @@ jobs:
           DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
           CLAIMS_TOKEN: ${{ github.token }}
         run: python .github/scripts/rehearsal_claims.py execute new-games-history-dedicated
+
+  zzz34-pair-dedicated:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.scope == 'zzz34-pair-dedicated' }}
+    name: ZZZ 3.4 paired-video dedicated planner rehearsal
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Verify publisher sources and planner without Discord
+        run: python tools/zzz34_pair_dedicated.py --preview
+      - name: Verify dedicated channel without posting
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_WEBHOOK_NEWS_ZZZ: ${{ secrets.DISCORD_WEBHOOK_NEWS_ZZZ }}
+          DISCORD_WEBHOOK_MAINTENANCE_ZZZ: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ZZZ }}
+        run: python tools/zzz34_pair_dedicated.py --check-route
+      - name: Claim once and run labelled dedicated planner rehearsal
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_WEBHOOK_NEWS_ZZZ: ${{ secrets.DISCORD_WEBHOOK_NEWS_ZZZ }}
+          DISCORD_WEBHOOK_MAINTENANCE_ZZZ: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ZZZ }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: python .github/scripts/rehearsal_claims.py execute zzz34-pair-dedicated
 
   zzz-latest-dedicated:
     if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.scope == 'zzz-latest-dedicated' }}
