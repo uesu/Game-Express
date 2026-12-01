@@ -1,6 +1,8 @@
 # Changelog
 
-Latest: [Fresh workflow execution diagnostic](CHANGELOG.md#2026-12-01--fresh-workflow-execution-diagnostic).
+Latest: [Attended full monitor replacement preparation](CHANGELOG.md#2026-12-01--attended-full-monitor-replacement-preparation).
+
+Previous: [Fresh workflow execution diagnostic](CHANGELOG.md#2026-12-01--fresh-workflow-execution-diagnostic).
 
 Previous: [PR-head-safe workflow rehearsal claims](CHANGELOG.md#2026-12-01--pr-head-safe-workflow-rehearsal-claims).
 

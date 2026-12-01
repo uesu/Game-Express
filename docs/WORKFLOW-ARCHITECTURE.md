@@ -197,34 +197,115 @@ never mandate approval for another actor/event.
   scheduler and protected live state unchanged unless separately authorized.
 
 
-## Temporary fresh-workflow experiment (owner authorized)
+## Fresh monitor identity: attended replacement (owner authorized)
 
-`workflow_execution_probe.yml` is a new, manual-only diagnostic synced to the
-production repository. It does **not** replace/delete/rename `monitor.yml`, change
-cron-job.org, run application code, post to Discord, or read/write live state.
-It uses the monitor's three pinned bootstrap actions, exact dispatched checkout
-SHA, read-only contents permission, no persisted checkout credential, and no
-secrets or repository-variable import. Bootstrap actions access their normal
-GitHub/package download services; the report itself has no network transport.
+The temporary `workflow_execution_probe.yml` baseline passed on attempt 1 in
+source run **46607744703** and production run **46608559634**, at production
+commit `9f70d6072ad014d8be470bb7ac7f571e110532fd`. The planned marker-update trial
+was **not performed**: the owner instead requested a full monitor replacement
+and diagnostic removal. A successful secret-free probe is not evidence that the
+secret-bearing live monitor will be exempt from approval.
 
-Procedure: merge a checked baseline, verify its production workflow blob, dispatch
-it once and inspect **attempt 1**, not just final green status. Stop on a hold or
-failure without approving/rerunning. If baseline succeeds, merge a small reviewed
-change to the probe revision marker, verify sync, then test the first dispatch on
-that updated revision. Keep both run IDs, actors, SHA, workflow identity and exact
-update diff in the experiment PR threads. Normal production monitor runs continue
-unchanged; do not manufacture extra real posting runs for this experiment.
+`game_express.yml` is the complete monitor, not the diagnostic: all inputs,
+defaults, actions, secret/variable bindings, processing commands, main guard,
+shared-run hold, persistence and recovery artifact steps match `monitor.yml`.
+Both copies also update the recovery uploader to SHA-pinned `actions/upload-artifact`
+**v7.0.2**, whose action metadata uses **node24**, and distinguish failed preflight
+from attempted persistence in the summary (with actual shell-execution tests).
+The exact committed-monitor protocol digest is updated for that summary change.
+Between the two copies, only display name and the documented dispatch path differ. Both share the
+same repository/ref concurrency group with cancellation disabled, and neither
+has a native schedule. Keep one external scheduler, never create a second job.
+An exact parsed-workflow parity test prevents accidental behavior drift while
+both endpoints exist.
 
-This is a **read-only diagnostic**, not an exact copy of the secret-bearing
-contents-write monitor. Passing would demonstrate that a new workflow can execute
-and survive the tested update without intervention; it would **not** prove the old
-workflow identity is broken or that replacing the monitor fixes its approval
-requirement. No automatic monitor migration follows a passing probe.
+The reviewed sync retires **only** the explicitly named diagnostic, including its
+production copy; omission from the workflow allowlist still does not delete
+arbitrary workflows. Retirement and installation both require workflow scope.
+It preserves the old monitor endpoint, unrelated production workflows and all
+protected state. This is preparation, not a completed scheduler cutover.
 
-Cleanup: remove the diagnostic file, its entry from `sync_prod.py`'s workflow
-allowlist, the corresponding bump/pin entries, and its two focused regression
-tests in a reviewed PR. The current sync implementation does not delete a workflow
-merely because it leaves the allowlist: removal from production requires an
-explicitly reviewed deletion; do not broaden deletion rules. While retained, this
-manual-only file has no scheduled/automatic trigger. Never delete monitor history,
-claims, schedules or state as a diagnostic reset.
+### Required cutover order
+
+1. Pause the existing cron-job.org job and confirm all live/recovery/catch-up
+   writers are idle. Do not infer this from the absence of a current Actions job.
+2. Reconcile production hold **46607544026:1** first. Run **46607544026** delivered
+   ZZZ article **47620030** (confirmed by the owner) then failed execution and
+   persistence during a sync overlap. The overlap is observed, not yet a complete
+   root-cause finding. Run **46609054817** subsequently stopped at storage preflight,
+   before `LIVE` or persistence; it is a safety stop, not a new failed send or a
+   PR #183 dependency. The summary's generic “persistence not confirmed” does not
+   mean that later run attempted a state write.
+3. The owner uploaded artifact **15465863154**, `shared-state-held-46607544026-1`,
+   into production `shared state held/`, and original logs into
+   `Game-Express Monitor #7991 error.text`. Evidence inspected at production head
+   `4af60e08eed258c8c3c0213cc731068649d5ed00`: snapshot base
+   `d6ff0a1d032c2e8c22871067961bcac0a8fdf230`, `refs/heads/main`.
+   Current remote state is logically identical to that base (including the hold).
+   The held snapshot changes **only** `news.zzz`: confirmed record for article
+   `47620030`, message `1577240556524929166`, cursor advance and three recheck
+   updates. Candidate records/seeds are unchanged; no candidate partial is in
+   flight. Original log confirms the single ordinary delivery and later stale
+   candidate-ledger check. Production code sync advanced the branch mid-run;
+   the publisher rejects non-ledger remote changes by design. Do not weaken that
+   invariant to make an old snapshot push succeed.
+
+   The owner confirmed cron paused, with an inactive screenshot; no active Actions
+   runs were present during review. Attempted compare-and-swap ordinary-state
+   reconciliation was denied **403 Resource not accessible by integration** before
+   creating a commit. Verified state blob remained
+   `8ace3f914a2d41a6c57d1ed8b66c277750af17bb` and production head remained unchanged.
+   The owner then committed the reviewed ordinary-state correction in
+   **284b9f4e36dbdec866f5e455e2e3d43bc3a1039c** (only `state/state.json` changed).
+   Independently verified byte-for-byte file SHA-256
+   `2faa3a9ff65b7d37b9e68f3f3b89d843cbbcc7eb5b292a44da15b29932f165cc`, strict
+   shared-state validity, unchanged candidate records and no candidate partials.
+   The owner dispatched existing attended recovery with exact current HEAD,
+   `release-monitor-hold`, token `46607544026:1`, confirmation and both attestations.
+   **46614909027 attempt 1 succeeded**, releasing the hold in
+   **02c89600caec2f2e7a13d8efba55ca99df3437ae**. The owner supplied its original
+   log as `Candidate news recovery (attended) #9.txt`; it reports release without
+   Discord sends. Remote state at **b6fb031be3b83e48c9c9ea9ebbfec24f8af37867**
+   compared equal to the reviewed correction with **only** the exact hold removed:
+   state blob `7f7399438bda1aac6aee2cba09c2dc43cb8393b6`, SHA-256
+   `428b72231069fa7978ad383d141732f56120f7552d3a10e7d9a96365a1156fd7`.
+   All ordinary/candidate records, including confirmed ZZZ message ID, remain.
+   This resolves the reviewed hold, not live acceptance of the replacement.
+   Cron stays owner-paused for deployment/cutover. Do not reuse these one-time
+   recovery inputs or rerun old failures; stop/re-review on any new mismatch.
+4. Only after reconciliation, merge checked replacement preparation with writers
+   paused, verify production sync (including diagnostic deletion, old endpoint and
+   unchanged protected state), and inspect the new workflow's first attempt. Any
+   approval hold must remain unapproved for diagnosis; don't treat a rerun as a fix.
+5. Update the **existing** cron job URL to
+   `https://api.github.com/repos/uesu/8mqzv4k2n7c/actions/workflows/game_express.yml/dispatches`.
+   Keep its existing authentication, interval and `main` payload; do not paste any
+   credential into chat. Verify one attended real run and durable state, then
+   resume that single scheduler and verify its first scheduled run.
+6. Remove `monitor.yml` in a second checked retirement PR only after the external
+   endpoint switch is confirmed. Update all active docs/tests/bump/sync references
+   and the exact committed-monitor protocol check in `candidate_news_recovery.py`
+   together: that check still intentionally requires `monitor.yml` during staging.
+   Until this final step, do not claim the old workflow is retired. Retaining its
+   manual endpoint is not a second scheduler. PR #183 remains separate and undeployed.
+
+Rollback before old-file retirement: pause writers, inspect state/holds, restore
+only the external endpoint to the retained `monitor.yml`, and verify execution
+before resuming. Never revert live state or replay an uncertain send. A rename
+cannot repair a persistence hold and is not a guarantee against future approvals.
+
+### Sync/live-run exclusion
+
+`sync_remote_repo` checks the **committed target state** before applying any
+updates and again after each push-race reset or workflow-scope fallback. A valid
+shared-monitor hold causes a bounded wait (up to 120 seconds per check, refreshing
+the target branch); an unreleased hold or malformed state fails deployment rather
+than returning green. The sync never writes state or clears a hold. Normal live
+runs may finish and persist during this wait. The fast-forward push race decides
+which operation wins: sync first means a stale monitor guard fails **before** any
+posting; hold first means a stale sync push fails and the retry waits. Tests use
+real local git remotes for held, successful-release and hold-after-clone races.
+This protects this sync helper and cooperating shared monitors, **not** arbitrary
+manual code uploads, force pushes, old sync code or other deployment tools. Keep
+writers paused during recovery/cutover. Historical failed-run annotations remain
+historical; do not suppress safety errors or rerun an ambiguous delivery for green.

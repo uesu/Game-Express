@@ -23,6 +23,18 @@ one request. Replays and interrupted claims never permit another send. Keep clai
 and terminal holds forever. Live monitor/recovery/catch-up and deployment require main.
 See [workflow architecture](docs/WORKFLOW-ARCHITECTURE.md) for approval limits and #183 migration.
 
+Replacement preparation: `game_express.yml` preserves the full `monitor.yml` protocol
+under a fresh identity. The old endpoint stays until attended external-cron cutover;
+never run a second scheduler or delete the old file early. The temporary diagnostic
+is explicitly retired by scoped sync cleanup. Owner correction `284b9f4` preserved
+confirmed ZZZ delivery evidence; attended recovery run `46614909027` (attempt 1)
+released hold `46607544026:1` in `02c8960`. Remote comparison verified only that
+hold was removed, with all candidate/ordinary records retained. Cron remains
+owner-paused for cutover; recheck current state/writers before deployment. Source
+sync now waits on committed shared holds (including races); never bypass that gate.
+The committed-monitor protocol check still requires `monitor.yml` during staging;
+update it with tests when retiring that file. PR #183 remains separate and undeployed.
+
 ### Evidence-Driven Maintenance, Acceptance and Workspace Hygiene
 
 Continue the specified existing PR with concise diffs and no extra standalone audit markdown files.

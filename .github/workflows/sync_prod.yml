@@ -11,7 +11,9 @@ name: Sync to Production (8mqzv4k2n7c)
 #   4. Never copies dev-only documentation (`docs/`, `README.md`, `AGENTS.md`, etc.) or
 #      this `sync_prod.yml` workflow into the production repository.
 #   5. Uses `cancel-in-progress: false` for active sync jobs and bounded fetch+reset retries
-#      when production monitor commits race a sync push; this is not a cross-repository lock.
+#      when production monitor commits race a sync push. Committed shared-run holds
+#      block deployment with bounded refresh waits; they are never cleared by sync.
+#      This is not a lock against arbitrary external/manual writers.
 #
 # Credentials:
 #   Uses `secrets.PROD_SYNC_PAT` if set, otherwise falls back to `secrets.BUMP_PAT`.
