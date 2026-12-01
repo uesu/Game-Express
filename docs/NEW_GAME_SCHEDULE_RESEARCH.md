@@ -1106,3 +1106,38 @@ candidate sources when their separate pipeline is opted in; its own status or wa
 responsible for reporting holds and failures. With that pipeline disabled, the line explicitly
 says only the standard HoYoLAB/Kuro reader is inactive. This change does not enable or disable
 any source, delivery, or state transition.
+
+### Follow-up dedicated-channel tests: ZZZ 3.3 / 3.4 and older new-game milestones
+
+The following update supersedes the corresponding missing-delivery statements in the table above;
+other missing cells remain missing. These are new independent permanent claims, not resets of
+prior claims. They use isolated state and TEST-labelled, silent messages; no production state was
+modified. Successful HTTP responses are Discord acceptance, not proof of playback or a screenshot.
+
+* [ZZZ run 46651924341](https://github.com/uesu/Game-Express/actions/runs/46651924341), claim
+  `private-zzz-latest-dedicated-v1` status `sent`: verified both official HoYoLAB notices and
+  three user-identified publisher-CDN video signatures, checked that news and maintenance routes
+  resolve to the dedicated ZZZ channel, then sent five production-planner messages: 3.3 preload,
+  maintenance and later-media; 3.4 preload and maintenance. Source preflight was independently
+  exercised by [46651330325](https://github.com/uesu/Game-Express/actions/runs/46651330325)
+  with fake transport. All clocks and the later media observation were simulated; a CDN signature
+  does not establish availability at that clock, phase identity, or playback. No reopening was
+  asserted. The 3.4 maintenance TEST is not a claim that the real maintenance has occurred.
+* [Endfield/NTE run 46653126597](https://github.com/uesu/Game-Express/actions/runs/46653126597),
+  claim `private-new-games-history-dedicated-v1` status `sent`: checked distinct dedicated routes,
+  fetched three Endfield official update notices and a September NTE publisher notice plus its
+  verified official completion post, and ran the real maintenance planner. Six silent Endfield
+  TEST messages cover 1.5, 1.6 and 1.7 display labels, each with observed-preload and maintenance;
+  two NTE TEST messages cover September 9 standalone maintenance and the completion observation.
+  The Endfield source gives pre-download availability but no exact start: those observation times
+  are simulated and labelled observed, not claimed as historical start times. Endfield numeric
+  labels are reviewed community conventions. No Endfield reopening was asserted. The NTE
+  completion message reports the source observation, not an exact reopening time. No media was
+  claimed for the Endfield historical examples. Preflight
+  [46652572648](https://github.com/uesu/Game-Express/actions/runs/46652572648) used fake transport.
+
+The complete requested cross-product is still **not** established: in particular, ZZZ
+servers-live evidence for these historical versions, ZZZ schedule/mirror tests across every
+requested version, and Endfield servers-live and additional NTE versioned milestones remain to be
+researched and tested. Do not substitute a maintenance estimate for an observed server reopening,
+replay either claimed profile, or infer visual playback from HTTP acceptance.
