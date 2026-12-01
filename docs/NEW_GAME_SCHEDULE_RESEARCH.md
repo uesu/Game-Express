@@ -861,3 +861,21 @@ schedule or maintenance delivery identities. A matching announcement and notice 
 the same intake batch may establish the link without requiring a previous state lock.
 A notice alone still cannot create a Special Program card; it is tracked until an
 eligible program exists. Existing conflicting delivered identities require manual review.
+
+### ZZZ older-version follow-up (read-only so far)
+
+Development [route check 46584216249](https://github.com/uesu/Game-Express/actions/runs/46584216249)
+read webhook and channel metadata without posting: ZZZ news and maintenance webhooks
+resolved to the same channel, named `🏭┊zzz-news`. This does not verify production
+secrets and does not constitute a 3.1/3.2 send.
+
+The pinned [UIGF archive tree](https://github.com/UIGF-org/HoYoPlay-Launcher-Background/tree/3ff930ba95ceb969c64ea849ab0629698eb8bad4/output/hoyoplay_global_text/nap_global/video)
+contains an earliest *listed* ZZZ video path dated November 24, 2025; it is not
+proof of the earliest ever publisher availability or of that asset's game version.
+Independent third-party reports link ZZZ [3.1](https://www.animonlifeofficial.com/zenless-zone-zero-info/39jf3pfmpbwrn4cpol96zukljxkvdk)
+and [3.2](https://gpdsgameshop.com/blog/zzz-3-2-patch-notes) to their respective
+maintenance and pre-download windows, but do not establish which archived files
+were active or prove the user-labelled launch/phase-two associations. A separate
+bounded sender, live source preflight, and a fresh one-shot lock are still required
+before any historical ZZZ channel tests. The previously claimed lock must not be
+reused. Sparse archives and synthetic replays do not establish full historical coverage.

@@ -137,6 +137,17 @@ def test_nte_patch_board_extraction_and_merge():
     assert data["banners"]["phase1"] == ["Elyms", "Shinku"]
     assert data["banners"]["phase1_4"] == ["Mint", "Edgar", "Adler"]
     assert "preinstall_ts" not in data
+    program = item("nte", "", 'NTE Version 1.5 Preview Special Program | Airing Soon\n'
+                   'The NTE Version 1.5 "Once Upon a Glitched Call" Preview Special Program '
+                   'airs October 28, 2026, at 19:30 (UTC+8).', published="2026-10-26T00:00:00")
+    program_extract = schedule.extract(g, program)
+    assert program_extract and program_extract.kind == "program" and program_extract.version == "1.5"
+    combined = schedule.merge(g, "1.5", [program_extract, *extracts], {}, {}, {},
+                              ts("2026-11-09T00:00:00"), [])
+    assert combined["program_ts"] == ts("2026-10-28T11:30:00")
+    assert combined["maint_start_ts"] == ts("2026-11-10T22:00:00")
+    assert combined["banners"]["phase1"] == ["Elyms", "Shinku"]
+    assert "Version 1.5 Special Program" in cards.program_title(g, combined)
     disagreement = text.rsplit("Mint, Edgar, and Adler", 1)[0] + "Mint, Edgar, and Skia."
     assert [e.kind for e in schedule.extract_all(g, replace(post, text=disagreement))] == ["maintenance"]
     no_phase = text.replace("after update", "during event")
