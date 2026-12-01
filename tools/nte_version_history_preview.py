@@ -100,4 +100,8 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except Exception as exc:
+        print(f"::notice title=NTE preview exception::{type(exc).__name__}: {exc}", flush=True)
+        raise
