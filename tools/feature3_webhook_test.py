@@ -182,27 +182,27 @@ async def run(*, prepare_only=False):
 
 class Tests(unittest.TestCase):
     def test_workflow_requires_explicit_scope_and_dedicated_secret(self):
-        workflow = (ROOT / ".github/workflows/source_research_probe.yml").read_text(encoding="utf-8")
-        self.assertIn("default: all", workflow)
-        self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", workflow)
-        self.assertIn("if: ${{ inputs.scope == 'feature3-post' }}", workflow)
-        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 21)
+        research = (ROOT / ".github/workflows/source_research_probe.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/private_delivery.yml").read_text(encoding="utf-8")
+        self.assertIn("default: all", research)
+        self.assertIn("if: ${{ inputs.scope == 'feature3-prepare' }}", research)
+        self.assertNotIn("secrets.", research)
+        self.assertIn("default: claims-rehearsal", workflow)
+        self.assertIn("inputs.scope == 'feature3-post'", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("github.run_attempt == 1", workflow)
+        self.assertEqual(workflow.count("secrets.FEATURE3_TEST_WEBHOOK"), 6)
         self.assertIn("inputs.scope == 'candidate-private-post'", workflow)
-        self.assertIn("inputs.scope == 'nte-taygedo-correction'", workflow)
-        self.assertIn("inputs.scope == 'nte-corrections-prepare'", workflow)
-        self.assertIn("inputs.scope == 'nte-corrections-send'", workflow)
-        self.assertIn("inputs.scope == 'silver-rechecks-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-rechecks-send'", workflow)
-        self.assertIn("inputs.scope == 'zzz-example-prepare'", workflow)
-        self.assertIn("inputs.scope == 'zzz-example-send'", workflow)
-        self.assertIn("inputs.scope == 'silver-upload-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-upload-test'", workflow)
-        self.assertIn("inputs.scope == 'silver-full-animation-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-full-animation-send'", workflow)
-        self.assertIn("inputs.scope == 'silver-packed-animation-prepare'", workflow)
-        self.assertIn("inputs.scope == 'silver-packed-animation-send'", workflow)
-        self.assertEqual(workflow.count("python tools/feature3_webhook_test.py --prepare-only"), 1)
-        self.assertEqual(workflow.count("run: python tools/feature3_webhook_test.py\n"), 1)
+        # Branch-bound historic scopes are not silently authorized on main.
+        for scope in ("nte-taygedo-correction", "nte-corrections-prepare", "nte-corrections-send",
+                      "silver-rechecks-prepare", "silver-rechecks-send", "zzz-example-prepare",
+                      "zzz-example-send", "silver-upload-prepare", "silver-upload-test",
+                      "silver-full-animation-prepare", "silver-full-animation-send",
+                      "silver-packed-animation-prepare", "silver-packed-animation-send"):
+            self.assertNotIn("inputs.scope == '" + scope + "'", workflow)
+        self.assertEqual(research.count("python tools/feature3_webhook_test.py --prepare-only"), 1)
+        self.assertEqual(workflow.count("rehearsal_claims.py execute feature3-post\n"), 1)
+        self.assertNotIn("run: python tools/feature3_webhook_test.py\n", workflow)
 
     def test_one_shot_sender_stops_on_non_success_without_retry(self):
         class Response:
