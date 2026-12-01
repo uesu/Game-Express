@@ -1,5 +1,19 @@
 # Changelog — current entries
 
+## 2026-12-01 — Verified live acceptance and final endpoint retirement
+
+- Owner cron Test run 46621703289 completed attempt 1 without approval on the
+  #189 deployment. Independently verified full log, real jobs, repository push,
+  two new ZZZ posted records/message IDs, earlier recovered delivery intact and
+  no monitor hold. Intake and all three candidate sources completed successfully.
+- Retire old `monitor.yml` by explicit scoped sync cleanup. Keep working
+  `game_express.yml` bytes unchanged; move recovery protocol verification, tests,
+  Python bump inventory and active setup/scheduler guidance to the sole endpoint.
+- This is observed first-attempt acceptance, not a universal GitHub gate exemption.
+  Saving/enabling the one cron job and first timed-run verification remain pending;
+  #183 stays separate and undeployed. Old blocked run #1 is retained as evidence,
+  not approved/rerun; optional deletion of a run is distinct from file retirement.
+
 ## 2026-12-01 — Named monitor runtime credentials
 
 - Replace whole-repository secret serialization in both monitor endpoints with

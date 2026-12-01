@@ -7,14 +7,14 @@ The current live setup uses ten minutes. Shorter intervals improve typical detec
 increase upstream load and Actions runs; see [How fast can it poll?](#how-fast-can-it-poll).
 
 GitHub's own `schedule:` trigger is **disabled** (commented out) in
-`.github/workflows/monitor.yml`, for two reasons:
+`.github/workflows/game_express.yml`, for two reasons:
 
 - **The two schedulers race.** In News-Express, two runs checked out the same state and both
   posted the same item.
 - **GitHub's schedule is unreliable under load.** It can start 15–60 minutes late or skip runs.
 
 > **Only one scheduler per repo.** To go back to GitHub's schedule, uncomment the two
-> `schedule:` lines in `monitor.yml` **and** pause the cron-job.org job.
+> `schedule:` lines in `game_express.yml` **and** pause the cron-job.org job.
 
 ---
 
@@ -58,9 +58,9 @@ The token lives **only inside cron-job.org**. Do not add it to the repo, a secre
    - **Title**: `Game-Express alpha`
    - **URL**:
      ```
-     https://api.github.com/repos/<OWNER>/<INSTANCE-REPO>/actions/workflows/monitor.yml/dispatches
+     https://api.github.com/repos/<OWNER>/<INSTANCE-REPO>/actions/workflows/game_express.yml/dispatches
      ```
-     Example: `https://api.github.com/repos/uesu/<alpha-repo>/actions/workflows/monitor.yml/dispatches`
+     Example: `https://api.github.com/repos/uesu/<alpha-repo>/actions/workflows/game_express.yml/dispatches`
    - **Execution schedule**: choose your preferred interval, for example every 10 minutes.
      A custom offset (such as `2,12,22,32,42,52`) avoids the round ten-minute marks. Check
      cost and quotas separately for private repos; see [Minutes and private repositories](#minutes-and-private-repositories).
@@ -135,12 +135,12 @@ The raw state URL looks like this:
 | **204** or **200 with run details** | dispatch accepted | Check the matching run and persistence step; acceptance alone is not completion. |
 | **401** Bad credentials | token wrong, expired or revoked | make a new classic token (Step 1) and replace the `Authorization` header value; keep the `token ` prefix |
 | **403** | token lacks the `repo` scope, or a GitHub rate limit | regenerate with `repo`; rate limits clear by themselves |
-| **404** Not Found | wrong owner / repo / workflow file name, or the token's account can't see the repo | check the URL: `…/repos/<OWNER>/<REPO>/actions/workflows/monitor.yml/dispatches` |
+| **404** Not Found | wrong owner / repo / workflow file name, or the token's account can't see the repo | check the URL: `…/repos/<OWNER>/<REPO>/actions/workflows/game_express.yml/dispatches` |
 | **422** Unprocessable | the branch in the body doesn't exist, or the workflow has no `workflow_dispatch` | body `{"ref":"main"}` must match the default branch; merge the PR first |
 | Accepted dispatch but no run appears or finishes | Disabled Actions, a queued run, or a GitHub approval/security hold are among the possibilities | Check the matching Actions run and repository settings; review any hold rather than bypassing it. |
 | run appears but is **skipped** (grey) | repository variable `ENABLED_FEATURES=none` | correct only on a development copy; delete it on the repo that posts |
 
-**Can runs overlap?** No. `monitor.yml` has a concurrency group with `cancel-in-progress: false`.
+**Can runs overlap?** No. `game_express.yml` has a concurrency group with `cancel-in-progress: false`.
 A trigger that arrives while a run is still going may wait and then check out the newest state.
 GitHub keeps at most one pending run per concurrency group and may replace an older pending run;
 this is not a distributed lock or a guarantee against duplicates after crashes.
@@ -247,3 +247,15 @@ python -m gamexpress speculate            # every game
 python -m gamexpress speculate --verbose  # plus the real dates it is anchored on
 python -m gamexpress speculate --game genshin --now 1791000000
 ```
+
+## Final cutover checkpoint (2026-12-01)
+
+The sole endpoint is `game_express.yml`; old `monitor.yml` is retired. Owner Test
+run [46621703289](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46621703289)
+succeeded on attempt 1 without approval and persisted both new ZZZ deliveries.
+Save the existing cron job with that URL and unchanged `main`/live payload and
+credentials, then enable **that one job only**, every 10 minutes. Inspect its
+first timed Actions run and durable state; HTTP success alone is insufficient.
+Do not separately enable a native GitHub schedule or create another cron job.
+Do not approve/rerun the old held run. Keep deployments/file edits out of an
+active live run. If a new run is held/fails, pause cron and inspect, not blind retry.

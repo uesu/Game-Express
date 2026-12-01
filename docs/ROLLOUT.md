@@ -21,7 +21,7 @@ setting does; this page is the operational order.
 
 ## Your inspection point: the `Show resolved config` step
 
-`monitor.yml` runs `python -m gamexpress validate` on **every** run — live or test, before the
+`game_express.yml` runs `python -m gamexpress validate` on **every** run — live or test, before the
 mode branch, before anything is posted. That step prints the routing table, and it is where the
 fan-out shows up:
 
