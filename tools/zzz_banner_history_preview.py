@@ -82,15 +82,19 @@ async def main():
                     ctx.state.save()
                     return ctx
                 a = len(boundary.sends)
-                await step(before, [program])
+                first = await step(before, [program])
+                first_data = (first.state.schedule_records("zzz").get(case["version"]) or {}).get("data") or {}
                 result = await step(after, [notice])
                 record = result.state.schedule_records("zzz").get(case["version"]) or {}
                 data = record.get("data") or {}
                 print("::notice title=ZZZ banner preview::" + json.dumps({
                     "version": case["version"], "new_preview_posts": len(boundary.sends) - a,
-                    "banners": data.get("banners") or {},
+                    "initial_banners": first_data.get("banners") or {},
+                    "updated_banners": data.get("banners") or {},
+                    "banner_provenance": {key: value for key, value in (record.get("prov") or {}).items()
+                                          if key.startswith("b_")},
                     "banner_search_checked": bool(data.get("banners_search_ts")),
-                    "calendar_checked": bool((record.get("calendar") or {}).get("checked_ts")),
+                    "calendar_checked": bool(data.get("calendar_ts")),
                     "wiki_checked": bool(data.get("banners_checked_ts")),
                     "warnings": result.warnings,
                     "caveat": "current source responses; simulated historical clocks; no Discord"},
