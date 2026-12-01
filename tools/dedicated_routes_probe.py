@@ -33,14 +33,19 @@ def assess(channels: dict[str, str], names: dict[str, str]) -> dict[str, bool]:
     }
 
 
-async def read_json(session, url, **kwargs):
+async def read_json(session, url, *, label="", **kwargs):
     try:
         async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=20), **kwargs) as res:
+            if label:
+                level = "notice" if res.status == 200 else "warning"
+                print(f"::{level} title=Channel lookup::{label}: HTTP {res.status}")
             if res.status != 200:
                 return None
             data = await res.json(content_type=None)
             return data if isinstance(data, dict) else None
     except Exception:  # noqa: BLE001 — exceptions may contain credential-bearing URLs
+        if label:
+            print(f"::warning title=Channel lookup::{label}: network or parsing failure")
         return None
 
 
@@ -63,7 +68,8 @@ async def run():
             channels[name] = channel
         targets = (channels["DISCORD_WEBHOOK_NEWS_NTE"], channels["DISCORD_WEBHOOK_NEWS_ENDFIELD"])
         data = await asyncio.gather(*(read_json(session, f"https://discord.com/api/v10/channels/{target}",
-                                               headers={"Authorization": f"Bot {bot}"}) for target in targets))
+                                               label=label, headers={"Authorization": f"Bot {bot}"})
+                                      for target, label in zip(targets, ("nte", "endfield"), strict=True)))
         channel_names = {target: row.get("name") for target, row in zip(targets, data, strict=True)
                          if isinstance(row, dict) and isinstance(row.get("name"), str)}
     checks = assess(channels, channel_names)
