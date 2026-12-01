@@ -51,24 +51,26 @@ async def observe() -> None:
                 records = ctx.state.schedule_records(key)
                 emit(f"{key} schedule records", [{"identity": ver, "status": rec.get("status"),
                      "data": rec.get("data")} for ver, rec in list(records.items())[-4:]])
-                emit(f"{key} runtime health", {"items": len(rows), "reachable": ctx.reachable.get(key),
-                     "errors": len(ctx.errors), "warnings": len(ctx.warnings)})
+                health = {"items": len(rows), "reachable": ctx.reachable.get(key),
+                          "errors": len(ctx.errors), "warnings": len(ctx.warnings)}
                 reader = nte_candidate if key == "nte" else endfield
                 listing = await (reader.snapshot(ctx.fetcher) if key == "nte" else reader.snapshot(ctx.fetcher, game))
                 if listing is None:
-                    emit(f"{key} public listing", {"status": "unavailable"})
+                    chosen = None
                 else:
-                    chosen = [r for r in listing if schedule.wants(game)(r.get("title", ""))]
-                    emit(f"{key} public listing", [{k: r.get(k) for k in ("id", "title", "date", "ts", "url")}
-                                                  for r in chosen[-8:]])
+                    chosen = sorted((r for r in listing if schedule.wants(game)(r.get("title", ""))),
+                                    key=lambda r: str(r.get("date") or r.get("ts") or ""), reverse=True)
+                emit(f"{key} public listing", None if chosen is None else
+                     [{k: r.get(k) for k in ("id", "title", "date", "ts", "url")} for r in chosen[:6]])
+                code_results = []
                 for spec in game.codes.get("sources", []):
                     if spec.startswith(("reddit", "x", "endfield-news")):
                         continue
                     hits = await ctx.code_sources.fetch(spec)
-                    emit(f"{key} code source", {"source": spec, "status": "unavailable" if hits is None else "readable",
-                         "examples": [{"code": h.code, "expired": h.expired, "expires_at": h.expires_at}
-                                      for h in (hits or [])[:3]]})
-            emit("Read-only boundary", "temporary state, fake webhook; no Discord or production state")
+                    code_results.append({"source": spec, "status": "unavailable" if hits is None else "readable",
+                                         "examples": [{"code": h.code, "expired": h.expired,
+                                                       "expires_at": h.expires_at} for h in (hits or [])[:3]]})
+                emit(f"{key} health and codes", {"health": health, "codes": code_results})
 
 
 def self_test() -> None:
