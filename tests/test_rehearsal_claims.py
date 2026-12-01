@@ -38,6 +38,16 @@ class StorageTests(unittest.TestCase):
         self.assertIn("same-key/same-run/distinct-key contention", out.getvalue())
         self.assertIn("ambiguous transport held; no retry", out.getvalue())
 
+    def test_live_scenarios_against_local_origin_without_discord_or_network(self):
+        # Exercise the exact --live code path before any real GitHub dispatch.
+        with store_fixture() as (s, _), patch.dict(os.environ, {"GITHUB_RUN_ID": "fixture185"}), \
+                patch("sys.stdout", new_callable=io.StringIO) as out:
+            claims.rehearse(s.root)
+            self.assertIn("live ambiguous hold + interrupted claim", out.getvalue())
+            self.assertEqual(s.read("rehearsal-fixture185-one")["status"], "sent")
+            self.assertEqual(s.read("rehearsal-fixture185-ambiguous")["status"], "held")
+            self.assertEqual(s.read("rehearsal-fixture185-interrupted")["status"], "claimed")
+
     def test_no_force_or_code_branch_push_and_immutable_terminal_records(self):
         with store_fixture() as (s, remote):
             with self.assertRaises(claims.ClaimError):
