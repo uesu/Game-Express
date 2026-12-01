@@ -6,7 +6,7 @@ on:
       scope:
         description: Research scope
         type: choice
-        options: [all, new-games-media-delivery-preflight, new-games-media-history-preview, zzz-banner-history-preview, zzz34-pair-preview, new-games-early-dedicated-preview, zzz-schedule-history-preview, new-games-history-dedicated-preview, zzz-latest-dedicated-preview, nte-standalone-historical-preview, nte-standalone-live-preview, official-codes-live-preview, zzz34-live-preview, codes-research, codes-runtime, live-data-preview, live-games-discovery, phase-media-readonly, new-games-runtime, zzz-older-source-preview, combined-schedule-preview, zzz-historical-preview, endfield-card, feature3-prepare, video-research, video-followup, feature3-expanded-prepare, candidate-pipeline, silver-image-research, feature3-hold-diagnostic, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, silver-media-headers]
+        options: [all, zzz-banner-delivery-preflight, new-games-media-delivery-preflight, new-games-media-history-preview, zzz-banner-history-preview, zzz34-pair-preview, new-games-early-dedicated-preview, zzz-schedule-history-preview, new-games-history-dedicated-preview, zzz-latest-dedicated-preview, nte-standalone-historical-preview, nte-standalone-live-preview, official-codes-live-preview, zzz34-live-preview, codes-research, codes-runtime, live-data-preview, live-games-discovery, phase-media-readonly, new-games-runtime, zzz-older-source-preview, combined-schedule-preview, zzz-historical-preview, endfield-card, feature3-prepare, video-research, video-followup, feature3-expanded-prepare, candidate-pipeline, silver-image-research, feature3-hold-diagnostic, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, silver-media-headers]
         default: all
 
 permissions:
@@ -489,6 +489,21 @@ jobs:
       - name: Observe fixed public sources without production state or Discord
         run: python tools/new_games_runtime_probe.py
 
+
+  zzz-banner-delivery-preflight:
+    if: ${{ inputs.scope == 'zzz-banner-delivery-preflight' }}
+    name: ZZZ historical banner delivery preflight (no Discord)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - run: python tools/zzz_banner_history_dedicated.py --preview
 
   new-games-media-delivery-preflight:
     if: ${{ inputs.scope == 'new-games-media-delivery-preflight' }}
