@@ -13,12 +13,13 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import aiohttp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from gamexpress import maintenance, schedule  # noqa: E402
+from gamexpress import maintenance, runner, schedule  # noqa: E402
 from gamexpress.cards import validate_payload  # noqa: E402
 from gamexpress.config import load_games, load_settings  # noqa: E402
 from gamexpress.discord import SendResult, payload_media_urls  # noqa: E402
@@ -26,6 +27,7 @@ from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.sources import launcher  # noqa: E402
 from gamexpress.state import State  # noqa: E402
+from tools.new_games_runtime_probe import NoNetworkWebhook  # noqa: E402
 from tools.zzz_older_source_delivery import official_notice, ts  # noqa: E402
 
 ROUTE = "https://discord.com/api/webhooks/333333333333333333/test"
@@ -86,6 +88,22 @@ async def observe():
              "media_preflight": dict(zip(CANDIDATES, checks, strict=True))})
         if version.get("pre") != "3.4":
             raise ValueError("launcher does not currently identify 3.4 as pre-download")
+        with tempfile.TemporaryDirectory(prefix="zzz34-runner-preview-") as tmp:
+            runtime_settings = load_settings({"STATE_PATH": str(Path(tmp) / "state.json"), "DRY_RUN": "1",
+                "ONLY": "schedule,maintenance", "MAINTENANCE_GAMES": "zzz", "INTAKE_READER": "off",
+                "DISCORD_WEBHOOK_SCHEDULE": ROUTE, "DISCORD_WEBHOOK_MAINTENANCE_ZZZ": ROUTE,
+                "COUNTDOWN_ESTIMATES": "0", "PROGRAM_MEDIA": "0", "BANNER_FEED": "0",
+                "BANNER_SEARCH": "0", "BANNER_CALENDAR": "0", "GACHA_WIKI": "0"})
+            with patch.object(runner, "WebhookClient", NoNetworkWebhook):
+                runtime = await runner.run_once(runtime_settings, games_all={"zzz": game}, overrides={}, session=session)
+            found = any(item.id == CASE["id"] and item.source == "hoyolab" for item in runtime.items.get("zzz", []))
+            emit("ZZZ 3.4 live runner discovery", {"notice_discovered": found,
+                 "launcher_pre": (runtime.versions.get("zzz") or {}).get("pre"),
+                 "items": len(runtime.items.get("zzz", [])), "errors": len(runtime.errors),
+                 "warnings": len(runtime.warnings), "discord_network_calls": 0,
+                 "state": "temporary; dry-run baseline"})
+            if runtime.errors or not found or (runtime.versions.get("zzz") or {}).get("pre") != "3.4":
+                raise ValueError("full runner did not discover the official preload notice")
         extract = schedule.extract(game, notice)
         if extract is None:
             raise ValueError("notice extraction failed")
