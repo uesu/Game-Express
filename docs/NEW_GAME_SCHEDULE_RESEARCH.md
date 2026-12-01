@@ -762,4 +762,28 @@ NTE requires full feed SHA-256 verification; Endfield requires the publisher con
 path and bounded video preflight, not a full playback test. Posted and ambiguous outcomes are
 persisted and imported from peer state to prevent routine replays, but this is not a distributed
 lock and cannot eliminate a crash between Discord accepting a POST and state persistence.
-This new path has offline tests only and is not privately rehearsed or deployed.
+A subsequent dedicated-channel rehearsal exercised this path with synthetic state and verified clips;
+it did not establish future attribution or playback, and the path is not deployed.
+
+### Dedicated-channel rehearsal and settings inventory
+
+The operator-supplied `variables and secrets for game express.txt` lists 36 development secret
+names and 35 production names; only the development list contains the private-test secret. Both
+lists include the two game-specific code, news, maintenance and schedule-mirror secret names and
+the shared schedule secret. All 15 variable names appear in both inventories, including
+`MAINTENANCE_GAMES=genshin,starrail,zzz,wuwa,nte,endfield` and `CODES_MARK_EXPIRED=off`.
+The file is an operator inventory; API requests to list current repository variables returned 403,
+so it is not an independent current-state verification of production settings or secret values.
+
+[Dedicated rehearsal 46547916513](https://github.com/uesu/Game-Express/actions/runs/46547916513)
+verified the **development repository's** configured webhook channel metadata: each game's code,
+maintenance, schedule-mirror and news routes point to that game's named channel; the two game
+channels, schedule and private test channel are distinct. It then used the existing planners with
+synthetic sources and disposable state, sending 16 clearly marked, no-ping test cards and editing
+six of those test messages; replay added none. The cards went to the actual two game channels and
+the shared schedule channel, not the private channel. The new observed-background path, reviewed
+media, and default-off code expiry behavior were included. The job's Discord responses and
+preflights do not verify how the cards render or play in a user's client; operator review is still
+needed. Its permanent lock `tools/dedicated_channel_rehearsal_lock.json` is claimed by this run;
+never reset or reuse it. This does not test production-repository secret values, prove real source
+completeness or redemption, or constitute live activation.
