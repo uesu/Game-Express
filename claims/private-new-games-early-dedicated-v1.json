@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T13:26:35.234837+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T13:27:02.419766+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-new-games-early-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "95345d148e5165c01a1f9a9722a51bd95e65c8d0",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
