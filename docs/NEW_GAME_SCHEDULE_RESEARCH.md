@@ -1076,3 +1076,33 @@ Only a fresh permanent claim authorizes the two silent, clearly historical TEST 
 isolated state, disallows edits and extra posts, and holds all ambiguous outcomes. The fixed
 historical candidate IDs do not establish live timeline discovery; a Discord acceptance is not
 proof of client rendering. This profile has not been run as a real delivery on this branch.
+
+### Dedicated-channel coverage reconciliation and monitor summary
+
+The table below distinguishes **confirmed Discord acceptance** from a fake-transport
+planner rehearsal. All TEST deliveries used isolated state, silent mentions, and historical
+simulated clocks; their permanent one-shot claims must not be reset. Acceptance is not proof
+of Discord client playback. Screenshots establish rendering only for the cards actually shown.
+
+| Requested area | Evidence | Remaining gap |
+| --- | --- | --- |
+| ZZZ 3.4 | [46634053136](https://github.com/uesu/Game-Express/actions/runs/46634053136) fetched the official notice and exercised preload and maintenance with fake transport and simulated clocks. The earlier production-state snapshot recorded an automatic 3.4 preload card; it was not a new dedicated TEST delivery. | No confirmed dedicated TEST delivery for both milestones, media playback, or observed servers-live. |
+| ZZZ 3.3 | Offline media-selection fixture and official program pin. | No source-backed dedicated TEST delivery of preload, maintenance, or servers-live established here. |
+| ZZZ 3.1 / 3.2 | [46585100536](https://github.com/uesu/Game-Express/actions/runs/46585100536): six confirmed dedicated TEST posts for preload, maintenance and later media; source notices fetched, media later-observation clocks simulated. User screenshots show sample cards. | No proof of the exact original media availability time, actual reopening, or playback for every card. |
+| ZZZ 3.0 / 2.8 / 2.7 | [46590154423](https://github.com/uesu/Game-Express/actions/runs/46590154423): six confirmed dedicated TEST posts, one preload and maintenance per version from fetched official notices. | No verified historic media or servers-live delivery; schedule/mirror matrix incomplete. |
+| NTE and Endfield schedule | [46586162231](https://github.com/uesu/Game-Express/actions/runs/46586162231): four real planner posts and four edits across shared schedule and the two game mirrors, from official source data; screenshots show the sample cards. | Not coverage for every older version. Endfield 1.7 is a reviewed community display label. |
+| NTE / Endfield preload/media | [46573336177](https://github.com/uesu/Game-Express/actions/runs/46573336177): four confirmed dedicated TEST posts from Feature 4 planner with synthetic preload/observation times. | The cited NTE 1.5 and Endfield notices do not establish exact preload start times; playback and all older releases remain unproven. |
+| NTE standalone maintenance / servers-live | [46644298542](https://github.com/uesu/Game-Express/actions/runs/46644298542): two confirmed dedicated TEST posts from real June notice and official completion post; screenshot confirms rendering. | Exact historical reopening time and other NTE versions are not proven. |
+| Endfield maintenance / servers-live | 46573336177 includes a source-data maintenance rendering example, not comprehensive production-planner lifecycle proof. | Dedicated planner test for observed servers-live and the requested historical matrix remains incomplete. |
+| Codes | [46633801842](https://github.com/uesu/Game-Express/actions/runs/46633801842) exercised historical publisher data and the actual code gate with fake transport. | No real dedicated gate delivery or successful redemption proven. |
+
+Production [monitor #17 / run 46646788549](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46646788549)
+reported `no verified source (inactive)` from the separate legacy HoYoLAB/Kuro news loop for
+NTE and Endfield. Their enabled official-site reader then reported 143 and 106 recorded entries
+respectively, both `up-to-date`, with `new=0`, `attempted=0`, `completed=0`. These counts
+show that run's discovery/ledger status, not fresh delivery. This was misleading status wording,
+not proof that the official-site readers were inactive. The ordinary loop now omits that line for
+candidate sources when their separate pipeline is opted in; its own status or warning remains
+responsible for reporting holds and failures. With that pipeline disabled, the line explicitly
+says only the standard HoYoLAB/Kuro reader is inactive. This change does not enable or disable
+any source, delivery, or state transition.
