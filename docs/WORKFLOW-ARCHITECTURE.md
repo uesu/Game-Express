@@ -195,3 +195,36 @@ never mandate approval for another actor/event.
   shared-monitor protocol digest and validate both runtime and workflow together.
   Stop affected private dispatches while investigating; leave the sole production
   scheduler and protected live state unchanged unless separately authorized.
+
+
+## Temporary fresh-workflow experiment (owner authorized)
+
+`workflow_execution_probe.yml` is a new, manual-only diagnostic synced to the
+production repository. It does **not** replace/delete/rename `monitor.yml`, change
+cron-job.org, run application code, post to Discord, or read/write live state.
+It uses the monitor's three pinned bootstrap actions, exact dispatched checkout
+SHA, read-only contents permission, no persisted checkout credential, and no
+secrets or repository-variable import. Bootstrap actions access their normal
+GitHub/package download services; the report itself has no network transport.
+
+Procedure: merge a checked baseline, verify its production workflow blob, dispatch
+it once and inspect **attempt 1**, not just final green status. Stop on a hold or
+failure without approving/rerunning. If baseline succeeds, merge a small reviewed
+change to the probe revision marker, verify sync, then test the first dispatch on
+that updated revision. Keep both run IDs, actors, SHA, workflow identity and exact
+update diff in the experiment PR threads. Normal production monitor runs continue
+unchanged; do not manufacture extra real posting runs for this experiment.
+
+This is a **read-only diagnostic**, not an exact copy of the secret-bearing
+contents-write monitor. Passing would demonstrate that a new workflow can execute
+and survive the tested update without intervention; it would **not** prove the old
+workflow identity is broken or that replacing the monitor fixes its approval
+requirement. No automatic monitor migration follows a passing probe.
+
+Cleanup: remove the diagnostic file, its entry from `sync_prod.py`'s workflow
+allowlist, the corresponding bump/pin entries, and its two focused regression
+tests in a reviewed PR. The current sync implementation does not delete a workflow
+merely because it leaves the allowlist: removal from production requires an
+explicitly reviewed deletion; do not broaden deletion rules. While retained, this
+manual-only file has no scheduled/automatic trigger. Never delete monitor history,
+claims, schedules or state as a diagnostic reset.

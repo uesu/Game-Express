@@ -1,6 +1,8 @@
 # Changelog
 
-Latest: [PR-head-safe workflow rehearsal claims](CHANGELOG.md#2026-12-01--pr-head-safe-workflow-rehearsal-claims).
+Latest: [Fresh workflow execution diagnostic](CHANGELOG.md#2026-12-01--fresh-workflow-execution-diagnostic).
+
+Previous: [PR-head-safe workflow rehearsal claims](CHANGELOG.md#2026-12-01--pr-head-safe-workflow-rehearsal-claims).
 
 Previous: [Opt-in candidate news release preparation](CHANGELOG.md#2026-11-27--opt-in-candidate-news-release-preparation).
 
