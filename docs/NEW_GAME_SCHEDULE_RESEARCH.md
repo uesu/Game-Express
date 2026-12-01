@@ -973,3 +973,57 @@ explicitly identifies ENDFIELDSTEAM and its redemption period; this is publisher
 proof that a user redeemed it. The existing offline regression exercises the official article
 reader and production code gate with reconstructed source data and a historical clock; it is not
 new live-channel delivery evidence.
+
+### Integration after #190 and additional 3.4 / code-gate evidence
+
+PR #190 is merged. Its final [operational verification](https://github.com/uesu/Game-Express/pull/190#issuecomment-7308077196)
+records two successful monitor runs and one enabled external-cron recurrence, not a guarantee
+that future GitHub approval or service failures cannot occur. This branch merged the new main;
+the active `game_express.yml`, reviewed-main private-delivery workflow and claims implementation
+were retained unchanged from main. Older branch-bound one-shot send scopes remain retired. The
+combined local suite passed 1,107 tests and 168 subtests after integration.
+
+[ZZZ 3.4 read-only runner/planner check 46629022997](https://github.com/uesu/Game-Express/actions/runs/46629022997)
+retrieved the [official 3.4 notice](https://www.hoyolab.com/article/47606997), discovered it
+through `runner.run_once`, and observed HoYoPlay live 3.3 / pre-download 3.4. All four
+user-provided video/image URLs appeared in the actual basic-info response and passed bounded
+format preflight. The fake-transport production planner replay at a simulated preload-time
+selected the user's second WebM URL; it made one card and replay made none. The launcher data
+were observed at probe time, not verified at that earlier simulated time. With the actual probe
+clock, the official preload start was already outside the production 12-hour posting window:
+the planner correctly made no backfill. This does not prove a 3.4 post reached Discord or that
+either video plays there. The first [preview 46627739154](https://github.com/uesu/Game-Express/actions/runs/46627739154)
+failed due to its incorrect expectation of a late post; it did not contact Discord.
+
+[Official code-gate preview 46628721657](https://github.com/uesu/Game-Express/actions/runs/46628721657)
+retrieved and validated the historical [NTE official X detail](https://x.com/NTE_GL/status/2112884105264394380)
+(NTENIGHT1021) and [Endfield publisher detail](https://endfield.gryphline.com/en-us/news/3838)
+(ENDFIELDSTEAM). The NTE timeline was supplied a known ID; its author, ID, body and timestamp
+still came from the real detail adapter. The Endfield real detail was parsed with the configured
+code parser and passed as the corresponding official hit; it did not exercise a historical
+full-listing snapshot. `codeposter.run` accepted each at a simulated historical clock using
+fresh already-bootstrapped disposable state and fake transport, replayed with no second send,
+and rejected both at the actual probe clock after the publisher's deadline. It did not redeem
+or send either code to Discord. Earlier [46628470129](https://github.com/uesu/Game-Express/actions/runs/46628470129)
+and [46628603150](https://github.com/uesu/Game-Express/actions/runs/46628603150) failed before
+any Discord send; the first/second harness had not passed a verified X item via the guarded
+social-item path. That was corrected without touching production state.
+
+[Live NTE/Endfield discovery 46627787311](https://github.com/uesu/Game-Express/actions/runs/46627787311)
+found the current [NTE December 2 maintenance notice](https://nte.perfectworld.com/en/article/news/gamebroad/20261130/265298.html),
+with scheduled 06:00–11:00 UTC+8 and an explicit early/late caveat. The current planner did not
+associate it with a new version: it intentionally avoids overwriting a previous launch's
+maintenance with an unnumbered mid-version notice. This is a **real missing standalone maintenance
+coverage gap**, not evidence the servers are live or that a message was delivered. Do not guess a
+version identity or convert the scheduled end to observed reopening. Endfield's named current
+update was extracted; current code sources disagreed on ENDFIELDSTEAM and several NTE sources were
+unavailable, so source claims do not prove redemption.
+
+**Still not a full test or merge-ready sign-off:** the new runs above were read-only or used fake
+transport. Missing inspection coverage includes actual dedicated-channel delivery and media
+playback for ZZZ 3.4 and older versions, actual code-gate channel posts, standalone NTE
+mid-version maintenance handling, additional current/older NTE/Endfield milestones and all
+other requested feature paths. Historical media attribution and actual reopening need their own
+source evidence. The reviewed-main-only secret-bearing delivery boundary must not be silently
+bypassed to manufacture a passing test; any new test channel delivery needs a reviewed secure,
+permanent one-shot mechanism and explicit reconciliation of prior claims.

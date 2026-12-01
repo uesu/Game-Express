@@ -25,7 +25,7 @@ from gamexpress.cards import validate_payload  # noqa: E402
 from gamexpress.config import load_games, load_settings  # noqa: E402
 from gamexpress.discord import SendResult  # noqa: E402
 from gamexpress.http import Fetcher  # noqa: E402
-from gamexpress.models import CodeHit  # noqa: E402
+from gamexpress.models import CodeHit, Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.sources import endfield, endfield_codes  # noqa: E402
 from gamexpress.sources.codes import extract_exact_social_codes, social_expiry, unsupported_social_restriction  # noqa: E402
@@ -152,7 +152,23 @@ async def observe():
 def self_test():
     assert NTE_ID.isdecimal() and END_ROW["id"].isdecimal()
     assert END_ROW["ts"] > 0 and FakeDiscord().sent == []
-    print("PASS official code preview fixed sources and fake transport")
+
+    async def check():
+        games = load_games()
+        post = Item("x", "nte", NTE_ID, "https://x.com/NTE_GL/status/" + NTE_ID, "",
+                    "Redeem Code: NTENIGHT1021\nValid Until: Nov 11, 23:59 (UTC+8)", 1792585800)
+        ctx, sent = await run_gate(games["nte"], 1792585860, item=post)
+        assert len(sent) == 1 and ctx.state.code_records("nte")["NTENIGHT1021"]["status"] == "posted"
+        ctx, sent = await run_gate(games["nte"], 1794500000, item=post)
+        assert not sent and ctx.state.code_records("nte")["NTENIGHT1021"]["status"] == "rejected"
+        hit = CodeHit("ENDFIELDSTEAM", "endfield_official", verified=True, expires_at=1795622399)
+        ctx, sent = await run_gate(games["endfield"], 1791334860, hits=[hit])
+        assert len(sent) == 1 and ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "posted"
+        ctx, sent = await run_gate(games["endfield"], 1795700000, hits=[hit])
+        assert not sent and ctx.state.code_records("endfield")["ENDFIELDSTEAM"]["status"] == "rejected"
+
+    asyncio.run(check())
+    print("PASS official code preview fixed sources, gate, expiry and fake transport")
 
 
 if __name__ == "__main__":
