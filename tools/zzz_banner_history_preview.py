@@ -47,7 +47,7 @@ async def main():
         # Surface the exact currently returned official phase-two notices for
         # versions whose community and official readings differ. Do not assert
         # which source is complete until the publisher body is reviewed.
-        for version in ("2.8", "3.1"):
+        for version in ("2.8", "3.1", "3.4"):
             found = await banner_search.find(fetcher, game, version)
             for item in found:
                 fields = schedule.extract_banner(item)
@@ -55,6 +55,25 @@ async def main():
                     print("::notice title=ZZZ official banner detail::" + json.dumps({
                         "version": version, "id": item.id, "title": item.title,
                         "body": item.text[:6000], "extracted": fields}, ensure_ascii=False), flush=True)
+        # Recheck the exact 3.4 X records that the production card attributed to
+        # official phase writers. IDs came from persisted production provenance;
+        # details are read independently and never treated as proof of a version
+        # or phase without inspecting their own content.
+        from gamexpress.models import Item
+        from gamexpress.sources.twitter import XClient
+
+        x = XClient(fetcher, load_settings({}))
+        for tid in ("2123731372984672333", "2123731906000994630"):
+            tweet = await x.tweet(tid, "ZZZ_EN")
+            if not isinstance(tweet, dict):
+                print(f"::notice title=ZZZ 3.4 phase evidence::{tid} unavailable", flush=True)
+                continue
+            item = Item("x", "zzz", tid, "https://x.com/ZZZ_EN/status/" + tid, "",
+                        tweet.get("text") or "", tweet.get("ts") or 0)
+            print("::notice title=ZZZ 3.4 phase evidence::" + json.dumps({
+                "id": tid, "author": tweet.get("author"), "ts": tweet.get("ts"),
+                "text": (tweet.get("text") or "")[:6000], "extracted": schedule.extract_banner(item),
+            }, ensure_ascii=False), flush=True)
         count = 0
         async def fake(_method, _route, _payload, mid):
             nonlocal count

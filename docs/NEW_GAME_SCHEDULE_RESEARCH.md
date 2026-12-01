@@ -1263,3 +1263,55 @@ contained a publisher image from the corresponding notice. This preview sent
 nothing to Discord and does not establish historical image availability or
 prove playback or delivery. The already-executed dedicated rehearsal used a
 no-media fetcher and its one-shot claim remains spent.
+
+### Launcher video source audit and image-only transition
+
+The user-supplied immutable [Endfield global launcher background archive](https://github.com/daydreamer-json/ak-endfield-api-archive/blob/042fd4a135a5065ce5c3fecb3b56fc2c98a08f6a/output/akEndfield/launcher/web/6/main_bg_image/en-us/all.json)
+contains 12 observations: seven with an empty `video_url`, followed by five with MP4 URLs.
+It is an archive of an unversioned publisher launcher slot, not an official statement of the
+numbered version, phase, first availability, or playback. The previously reviewed 1.5–1.7
+associations and observation thresholds remain in the manual catalogue above. Runtime queries
+the live publisher proxy, checks the media, and conservatively associates a *fresh change*
+only with a unique independently evidenced launch; otherwise it uses the normal artwork
+fallback. An archive is research evidence, not a live production input or a reason to backfill.
+
+A valid image-only response now retires a previously observed video candidate, records its
+locator in bounded history, and establishes the image-only snapshot as a new observation
+baseline. Its later reappearance is recognized as reuse, not a fresh launch. A genuinely new
+video can still be considered under the existing association gates. A failed/malformed read
+remains distinct and does not refresh or erase the prior baseline. This does not automatically
+identify future phases or fix missed polls. NTE continues to use the bounded Peebify feed and
+whole-file SHA-256 verification, with a narrow launch-window inference and publisher-image
+fallback; its unversioned feed does not prove a version or phase.
+
+The operator confirmed the earlier special-program rehearsal's appearance and edits. That
+confirmation and its simulated clocks do not establish future source accuracy. The dedicated
+ZZZ 3.4 schedule/mirror repeat is **not** performed by this change: prior rehearsal claims
+remain spent and the 3.4 banner source discrepancy still needs independent resolution before
+posting accurate banners. Existing historical TEST messages are not live detections.
+
+### NTE version labels and still-image follow-up
+
+A bounded, double-checked official listing scan can identify numbered patch notes up to 60 days
+old solely to label an imminent standalone maintenance event. All selected details and their
+maintenance timings must be readable and unambiguous. The most recent official launch not after the
+event can provide an **inferred** display version; it does not create a launch milestone or establish
+that the event itself is a version update. An existing unversioned card is edited silently in place,
+with no replacement post or ping. Failed lookups/edits remain retryable and unknown results remain
+unversioned. [Read-only preview 46759885890](https://github.com/uesu/Game-Express/actions/runs/46759885890)
+used the real official 1.5 patch notes and a simulated existing message: one fake edit, no sends,
+no replay edits. It did not touch production Discord or state.
+
+The live Peebify NTE wallpaper feed also returned a `staticFile`, `staticFileType` and full
+`staticFileHash` both at top level and on its sole background row; the launcher source caches that
+still alongside the video. This is a third-party feed, not a publisher version or phase declaration.
+Future stills may be used only as an explicitly unconfirmed fallback when **both** the video and
+still change from a recent previous observation, the video has the existing unique official launch
+window association, and the still has not appeared in the retained hash history. Only matching
+single-row/top-level constrained HTTPS image URLs are accepted. The complete image is fetched without
+redirects, bounded to 8 MiB, format-checked and SHA-256 verified before use and again after restart.
+The initial ownerless observation, a still-only change, a reused still or an ambiguous launch is not
+assigned. [Read-only preview 46760594107](https://github.com/uesu/Game-Express/actions/runs/46760594107)
+verified the full current still digest without assigning a version or phase. This does not prove the still is official version-specific artwork, the feed is historically
+complete, or that a mutable direct URL will serve the same bytes when Discord fetches it; normal
+fallbacks remain. No historical still was invented or retroactively attributed from this observation.
