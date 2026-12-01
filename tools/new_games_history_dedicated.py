@@ -46,8 +46,8 @@ NTE_ROW = {"id": "263947", "title": "Server Maintenance Notice: 2026-09-09", "da
            "url": "https://nte.perfectworld.com/en/article/news/gamenews/20260908/263947.html"}
 EXPECTED = [("endfield", ver, stage) for _, _, ver, _ in END_CASES
             for stage in ("Pre-Load Started", "Maintenance Started")] + [
-               ("nte", "Maintenance 2026-09-09", "Maintenance Started"),
-               ("nte", "Maintenance 2026-09-09", "Servers Live")]
+               ("nte", "", "Maintenance Started"),
+               ("nte", "", "Servers Live")]
 
 
 def require(ok):
@@ -69,7 +69,7 @@ class Boundary:
         flat = json.dumps(marked, ensure_ascii=False)
         tag = "AKE" if game == "endfield" else "NTE"
         if (route != ROUTES[game] or validate_payload(marked) or NOTE not in flat
-                or f"[{tag} - {identity}] {stage}" not in flat
+                or (f"[{tag} - {identity}] {stage}" if identity else f"[{tag}] {stage}") not in flat
                 or (game == "endfield" and "Servers Live" in flat)
                 or (game == "endfield" and stage == "Pre-Load Started"
                     and "Observed available in official notice" not in flat)

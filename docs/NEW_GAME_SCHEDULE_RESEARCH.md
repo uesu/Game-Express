@@ -1168,3 +1168,98 @@ historical media was asserted. Replay sent nothing. The independent permanent cl
 `private-new-games-early-dedicated-v1` is `sent`; never reset or repeat it. Source-only
 [fake-transport preflight 46655755006](https://github.com/uesu/Game-Express/actions/runs/46655755006)
 preceded the delivery. Discord acceptance alone does not prove client rendering or playback.
+
+### Follow-up: source/media selection and production safety hold
+
+The seven-version ZZZ schedule rehearsal disabled banner lookup sources and is
+not a full production banner-enrichment test. The earlier Endfield/NTE historical
+milestone rehearsals also deliberately supplied `overrides={}` and a no-media
+fetcher; their empty galleries do not demonstrate that the live media sources
+were unavailable. Earlier synthetic/private video tests are not proof that a
+particular video was available at the simulated historical clock.
+
+The follow-up adds co-observed, version-associated ZZZ launcher video pairs to
+one milestone, while preserving later observed-background delivery and media
+fallbacks. NTE standalone maintenance keeps its date-keyed event ledger but can
+display an unambiguous active official version; absent evidence, the card says
+`[NTE]` rather than guessing a version. Official matching NTE/Endfield notice
+images can be used as fallback media. Historical archive observation dates do
+not prove video availability at preload.
+
+Production monitor [run 46721328271](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46721328271)
+failed after acquiring the shared monitor hold, and a later run stopped at the
+preflight. The persisted hold names `46721328271:1`; the failed run's artifact
+`shared-state-held-46721328271-1` must be reconciled against Discord and the
+remote ledger before resuming. Do not clear it blindly. The current sandbox
+cannot retrieve the artifact or job logs from GitHub's signed blob host. An
+open PR is not deployed; the main-only dedicated delivery workflows also cannot
+run this proposed code until it is reviewed and merged.
+
+The diagnostic upload commit `190a3b31` was recorded during that run (19:00:53
+UTC, within 19:00:28–19:01:19 UTC). The existing exact-HEAD and publisher
+checks make a concurrent upload a plausible cause of the stale-ledger and
+persistence failures, but the unavailable logs leave their exact timing
+unconfirmed. The uploaded state and seed match the held remote snapshots; this
+alone cannot establish what Discord accepted during the failed monitor run.
+
+The proposed shared-state change allows only the explicitly identified upload
+files to advance independently; runtime, dependency, workflow, configuration,
+and actual state changes remain fail-closed. It preserves the shared run hold,
+and a later concurrent remote change can still cause a safe hold. This is not
+a substitute for reconciling the existing failed run: pause all writers and
+external schedulers, inspect affected Discord destinations, and review held
+state before attended release. Prior TEST delivery claims must not be reset.
+
+#### Banner-inclusive source preview
+
+[Read-only run 46732698685](https://github.com/uesu/Game-Express/actions/runs/46732698685)
+exercised the production schedule planner for ZZZ 2.7, 2.8 and 3.0–3.4 with
+banner search, calendar, feed and wiki enabled. All seven versions produced
+nonempty phase lineups in isolated planner state; the run made **no Discord
+posts**. It uses current source responses at simulated historical clocks and
+therefore cannot prove the displayed information was published at those
+clocks. The hub freshness check uses real current time. The preview recorded
+source provenance rather than treating community data as official.
+
+A subsequent [official-detail probe 46733041314](https://github.com/uesu/Game-Express/actions/runs/46733041314)
+confirmed that the matching official phase-two notices name Starlight - Billy
+(2.8, article 45197151) and Dialyn (3.1, article 46329735); the parser omitted
+both. The follow-up corrects the spaced-hyphen name and the exact ZZZ
+rescreening-list lead, with regressions. Other differences still require their
+own evidence. The old seven-version Discord delivery had banner sources
+disabled and did not test this path.
+The [follow-up source/planner preview 46733490024](https://github.com/uesu/Game-Express/actions/runs/46733490024)
+confirmed both names now appear in the respective official phase-two readings.
+It still used simulated clocks and a no-Discord transport; it is not a live
+posting result or proof of historical first availability.
+
+#### Held-run evidence supplied by the operator
+
+The operator supplied the live job log as `76.txt` and showed the Game Express
+cron-job.org entry inactive. The other pictured News Express jobs remain active;
+the screenshot does not establish the status of every possible writer.
+The live monitor step ran 19:00:52–19:01:11 UTC on December 1, 2026, and the
+`error 3.txt` commit landed at 19:00:53 UTC, immediately after the shared hold
+commit. This is consistent with the exact-HEAD check rejecting a concurrent
+non-state commit; the log does not include the underlying Git commands and is
+not conclusive proof of the individual failure points.
+
+The live summary reports zero attempted regular news and explicitly says the
+candidate ledger was unavailable or stale and made no posts. It contains no
+ordinary schedule, code, or maintenance delivery receipt or warning. The
+operator-supplied held state and seed match the remote hold snapshot; this is
+supporting evidence, but neither absent receipts nor matching state alone is an
+independent inspection of Discord. The persistence step reports only that its
+shared-state safety check held. Continue to preserve the evidence and do not
+assert Discord reconciliation or all-writers-paused from these facts alone.
+
+#### Historical new-game media preview
+
+Read-only Actions run [46736039616](https://github.com/uesu/Game-Express/actions/runs/46736039616)
+replayed the early-version planner with current official source responses,
+simulated historical clocks, isolated state and fake transport. The nine
+preload/maintenance payloads for Endfield 1.3–1.4 and NTE 1.1–1.5 each
+contained a publisher image from the corresponding notice. This preview sent
+nothing to Discord and does not establish historical image availability or
+prove playback or delivery. The already-executed dedicated rehearsal used a
+no-media fetcher and its one-shot claim remains spent.
