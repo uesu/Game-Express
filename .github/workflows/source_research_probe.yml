@@ -6,7 +6,7 @@ on:
       scope:
         description: Research scope
         type: choice
-        options: [all, phase-media-readonly, dedicated-routes-readonly, dedicated-channel-test, codes-research, codes-runtime, code-baseline-private, new-games-runtime, new-games-private, prelaunch-private, phase2-private, f4-automation-private, endfield-card, feature3-prepare, feature3-post, video-research, video-followup, feature3-expanded-prepare, feature3-expanded-post, nte-thumbnail-post, candidate-pipeline, shared-git-probe, shared-webhook-probe, candidate-private-prepare, candidate-private-post, silver-image-research, silver-dedup-private, candidate-historic-prepare, candidate-historic-send, feature3-hold-diagnostic, nte-taygedo-correction, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, nte-corrections-prepare, nte-corrections-send, silver-rechecks-prepare, silver-rechecks-send, zzz-example-prepare, zzz-example-send, silver-media-headers, silver-upload-prepare, silver-upload-test, silver-full-animation-prepare, silver-full-animation-send, silver-packed-animation-prepare, silver-packed-animation-send]
+        options: [all, live-games-discovery, phase-media-readonly, dedicated-routes-readonly, dedicated-channel-test, codes-research, codes-runtime, code-baseline-private, new-games-runtime, new-games-private, prelaunch-private, phase2-private, f4-automation-private, endfield-card, feature3-prepare, feature3-post, video-research, video-followup, feature3-expanded-prepare, feature3-expanded-post, nte-thumbnail-post, candidate-pipeline, shared-git-probe, shared-webhook-probe, candidate-private-prepare, candidate-private-post, silver-image-research, silver-dedup-private, candidate-historic-prepare, candidate-historic-send, feature3-hold-diagnostic, nte-taygedo-correction, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, nte-corrections-prepare, nte-corrections-send, silver-rechecks-prepare, silver-rechecks-send, zzz-example-prepare, zzz-example-send, silver-media-headers, silver-upload-prepare, silver-upload-test, silver-full-animation-prepare, silver-full-animation-send, silver-packed-animation-prepare, silver-packed-animation-send]
         default: all
 
 permissions:
@@ -132,6 +132,27 @@ jobs:
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
           unset PROBE_GITHUB_TOKEN auth
           python tools/code_baseline_private.py
+
+  live-games-discovery:
+    if: ${{ inputs.scope == 'live-games-discovery' }}
+    name: Read-only live schedule and code discovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Verify read-only annotation formatting
+        run: python tools/live_games_discovery.py --self-test
+      - name: Observe public source data without Discord or production state
+        run: python tools/live_games_discovery.py
 
   phase-media-readonly:
     if: ${{ inputs.scope == 'phase-media-readonly' }}
