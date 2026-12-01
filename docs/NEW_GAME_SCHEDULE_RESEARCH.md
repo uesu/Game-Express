@@ -880,3 +880,34 @@ or prove the user-labelled launch/phase-two media associations. A separate
 bounded sender, live source preflight, and a fresh one-shot lock are still required
 before any historical ZZZ channel tests. The previously claimed lock must not be
 reused. Sparse archives and synthetic replays do not establish full historical coverage.
+
+### Historical rehearsals and bounded early-version evidence
+
+[ZZZ rehearsal 46585100536](https://github.com/uesu/Game-Express/actions/runs/46585100536)
+verified the development news route, official 3.1/3.2 notices and four video signatures, then
+sent six silent, labelled TEST posts with isolated state. Replay sent none. The later phase-two
+observation times were simulated. The signatures and identified clips do not establish phase,
+first availability, actual reopening or Discord playback. The one-shot lock is permanently
+claimed; do not reset or retry it. Discord acceptance is not a rendering or playback check.
+
+[Combined schedule rehearsal 46586162231](https://github.com/uesu/Game-Express/actions/runs/46586162231)
+verified the shared schedule and two distinct NTE/Endfield development mirrors and fetched two
+program announcements and three exact publisher notices. The real schedule planner made four
+silent, labelled historical TEST posts, then edited those same four messages and replayed without
+additional sends or edits, with isolated state and simulated historical clocks. Its one-shot lock
+is permanently claimed. The Endfield 1.7 label is a reviewed community display convention, not
+publisher numbering. No production state or deployment was involved. The read-only
+[preview 46586052142](https://github.com/uesu/Game-Express/actions/runs/46586052142) first
+exposed that multiple special-banner lines could reorder after JSON state serialization, causing
+an unnecessary edit on replay. The card now preserves source order in an explicit list and uses a
+deterministic fallback for older records; a regression covers the save/reload boundary.
+
+Early-version sources are evidence for specific historical windows, not a complete automated
+first-to-latest reconstruction: the [official NTE 1.1 notes](https://nte.perfectworld.com/en/article/news/gamebroad/20260602/262479.html)
+state planned June 3, 2026 maintenance from 06:00–11:00 UTC+8. The [official Endfield named update
+preview](https://endfield.gryphline.com/en-us/news/9570) states planned Asia maintenance March 12,
+2026 06:00–12:00 UTC+8 (the 1.1 label is a display convention). The [official ZZZ launch notice](https://zenless.hoyoverse.com/en-us/news/124534)
+states pre-download from July 2 and planned launch July 4, 2024 at 10:00 UTC+8; launch is not
+maintenance. None establishes actual completion, exact preload start when unspecified, video
+availability, delivery to Discord, or coverage for every intervening version. Those older notices
+have not been exercised as end-to-end delivery rehearsals.
