@@ -575,8 +575,8 @@ The operator's screenshots visually identify five archived Endfield channel-6 cl
 1.6 phase one, 1.6 phase two and 1.7 respectively. The archived API observations do not carry
 those identities: neither the changed URL nor the image hash proves the version, phase, or when
 both clips were first available. The user was unsure whether the second 1.6 clip was available at
-preload. A later changed unversioned URL can now produce an explicitly inferred phase-two card;
-it is not publisher confirmation. The NTE Drive
+preload. A later changed unversioned URL can now produce a card labelled phase two; the label denotes
+a detected later background, not publisher confirmation of a phase. The NTE Drive
 archive is a user-confirmed source of historical launcher backgrounds, but its folder links are
 not direct Discord media; website backgrounds were explicitly rejected by the operator.
 
@@ -691,7 +691,7 @@ observation and association survive restarts, with baseline refreshes no more of
 The exact reviewed override still wins. A qualifying video uses the existing bounded preflight and
 24-hour silent upgrade; its card explicitly says its version association is unconfirmed. This is
 an inference, not an assertion from the publisher, and it may miss a real video or occasionally
-associate the wrong one. The separate mid-update inference described below can label a later
+associate the wrong one. The separate mid-update detection described below can label a later
 change as phase two, without claiming publisher confirmation.
 
 The operator's latest screenshots show the previously tested NTE 1.5 and Endfield 1.6 phase-one
@@ -767,15 +767,15 @@ rows alone do not satisfy or prove the 48-hour active-observation guard.
 `tools/phase_media_probe.py` and the `phase-media-readonly` workflow scope check a current public
 launcher snapshot and bounded media signatures for fixed user-identified examples, without
 credentials, Discord or production state. Such preflights cannot establish playback, first
-availability, version, or phase. A changed asset alone remains an inferred association, not a
+availability, version, or phase. Phase two is a label for a detected later background, not a
 publisher-confirmed phase identity; the listed historical cases are not a universal pattern.
 
 ### Observed mid-update launcher changes (draft)
 
 In addition to launch-window selection, a newly detected and verified ZZZ or Endfield launcher
 video or image observed during a current update can produce a silent **Phase 2 Dynamic Background** card.
-Both the phase and version are inferred, not publisher-confirmed: a change alone does not prove
-that phase two began. The prior observation must be no more than 48 hours old; first
+Phase two is the requested label for a later observed background, not a claim that a game phase
+began. The version association uses timing and is not publisher-confirmed. The prior observation must be no more than 48 hours old; first
 sightings, reused media, changes more than 12 hours old, and historical baselines do not post.
 A unique latest officially timed update no more than 60 days old and a posted or seeded launch
 milestone are required. A lower-tier posted milestone can still upgrade during its 24-hour media

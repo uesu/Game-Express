@@ -1959,7 +1959,7 @@ def test_zzz_observed_background_guards_and_silent_delivery():
         assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
         payload = ctx.webhook.sends[0]
         assert _gallery_urls(payload) == [video] and payload["allowed_mentions"] == {"parse": []}
-        assert "Phase 2 Dynamic Background" in _flat(payload) and "Phase 2 inferred" in _flat(payload)
+        assert "Phase 2 Dynamic Background" in _flat(payload) and "Phase 2 labels a newly observed launcher background" in _flat(payload)
         asyncio.run(maintenance._send_observed_background(ctx, GAMES["zzz"], record, plans, HOOK,
                                                          ephemeral=False, verified_cache={}))
         assert len(ctx.webhook.sends) == 1
@@ -2148,7 +2148,7 @@ def test_endfield_observed_background_inference_and_ambiguous_replay_hold():
                                                          ephemeral=False, verified_cache={}))
         assert len(ctx.webhook.sends) == 1 and next(iter(rec["observed_background_posts"].values()))["status"] == "ambiguous"
         assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
-        assert "Phase 2 inferred from a launcher change" in _flat(ctx.webhook.sends[0])
+        assert "Phase 2 labels a newly observed launcher background" in _flat(ctx.webhook.sends[0])
         assert _gallery_urls(ctx.webhook.sends[0]) == [video]
         assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
         ctx.state = type(ctx.state).load(Path(tmp) / "state.json")

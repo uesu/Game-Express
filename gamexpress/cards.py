@@ -744,7 +744,7 @@ def maintenance_payload(
     if kind in ("phase2", "background"):
         timing = f"※ **Observed:** <t:{int(start_ts)}:f> {MAINT_GEAR_EMOJI}"
         if kind == "background":
-            timing += "\n-# Phase 2 inferred from a launcher change; version inferred from timing, not officially confirmed"
+            timing += "\n-# Phase 2 labels a newly observed launcher background; version associated from timing, not officially confirmed"
     elif kind in ("preload", "live"):
         timing = (
             f"※ **Date Time:** <t:{int(start_ts)}:f> "

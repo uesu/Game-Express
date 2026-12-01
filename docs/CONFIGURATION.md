@@ -379,7 +379,8 @@ preflight can be sent. Peebify's mutable paths are excluded from this mechanism:
 cannot prove future responses will serve the reviewed bytes. Do not set a future timestamp or
 represent a URL change, proximity, current launcher version or an image hash as confirmed phase
 identity. Separately, the bounded ZZZ/Endfield mid-update observation heuristic described in
-`NEW_GAME_SCHEDULE_RESEARCH.md` may post a video as inferred phase two.
+`NEW_GAME_SCHEDULE_RESEARCH.md` may post a detected video or image with a phase-two label.
+The label denotes a later observed background, not publisher phase confirmation.
 
 If present and verified when this installation first posts a preload (or maintenance if it
 posted no preload), the phase-two video appears in a separate gallery alongside the selected
@@ -1079,7 +1080,8 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   heuristically with one official named launch when a fresh prior observation, a short launch window
   and matching published launcher banner/notice agree. The card labels this association as
   unconfirmed. First sightings, stale baselines, prior URLs, ambiguous launches and unbound programs
-  are not assigned; a change alone never triggers a phase-two card. The separate banner query costs
+  are not assigned to launch media. The separate mid-update detection can post a later observed
+background under the phase-two label. The separate banner query costs
   at most one additional bounded POST per game run when needed; media verification is separate.
   The heuristic can miss media or associate the wrong version. WuWa reads the global English new-protocol index/background first (dated assets must fall inside
   the version's launch window), then the legacy slot; the carousel is fetched only inside that

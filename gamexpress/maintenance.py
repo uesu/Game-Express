@@ -1808,7 +1808,7 @@ async def _send_observed_background(ctx, game: Game, record: dict, plans: dict, 
     elif result.ok:
         entries[key] = {"status": "posted", "version": ver, "observed_at": memo["first_seen"],
                         "message_id": result.message_id, "media_url": media}
-        ctx.report.append(f"🖼️ {game.short} {ver} phase2: posted silently (phase and version inferred)")
+        ctx.report.append(f"🖼️ {game.short} {ver} phase2: posted silently (observed background; version timing-associated)")
     else:
         ctx.warnings.append(f"{game.short} {ver} background: Discord send failed ({result.status}); retry within active window")
         return
