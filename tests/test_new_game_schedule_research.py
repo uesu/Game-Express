@@ -3164,6 +3164,39 @@ def test_nte_standalone_runner_cancellation_outage_and_interrupted_post():
         assert ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] == "ambiguous"
 
 
+
+def test_nte_historical_maintenance_am_range_is_not_a_version_launch():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress import nte_maintenance
+    from gamexpress.discord import SendResult
+
+    start = ts("2026-05-12T22:00:00")
+    post = Item("nte", "nte", "262144",
+                "https://nte.perfectworld.com/en/article/news/gamebroad/20260512/262144.html",
+                "Server Maintenance: 2026-05-13",
+                "NTE will undergo maintenance on May 13, 2026, from 06:00 to 11:00 AM (UTC+8).\n"
+                "Maintenance Window & Compensation\n● Duration: May 13, 2026, 06:00 – 11:00 AM (UTC+8).",
+                0, reference_ts=ts("2026-05-12T00:00:00"))
+    extracted = schedule.extract_maintenance(post)
+    assert extracted["maint_start_ts"] == start and extracted["maint_end_ts"] == start + 18000
+    state = {}
+    nte_maintenance.observe(state, [post], start - 3600)
+    assert state["nte_events"]["2026-05-13"]["start_ts"] == start
+    opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
+            "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, items={"nte": [post]}, now=start + 60, **opts)
+        ctx.games = [GAMES["nte"]]
+        ctx.state.maintenance_record("nte")["seeded_at"] = start - 3600
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="history")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        assert "Maintenance 2026-05-13" in json.dumps(ctx.webhook.sends[0])
+        assert not ctx.state.maintenance_record("nte")["versions"]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):

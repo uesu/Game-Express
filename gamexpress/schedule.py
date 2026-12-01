@@ -580,7 +580,8 @@ def extract_maintenance(item: Item) -> dict:
     if item.game == "nte" and item.official:
         # Earlier publisher notes label the first line merely `Duration` under
         # [Maintenance & Compensation], not `Maintenance Period`.
-        section = re.search(r"\[Maintenance\s*&\s*Compensation\]\s*(?:●\s*)?Duration\s*:\s*([^\n]+)", text, re.I)
+        section = re.search(r"(?:\[)?Maintenance(?:\s+Window)?\s*&\s*Compensation(?:\])?\s*"
+                            r"(?:●\s*)?Duration\s*:\s*([^\n]+)", text, re.I)
         ranges = find_time_ranges(section.group(1), ref) if section else []
         if len(ranges) == 1:
             f.setdefault("maint_start_ts", ranges[0][0])

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from . import schedule
 
-_TITLE = re.compile(r"^\s*server\s+maintenance\s+notice\s*:", re.I)
+_TITLE = re.compile(r"^\s*server\s+maintenance(?:\s+notice)?\s*:", re.I)
 _PATH = re.compile(r"/en/article/news/(?:gamenews|gamebroad)/[0-9]{8}/[0-9]{1,32}\.html\Z")
 _CANCEL = re.compile(r"\b(?:postponed|delayed|cancelled|canceled)\b", re.I)
 

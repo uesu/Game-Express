@@ -99,6 +99,17 @@ def test_time_formats_reproduce_reference_cards():
 def test_time_ranges():
     assert find_time_ranges("Maintenance: 2026/09/30 04:00 - 11:00 (UTC+8)", 1790000000) == [(1790712000, 1790737200)]
     assert find_time_ranges("September 30, 2026, 04:00 – 11:00 (UTC+8)", 1790000000) == [(1790712000, 1790737200)]
+    # NTE's May 13 notice places one AM marker after both clocks. An
+    # unmarked endpoint is accepted only when the same meridian yields a
+    # forward window; a mixed-meridian ambiguity must not invent a start.
+    window = [(1778623200, 1778641200)]
+    assert find_time_ranges("May 13, 2026, 06:00 – 11:00 AM (UTC+8)") == window
+    assert find_time_ranges("May 13, 2026, 06:00 AM – 11:00 AM (UTC+8)") == window
+    assert find_time_ranges("2026-05-13 06:00 – 11:00 AM (UTC+8)") == window
+    assert not find_time_ranges("May 13, 2026, 11:00 – 01:00 PM (UTC+8)")
+    assert not find_time_ranges("May 13, 2026, 06:00 – 11:00 AM")
+    assert not find_time_ranges("May 13, 2026, 00:00 AM – 11:00 AM (UTC+8)")
+    assert find_time_ranges("May 13, 2026, 11:00 AM – 01:00 PM (UTC+8)") == [(1778641200, 1778648400)]
 
 
 # =========================================================================== extraction (real posts)

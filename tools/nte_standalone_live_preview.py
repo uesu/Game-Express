@@ -24,9 +24,10 @@ from gamexpress.discord import SendResult, payload_media_urls  # noqa: E402
 from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
-from gamexpress.sources import new_schedule  # noqa: E402
+from gamexpress.sources import new_schedule, nte_candidate  # noqa: E402
 from gamexpress.state import State  # noqa: E402
 from tools.new_games_runtime_probe import NoNetworkWebhook  # noqa: E402
+from tools.zzz_older_source_delivery import ts  # noqa: E402
 
 ROUTE = "https://discord.com/api/webhooks/333333333333333333/test"
 URLS = {
@@ -57,7 +58,7 @@ def emit(title, payload):
     print(f"::notice title={title}::{json.dumps(payload, separators=(',', ':')).replace('%', '%25')}", flush=True)
 
 
-async def exercise(fetcher, posts):
+async def exercise(fetcher, posts, *, start=START, end=END, key="2026-12-02", live="1.5"):
     game = load_games()["nte"]
     settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
                               "DISCORD_WEBHOOK_MAINTENANCE_NTE": ROUTE})
@@ -67,26 +68,26 @@ async def exercise(fetcher, posts):
         async def step(clock, items):
             ctx = Ctx(settings=settings, games=[game], state=State.load(path), fetcher=fetcher,
                       webhook=boundary, x=None, code_sources=None, now=clock, overrides={},
-                      versions={"nte": {"live": "1.5"}}, items={"nte": items})
+                      versions={"nte": {"live": live} if live else {}}, items={"nte": items})
             await maintenance.run(ctx)
             if ctx.errors or ctx.warnings:
                 raise ValueError(f"planner stopped: errors={len(ctx.errors)}, warnings={len(ctx.warnings)}")
             ctx.state.save()
             return ctx
-        await step(START - 2 * 86400, [])  # silent initial bootstrap
-        before = await step(START - 3600, posts)
-        event = before.state.maintenance_record("nte")["nte_events"].get("2026-12-02") or {}
-        if event.get("start_ts") != START or event.get("end_ts") != END or boundary.sends:
+        await step(start - 2 * 86400, [])  # silent initial bootstrap
+        before = await step(start - 3600, posts)
+        event = before.state.maintenance_record("nte")["nte_events"].get(key) or {}
+        if event.get("start_ts") != start or event.get("end_ts") != end or boundary.sends:
             raise ValueError("official event did not persist without an early send")
-        await step(START + 60, posts)
+        await step(start + 60, posts)
         if len(boundary.sends) != 1:
             raise ValueError("expected exactly one standalone maintenance post")
         flat = json.dumps(boundary.sends[0])
-        if ("Maintenance 2026-12-02" not in flat or "Maintenance Started" not in flat
-                or "Scheduled end" not in flat or "Servers Live" in flat or "1.5" in flat):
+        if (f"Maintenance {key}" not in flat or "Maintenance Started" not in flat
+                or "Scheduled end" not in flat or "Servers Live" in flat or "[NTE - 1.5]" in flat):
             raise ValueError("unexpected card identity or reopening assertion")
-        await step(START + 120, [])  # unavailable source: persisted dedup still works
-        await step(END + 60, posts)  # scheduled end alone is not reopening evidence
+        await step(start + 120, [])  # unavailable source: persisted dedup still works
+        await step(end + 60, posts)  # scheduled end alone is not reopening evidence
         if len(boundary.sends) != 1 or boundary.edits:
             raise ValueError("replay or scheduled end produced an extra message")
         return {"publisher_articles": len(posts), "fake_posts": len(boundary.sends),
@@ -128,6 +129,34 @@ async def observe():
         emit("NTE standalone maintenance rehearsal", await exercise(fetcher, posts))
 
 
+async def historical():
+    """Fixed archive entries, real publisher details; listing discovery is not replayed."""
+    cases = (
+        {"id": "262144", "title": "Server Maintenance: 2026-05-13", "date": "2026-05-12",
+         "url": "https://nte.perfectworld.com/en/article/news/gamebroad/20260512/262144.html",
+         "start": "2026-05-12T22:00:00", "key": "2026-05-13"},
+        {"id": "264675", "title": "Server Maintenance Notice: October 21", "date": "2026-10-19",
+         "url": "https://nte.perfectworld.com/en/article/news/gamenews/20261019/264675.html",
+         "start": "2026-10-20T22:00:00", "key": "2026-10-21"},
+    )
+    game = load_games()["nte"]
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35)) as session:
+        fetcher = Fetcher(session)
+        for case in cases:
+            row = {k: case[k] for k in ("id", "title", "date", "url")}
+            raw = await nte_candidate.news_article(fetcher, game, row)
+            if not raw:
+                raise ValueError("historical publisher detail unavailable")
+            post = new_schedule._normalize(raw, ts(case["date"] + "T00:00:00"))
+            if not post:
+                raise ValueError("historical publisher detail invalid")
+            start = ts(case["start"])
+            result = await exercise(fetcher, [post], start=start, end=start + 5 * 3600,
+                                    key=case["key"], live=None)
+            emit("NTE historical standalone rehearsal", {"source": case["url"],
+                 "discovery": "fixed historical listing row; real publisher detail", **result})
+
+
 def self_test():
     day = 1795996800
     post = Item("nte", "nte", "1", "https://nte.perfectworld.com/en/article/news/gamebroad/20261130/1.html",
@@ -142,7 +171,9 @@ def self_test():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         self_test()
+    elif sys.argv[1:] == ["--historical"]:
+        asyncio.run(historical())
     elif not sys.argv[1:]:
         asyncio.run(observe())
     else:
-        raise SystemExit("usage: nte_standalone_live_preview.py [--self-test]")
+        raise SystemExit("usage: nte_standalone_live_preview.py [--self-test|--historical]")
