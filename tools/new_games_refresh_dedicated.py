@@ -45,8 +45,20 @@ async def exercise(session, data, schedule_send, maintenance_send):
     current, old_programs, early, later = data
     await programs.exercise(programs.Boundary(schedule_send), *current)
     await previous.exercise(programs.Boundary(schedule_send), old_programs)
-    await early_media.trial.exercise(*early, early_media.MediaBoundary(maintenance_send), fetcher=Fetcher(session))
-    await history.exercise(*later, history.Boundary(maintenance_send))
+    early_boundary = early_media.MediaBoundary(maintenance_send)
+    try:
+        await early_media.trial.exercise(*early, early_boundary, fetcher=Fetcher(session))
+    except Exception as exc:
+        print(f"::notice title=Fresh early maintenance preflight failure::type={type(exc).__name__}; "
+              f"attempts={early_boundary.attempts}; held={early_boundary.held}", flush=True)
+        raise
+    late_boundary = history.Boundary(maintenance_send)
+    try:
+        await history.exercise(*later, late_boundary)
+    except Exception as exc:
+        print(f"::notice title=Fresh later maintenance preflight failure::type={type(exc).__name__}; "
+              f"attempts={late_boundary.attempts}; held={late_boundary.held}", flush=True)
+        raise
 
 
 async def main(preview):
