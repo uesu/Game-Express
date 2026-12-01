@@ -3,6 +3,11 @@
     {
       "at": "2026-12-01T13:08:25.819967+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-01T13:08:51.029252+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-new-games-history-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "975f60452f248aa438a19d7bc390c4833512e3dc",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
