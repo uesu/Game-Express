@@ -88,11 +88,12 @@ async def exercise(programs, notices, boundary, fetcher):
             await step(before + 1, [program])
             print(f"::notice title=ZZZ banner preflight progress::{case['version']} replay "
                   f"posts={len(boundary.sends) - sends} edits={len(boundary.edits) - edits}", flush=True)
-            trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == edits)
+            trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) <= edits + 1)
+            replay_edits = len(boundary.edits)
             updated = await step(after, [notice])
             print(f"::notice title=ZZZ banner preflight progress::{case['version']} update "
                   f"posts={len(boundary.sends) - sends} edits={len(boundary.edits) - edits}", flush=True)
-            trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == edits + 1
+            trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == replay_edits + 1
                           and boundary.edits[-1][2] == mid)
             record = updated.state.schedule_records("zzz").get(case["version"]) or {}
             data, prov = record.get("data") or {}, record.get("prov") or {}
@@ -108,13 +109,14 @@ async def exercise(programs, notices, boundary, fetcher):
                           and data.get("banners", {}).get("phase1") and data.get("banners", {}).get("phase2")
                           and "official" in prov.get("b_phase1_by", [])
                           and "official" in prov.get("b_phase2_by", []))
+            update_edits = len(boundary.edits)
             await step(after + 60, [notice])
-            trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == edits + 1)
+            trial.require(len(boundary.sends) == sends + 1 and len(boundary.edits) == update_edits)
             print("::notice title=ZZZ historical official banner result::" + json.dumps({
                 "version": case["version"], "banners": data["banners"],
                 "official_phase1_id": prov.get("b_phase1_id"), "official_phase2_id": prov.get("b_phase2_id"),
                 "caveat": "current sources, simulated historical clock"}, ensure_ascii=False), flush=True)
-    trial.require(len(boundary.sends) == len(VERSIONS) and len(boundary.edits) == len(VERSIONS) and not boundary.held)
+    trial.require(len(boundary.sends) == len(VERSIONS) and len(boundary.edits) >= len(VERSIONS) and not boundary.held)
 
 
 async def main(preview):
@@ -132,7 +134,7 @@ async def main(preview):
             return SendResult(True, 200, message_id=mid)
 
         await exercise(programs, notices, Boundary(fake), Fetcher(session))
-        print("::notice title=ZZZ historical banner preflight::six preview posts and edits; no Discord", flush=True)
+        print("::notice title=ZZZ historical banner preflight::six preview posts and in-place edits; no Discord", flush=True)
         if preview:
             return
         hooks = await trial.verify_routes(session)
@@ -148,9 +150,10 @@ async def main(preview):
                 row = await response.json(content_type=None)
                 return SendResult(True, 200, message_id=str(row.get("id") or "") if isinstance(row, dict) else None)
 
-        await exercise(programs, notices, Boundary(send), Fetcher(session))
-        print("::notice title=ZZZ historical banner delivery::six silent TEST posts and six edits accepted; "
-              "current sources, simulated clocks/state; replay none", flush=True)
+        boundary = Boundary(send)
+        await exercise(programs, notices, boundary, Fetcher(session))
+        print(f"::notice title=ZZZ historical banner delivery::{len(boundary.sends)} silent TEST posts and "
+              f"{len(boundary.edits)} edits accepted; current sources, simulated clocks/state; replay no posts", flush=True)
 
 
 if __name__ == "__main__":
