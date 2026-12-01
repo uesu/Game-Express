@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-01T13:18:11.619944+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-zzz-schedule-history-dedicated-v1",
+  "nonce": "feb221cce5284a289e8cce6d8e01a53e",
+  "run_id": "46654832261",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "ac56945d94ddf42158104be7ee61e428afe951f2",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
