@@ -1,0 +1,239 @@
+name: Private rehearsal and delivery (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: One-shot private profile or no-Discord claim rehearsal
+        type: choice
+        options: [claims-rehearsal, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
+        default: claims-rehearsal
+
+permissions:
+  contents: read
+
+jobs:
+  feature3-post:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.scope == 'feature3-post') }}
+    name: Send Feature 3 cards to private test webhook
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Offline guards
+        run: python tools/feature3_webhook_test.py --self-test
+      - name: Send fixed cards to the private test webhook
+        env:
+          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: python .github/scripts/rehearsal_claims.py execute feature3-post
+
+  feature3-expanded-post:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.scope == 'feature3-expanded-post') }}
+    name: Send expanded Feature 3 cards to private test webhook
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Offline expanded card checks
+        run: python tools/feature3_expanded_test.py --self-test
+      - name: Send full fixed articles to dedicated private webhook
+        env:
+          NEWS_EXPAND_FULL: '1'
+          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: python .github/scripts/rehearsal_claims.py execute feature3-expanded-post
+
+  nte-thumbnail-post:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.scope == 'nte-thumbnail-post') }}
+    name: Send one NTE max-resolution thumbnail card privately
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Offline fixed-card checks
+        run: python tools/nte_thumbnail_test.py --self-test
+      - name: Prepare the fixed card without posting
+        run: python tools/nte_thumbnail_test.py --prepare-only
+      - name: Post one fixed card to the dedicated private webhook
+        env:
+          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: python .github/scripts/rehearsal_claims.py execute nte-thumbnail-post
+
+  shared-git-probe:
+    # Retired: original permanent claim is never reset or re-executed.
+    if: ${{ false && inputs.scope == 'shared-git-probe' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
+    name: One-shot shared Git rehearsal (no Discord)
+    permissions:
+      contents: write
+    concurrency:
+      group: shared-git-probe-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Run synthetic shared Git rehearsal
+        env:
+          PROBE_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          unset PROBE_GITHUB_TOKEN auth
+          python tools/shared_git_probe.py
+
+  shared-webhook-probe:
+    # Retired: original permanent claim is never reset or re-executed.
+    if: ${{ false && inputs.scope == 'shared-webhook-probe' && github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/arena/98b5f4e1-game-express' && github.run_attempt == 1 }}
+    name: One-shot private shared rehearsal
+    permissions:
+      contents: write
+    concurrency:
+      group: shared-webhook-probe-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Claim once and run synthetic private rehearsal
+        env:
+          PROBE_GITHUB_TOKEN: ${{ github.token }}
+          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$PROBE_GITHUB_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          unset PROBE_GITHUB_TOKEN auth
+          python tools/shared_webhook_probe.py
+
+  candidate-private-pipeline:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.scope == 'candidate-private-prepare' || inputs.scope == 'candidate-private-post') }}
+    name: Candidate pipeline private test (isolated ledger)
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: candidate-private-pipeline
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Prepare bounded new cards (no posts)
+        if: ${{ inputs.scope == 'candidate-private-prepare' }}
+        run: python tools/candidate_private_pipeline_test.py --prepare-only
+      - name: Send bounded new cards to private webhook, no retry
+        if: ${{ inputs.scope == 'candidate-private-post' }}
+        env:
+          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: python .github/scripts/rehearsal_claims.py execute candidate-private-post
+
+  silver-dedup-private:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.scope == 'silver-dedup-private') }}
+    name: Send corrected Silver Palace article privately
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: candidate-private-pipeline
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Install dependencies
+        run: python -m pip install -q -r requirements.txt
+      - name: Send one corrected article, no retry
+        env:
+          FEATURE3_TEST_WEBHOOK: ${{ secrets.FEATURE3_TEST_WEBHOOK }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: python .github/scripts/rehearsal_claims.py execute silver-dedup-private
+
+  claims-rehearsal:
+    if: github.repository == 'uesu/Game-Express' && github.run_attempt == 1 && inputs.scope == 'claims-rehearsal'
+    permissions:
+      contents: write
+    # Exercise atomic storage rather than serializing away the contention test.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Atomic claims and fake transport (NO Discord secrets or requests)
+        env:
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$CLAIMS_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          unset CLAIMS_TOKEN auth
+          python .github/scripts/rehearsal_claims.py rehearse --live

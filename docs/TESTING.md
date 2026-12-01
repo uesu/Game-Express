@@ -707,3 +707,15 @@ Verification for the delta on top of the revision above (same offline suite, Pyt
   no `reveal_ping` record, while the same shape on HSR still pings and records the character. The
   reveal-ping mechanics tests keep their tuned Kuro/WW fixtures through the documented
   `reveal_ping_games()` helper rather than silently dropping coverage.
+
+
+## PR-head-safe claim and fake-transport rehearsal
+
+Public source research and private delivery now have separate manual workflows. Use
+`source_research_probe.yml` for read-only discovery; `private_delivery.yml` defaults to
+`claims-rehearsal`, which exercises real independent claim storage but has no Discord
+credential or request. Run `python tests/test_rehearsal_claims.py` locally for the git
+race/crash/replay suite. Existing claimed locks are never reset and an interrupted claim
+never permits another send. Historical #183 content/media tests are not certified by
+this architecture rehearsal. See [workflow architecture](WORKFLOW-ARCHITECTURE.md) for
+trust boundaries, approval-policy limits, migration and production verification.

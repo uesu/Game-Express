@@ -48,7 +48,7 @@ concurrency:
 jobs:
   sync:
     name: Validate & sync runtime to production
-    if: github.repository == 'uesu/Game-Express'
+    if: github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -95,6 +95,7 @@ jobs:
           python tests/test_candidate_thumbnail.py
           python tests/test_candidate_news_delivery.py
           python tests/test_candidate_private_pipeline.py
+          python tests/test_rehearsal_claims.py
 
       - name: Pre-sync gate — card preview renders
         run: python -m gamexpress preview --out /tmp/previews > /dev/null

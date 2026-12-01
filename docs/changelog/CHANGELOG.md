@@ -1,5 +1,16 @@
 # Changelog — current entries
 
+## 2026-12-01 — PR-head-safe workflow rehearsal claims
+
+- Separate public research, no-Discord claim rehearsal and reviewed-main private delivery.
+  Durable one-shot claims now have independent atomic git storage and terminal ambiguity holds;
+  retired head-writing probes and historical claimed locks are not reopened.
+- Preserve current-head PR checks with head-SHA concurrency (coordinated with #183),
+  guard live/deployment writes to main, and document GitHub approval-policy limits.
+- Add real-git race/crash/replay/fake-transport regression coverage and
+  [migration/rollback instructions](../WORKFLOW-ARCHITECTURE.md). This does not merge #183
+  or certify its outstanding historical full-content/media rehearsal.
+
 ## 2026-11-27 — Opt-in candidate news release preparation
 
 - Opened the candidate release switch while retaining explicit backfill opt-in, an authority and
