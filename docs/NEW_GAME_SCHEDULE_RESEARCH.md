@@ -1228,3 +1228,7 @@ both. The follow-up corrects the spaced-hyphen name and the exact ZZZ
 rescreening-list lead, with regressions. Other differences still require their
 own evidence. The old seven-version Discord delivery had banner sources
 disabled and did not test this path.
+The [follow-up source/planner preview 46733490024](https://github.com/uesu/Game-Express/actions/runs/46733490024)
+confirmed both names now appear in the respective official phase-two readings.
+It still used simulated clocks and a no-Discord transport; it is not a live
+posting result or proof of historical first availability.
