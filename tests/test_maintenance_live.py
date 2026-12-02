@@ -2147,8 +2147,9 @@ def test_endfield_observed_background_inference_and_ambiguous_replay_hold():
         asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], rec, plans, HOOK,
                                                          ephemeral=False, verified_cache={}))
         assert len(ctx.webhook.sends) == 1 and next(iter(rec["observed_background_posts"].values()))["status"] == "ambiguous"
-        assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
-        assert "Phase 2 labels a newly observed launcher background" in _flat(ctx.webhook.sends[0])
+        assert "Dynamic Background Updated" in _flat(ctx.webhook.sends[0])
+        assert "version associated from timing, phase not confirmed" in _flat(ctx.webhook.sends[0])
+        assert "Phase 2 Dynamic Background" not in _flat(ctx.webhook.sends[0])
         assert _gallery_urls(ctx.webhook.sends[0]) == [video]
         assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
         ctx.state = type(ctx.state).load(Path(tmp) / "state.json")

@@ -765,15 +765,17 @@ rows alone do not satisfy or prove the 48-hour active-observation guard.
 `tools/phase_media_probe.py` and the `phase-media-readonly` workflow scope check a current public
 launcher snapshot and bounded media signatures for fixed user-identified examples, without
 credentials, Discord or production state. Such preflights cannot establish playback, first
-availability, version, or phase. Phase two is a label for a detected later background, not a
-publisher-confirmed phase identity; the listed historical cases are not a universal pattern.
+availability, version, or phase. A later background is not itself proof of a publisher phase;
+the listed historical cases are not a universal pattern.
 
 ### Observed mid-update launcher changes (draft)
 
 In addition to launch-window selection, a newly detected and verified ZZZ or Endfield launcher
-video or image observed during a current update can produce a silent **Phase 2 Dynamic Background** card.
-Phase two is the requested label for a later observed background, not a claim that a game phase
-began. The version association uses timing and is not publisher-confirmed. The prior observation must be no more than 48 hours old; first
+video or image observed during a current update can produce a silent background-update card.
+For Endfield, an automatically observed change is titled **Dynamic Background Updated**, not
+Phase 2: the version association uses timing, and neither that association nor the phase is
+publisher-confirmed. Separately reviewed phase-specific media can retain a Phase 2 title. The
+ZZZ observed-change presentation retains its existing Phase 2 label. The prior observation must be no more than 48 hours old; first
 sightings, reused media, changes more than 12 hours old, and historical baselines do not post.
 A unique latest officially timed update no more than 60 days old and a posted or seeded launch
 milestone are required. A lower-tier posted milestone can still upgrade during its 24-hour media
