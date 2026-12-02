@@ -92,6 +92,17 @@ async def main():
             mentions = [m.group(0) for m in re.finditer(r".{0,160}Mimino.{0,160}", post.text or "", re.I)] if post else []
             scanned.append({"id": row.get("id"), "title": row.get("title"), "found": bool(post), "mentions": mentions[:6]})
         emit("Endfield official notice Mimino wording", scanned)
+        # Audit available discovery, not evidence that an unlisted notice never existed.
+        end_completion_rows = [{"id": r.get("id"), "title": r.get("title")} for r in erows
+                               if re.search(r"maintenan|complet|servers?", r.get("title") or "", re.I)]
+        end_social = await x.official_code_items(
+            games["endfield"], lambda text: bool(re.search(r"\b(?:maintenance|servers?|online)\b", text, re.I)),
+            int(time.time()) - 14 * 86400)
+        emit("Endfield completion discovery audit", {
+            "listing_candidates": end_completion_rows[:20],
+            "official_social": [{"id": it.id, "text": (it.text or "")[:600],
+                                 "completed": bool(schedule.maintenance_completed(it))} for it in end_social[:20]],
+        })
         interesting = []
         for row in nrows:
             if row["id"] in ("264409", "265321") or ("2026-10-" in row["date"] and "maintenance" in row["title"].lower()):
