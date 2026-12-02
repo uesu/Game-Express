@@ -4125,6 +4125,21 @@ def test_nte_phase2_official_board_history_and_silent_edit():
         asyncio.run(maintenance._run_nte_standalone(ctx, game, HOOK, webhook_fingerprint(HOOK), record, {},
                                                    ephemeral=False, verified_cache={}))
         assert not ctx.webhook.edits and not ctx.webhook.sends
+        complete = _nte_completion(published=ts("2026-12-02T00:35:00"), text=(
+            "Server Maintenance Complete: Dec 2, 2026\n"
+            "Maintenance is complete and the servers are back online. "
+            "If you run into any issues, contact support."))
+        ctx.now = complete.published_ts + 1
+        ctx.nte_completion_items = [complete]
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="live")])
+        asyncio.run(maintenance._run_nte_standalone(ctx, game, HOOK, webhook_fingerprint(HOOK), record, {},
+                                                   ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1 and "[NTE - 1.5] Phase 2: Servers Live" in json.dumps(ctx.webhook.sends[0])
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance._run_nte_standalone(ctx, game, HOOK, webhook_fingerprint(HOOK), record, {},
+                                                   ephemeral=False, verified_cache={}))
+        assert not ctx.webhook.sends and not ctx.webhook.edits
         peer = State.load(Path(tmp) / "peer.json")
         peer.merge_peer(ctx.state.data, include_maintenance=True)
         assert peer.maintenance_record("nte")["nte_events"]["2026-12-02"]["event_phase"] == 2

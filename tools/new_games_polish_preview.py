@@ -58,6 +58,40 @@ async def main():
         nrows, erows = await asyncio.gather(nte_candidate.snapshot(fetcher), endfield.snapshot(fetcher, games["endfield"]))
         if not isinstance(nrows, list) or not isinstance(erows, list):
             raise ValueError("publisher listing unavailable")
+        # Real current source data, isolated event and no Discord/state writes.
+        from gamexpress import nte_maintenance
+        start = 1796162400
+        mid_row = next(r for r in nrows if r["id"] == "265321")
+        mid_raw = await nte_candidate.news_article(fetcher, games["nte"], mid_row)
+        mid_ref = int(datetime.combine(date.fromisoformat(mid_row["date"]), datetime.min.time(),
+                                       timezone.utc).timestamp())
+        mid = new_schedule._normalize(mid_raw, mid_ref) if mid_raw else None
+        sim_now = start + 60
+        history = await new_schedule.fetch_nte_launch_history(fetcher, games["nte"], sim_now)
+        ledger = {}
+        if mid:
+            nte_maintenance.observe(ledger, [mid], sim_now)
+        event = (ledger.get("nte_events") or {}).get("2026-12-02") or {}
+        version = maintenance._nte_phase2_from_sources(games["nte"], event, [mid] if mid else [], {}, history, sim_now)
+        emit("NTE official transition, fake only", {"start": event.get("start_ts"), "version": version,
+             "history_count": len(history) if isinstance(history, list) else None})
+        if version != "1.5":
+            raise ValueError("real-source NTE phase association failed")
+        completion = await x.official_code_items(games["nte"], lambda text: bool(re.search(r"\bmaintenance\b", text, re.I)),
+                                                 int(time.time()) - 48 * 3600)
+        expected = [it for it in completion if it.id == "2127924566454661130"]
+        emit("NTE completion live source audit", {"matched_detail_count": len(expected),
+             "identity": nte_maintenance.completion_identity(expected[0], int(time.time())) if expected else None})
+        # Record exact surrounding publisher wording without making a rate-up claim.
+        endrows = [r for r in erows if r.get("id") == "3835" or (
+            "shrooms" in (r.get("title") or "").lower() and "update notes" in (r.get("title") or "").lower())]
+        scanned = []
+        for row in endrows[:4]:
+            raw = await endfield.news_article(fetcher, games["endfield"], row)
+            post = new_schedule._normalize(raw) if raw else None
+            mentions = [m.group(0) for m in re.finditer(r".{0,160}Mimino.{0,160}", post.text or "", re.I)] if post else []
+            scanned.append({"id": row.get("id"), "title": row.get("title"), "found": bool(post), "mentions": mentions[:6]})
+        emit("Endfield official notice Mimino wording", scanned)
         interesting = []
         for row in nrows:
             if row["id"] in ("264409", "265321") or ("2026-10-" in row["date"] and "maintenance" in row["title"].lower()):
@@ -89,36 +123,7 @@ async def main():
             emit("Historical official notice extract", {"game": game.key, "url": item.url, "title": item.title,
                  "kind": getattr(ext, "kind", None), "version": getattr(ext, "version", None),
                  "fields": getattr(ext, "fields", None)})
-        # Real current source data, isolated event and no Discord/state writes.
-        from gamexpress import nte_maintenance
-        start = 1796162400
-        mid_row = next(r for r in nrows if r["id"] == "265321")
-        mid_raw = await nte_candidate.news_article(fetcher, games["nte"], mid_row)
-        mid_ref = int(datetime.combine(date.fromisoformat(mid_row["date"]), datetime.min.time(),
-                                       timezone.utc).timestamp())
-        mid = new_schedule._normalize(mid_raw, mid_ref) if mid_raw else None
-        sim_now = start + 60
-        history = await new_schedule.fetch_nte_launch_history(fetcher, games["nte"], sim_now)
-        ledger = {}
-        if mid:
-            nte_maintenance.observe(ledger, [mid], sim_now)
-        event = (ledger.get("nte_events") or {}).get("2026-12-02") or {}
-        version = maintenance._nte_phase2_from_sources(games["nte"], event, [mid] if mid else [], {}, history, sim_now)
-        emit("NTE official transition, fake only", {"start": event.get("start_ts"), "version": version,
-             "history_count": len(history) if isinstance(history, list) else None})
-        if version != "1.5":
-            raise ValueError("real-source NTE phase association failed")
-        completion = await x.official_code_items(games["nte"], lambda text: bool(re.search(r"\bmaintenance\b", text, re.I)),
-                                                 int(time.time()) - 48 * 3600)
-        expected = [it for it in completion if it.id == "2127924566454661130"]
-        emit("NTE completion live source audit", {"matched_detail_count": len(expected),
-             "identity": nte_maintenance.completion_identity(expected[0], int(time.time())) if expected else None})
-        # Record exact surrounding publisher wording without making a rate-up claim.
-        endrow = next((r for r in erows if r.get("id") == "3835"), None)
-        endraw = await endfield.news_article(fetcher, games["endfield"], endrow) if endrow else None
-        endpost = new_schedule._normalize(endraw) if endraw else None
-        mentions = [m.group(0) for m in re.finditer(r".{0,160}Mimino.{0,160}", endpost.text or "", re.I)] if endpost else []
-        emit("Endfield official notice Mimino wording", {"article_found": bool(endpost), "mentions": mentions[:8]})
+
 
 
 if __name__ == "__main__":
