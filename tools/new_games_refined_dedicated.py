@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import traceback
 from pathlib import Path
 
 import aiohttp
@@ -31,7 +32,13 @@ async def check_routes():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--preview"]:
-        asyncio.run(refresh.main(True))
+        try:
+            asyncio.run(refresh.main(True))
+        except Exception as exc:
+            frames = traceback.extract_tb(exc.__traceback__)
+            where = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" for frame in frames[-5:])
+            print(f"::error title=Refined fake preflight failed::{type(exc).__name__} at {where}", flush=True)
+            raise
     elif sys.argv[1:] == ["--check-route"]:
         asyncio.run(check_routes())
     elif not sys.argv[1:]:
