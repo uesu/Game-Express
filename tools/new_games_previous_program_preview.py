@@ -21,8 +21,10 @@ from gamexpress.state import State  # noqa: E402
 from tools import combined_schedule_delivery as trial  # noqa: E402
 from tools import new_games_private_delivery as route  # noqa: E402
 
+# The October 1 announcement is the original program post; the October 3
+# reminder has the same air time but different (portrait) promotional media.
 CASES = (("nte", "NTE_GL", "2097973367202791467"),
-         ("endfield", "AKEndfield", "2106232782292680947"))
+         ("endfield", "AKEndfield", "2105508003554189727"))
 
 
 async def collect(session):
@@ -73,6 +75,11 @@ async def exercise(boundary, programs):
             count = len(boundary.sends)
             ctx = await step(before)
             trial.require(len(boundary.sends) == count + 2)
+            # Validate both destinations, not merely the parsed source. A later
+            # reminder must not silently replace the original announcement art.
+            for _, payload, _ in boundary.sends[count:]:
+                rendered = json.dumps(payload, ensure_ascii=False)
+                trial.require(post.url in rendered and post.images[0] in rendered)
             await step(before + 1)
             trial.require(len(boundary.sends) == count + 2 and not boundary.edits)
             print("::notice title=Previous program planner::" + json.dumps({"game": key,
