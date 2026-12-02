@@ -1407,7 +1407,8 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
         assert articles.webhook.sends[0][0] == end_hook and "Pre-Load Started" in json.dumps(articles.webhook.sends[0][1])
         assert "[AKE - 1.6]" in json.dumps(articles.webhook.sends[0][1])
         for _, _, ncard in (x for x in articles.webhook.edits if "Neverness" in json.dumps(x[2])):
-            assert "Pre-Install: TBA" in json.dumps(ncard)
+            assert "Pre-Install" not in json.dumps(ncard)  # NTE has no per-version pre-install stage
+            assert "Start:" in json.dumps(ncard)
         began = asyncio.run(step(3, start + 60))
         assert len(began.webhook.sends) == 2 and all("Maintenance Started" in json.dumps(p) for _, p in began.webhook.sends)
         for key, ver in (("nte", "1.5"), ("endfield", "name:Sanctuary of Ink")):
@@ -1601,15 +1602,18 @@ def test_special_banner_order_survives_sorted_state_save():
 
 
 def test_new_games_show_preload_unknown_and_official_availability_without_inventing_a_time():
-    for game in (GAMES["nte"], GAMES["endfield"]):
-        assert "Pre-Install: TBA" in cards.maintenance_block(game, {})
-        assert f"<t:{ts('2026-11-23T00:00:00')}:F>" in cards.maintenance_block(
-            game, {"preinstall_ts": ts("2026-11-23T00:00:00")})
-    assert "Pre-Install" in cards.maintenance_block(GAMES["genshin"], {})
+    # NTE has no per-version pre-install stage (verified across the complete official
+    # listing scan): without real data the line is omitted entirely, never a bare TBA.
+    assert "Pre-Install" not in cards.maintenance_block(GAMES["nte"], {})
+    assert f"<t:{ts('2026-11-23T00:00:00')}:F>" in cards.maintenance_block(
+        GAMES["nte"], {"preinstall_ts": ts("2026-11-23T00:00:00")})
+    assert f"<t:{ts('2026-11-23T00:00:00')}:F>" in cards.maintenance_block(
+        GAMES["endfield"], {"preinstall_ts": ts("2026-11-23T00:00:00")})
     block = cards.maintenance_block(GAMES["endfield"], {"preinstall_available": True})
     assert "Availability announced; start time unconfirmed" in block and "<t:" not in block
-    assert "Pre-Install: TBA" in cards.maintenance_block(
+    held = cards.maintenance_block(
         GAMES["endfield"], {"preinstall_available": True, "endfield_regional_hold_ts": 1})
+    assert "Pre-Install" not in held and "Timing held" in held
 
 
 def test_nte_same_day_conflicting_timing_never_depends_on_listing_order():

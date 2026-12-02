@@ -407,11 +407,19 @@ def maintenance_block(game: Game, d: dict) -> str:
             (game.key == "endfield" and bool(d.get("endfield_regional_hold_ts"))))
     if held:
         pre = start = end = None
-    pre_display = discord_ts(pre, 'F')
-    if not pre and not held and game.key == "endfield" and d.get("preinstall_available"):
+    # NTE patches have no publisher pre-install stage: the complete official listing scan
+    # (first version to latest) found pre-download notices only for the closed tests and
+    # the launch, never for a version patch. Render the line only from real data — an
+    # observed time or an officially announced availability — never as a speculative TBA.
+    if pre:
+        pre_display = discord_ts(pre, 'F')
+    elif not held and game.key == "endfield" and d.get("preinstall_available"):
         pre_display = "Availability announced; start time unconfirmed"
+    else:
+        pre_display = None
     if game.card.maintenance_style == "range":
-        lines.append(f"✦ Pre-Install: {pre_display}")
+        if pre_display:
+            lines.append(f"✦ Pre-Install: {pre_display}")
         if start and end:
             lines.append(f"✦ Maintenance: {discord_ts(start, 'f')} to {discord_ts(end, 't')}")
         elif start:
@@ -419,7 +427,8 @@ def maintenance_block(game: Game, d: dict) -> str:
         else:
             lines.append(f"✦ Maintenance: {TBA}")
     else:
-        lines.append(f"✦ Pre-Install: {pre_display}")
+        if pre_display:
+            lines.append(f"✦ Pre-Install: {pre_display}")
         lines += [f"✦ Start: {discord_ts(start, 'F')}", f"✦ End: {discord_ts(end, 'F')}"]
     if held:
         reason = "conflicting same-day official notices" if game.key == "nte" else "regional windows disagree or are incomplete"

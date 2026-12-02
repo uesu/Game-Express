@@ -1497,3 +1497,32 @@ Future-version summary (explicitly labeled): NTE's next numeric version is expec
 1.6 following 1.5 "Once Upon a Glitched Call" (established numbering), timing estimated
 from cadence only; Endfield's next label is 2.0 (established by the official reveal name),
 timing unknown. Neither estimate may be posted as a date until an official notice matches.
+
+### Pre-install research: Endfield has it, NTE does not (first to latest)
+
+Endfield: every post-launch version ships an official `[Name] Version Pre-Download & Update
+Notice` about two days before the six-hour Asia maintenance window, stating "Pre-download for
+the [Name] version is now available." Availability is established by publication; the notice
+carries no start clock, so no exact opening time is inferred. Community summaries (Game8 and
+X posts) additionally describe a roughly 48-hour window, mobile pre-download closing about
+30 minutes before maintenance begins, no Steam pre-download, a small mandatory client update
+once maintenance starts, and 1.7 sizes near 7 GB PC / 55 GB PS5 / 4 GB mobile. Those
+specifics are third-party observations, not official statements; only the availability
+notices are treated as evidence, and the scheduled maintenance times remain the official
+clocks.
+
+NTE: the complete official listing scan (2024-08-30 to present, 105 readable details) found
+pre-download articles only for the Containment Test, the Co-Ex Test, and the launch
+(2026-04-27 10:00). No version patch 1.1–1.5 and no standalone maintenance had a pre-install
+stage, and no official pre-download X posts were observed in the bounded audits. NTE patches
+therefore go straight from maintenance to live. The bare speculative `Pre-Install: TBA` line
+is removed from maintenance details; the observed path stays wired, so if a future NTE notice
+ever announces pre-installation, the line renders with the real timestamp and the Pre-Load
+Started card can still fire.
+
+The third-party `ak-endfield-api-archive` (site and GitHub) live-mirrors the official
+GRYPHLINE API: latest game packages per store channel (Global/Epic/Google Play/Bilibili with
+packed and unpacked sizes), per-platform game-resource versions (Windows/Android/iOS/
+PlayStation) with observation timestamps, and the launcher web endpoints (main_bg_image,
+banner, announcement per channel). It corroborates version lifecycle and background history
+but states no phase or version binding, so it stays corroboration — never a phase statement.
