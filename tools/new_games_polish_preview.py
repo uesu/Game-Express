@@ -29,6 +29,17 @@ async def main():
     async with aiohttp.ClientSession(trust_env=False, timeout=aiohttp.ClientTimeout(total=35)) as session:
         fetcher = Fetcher(session)
         x = XClient(fetcher, load_settings({}))
+        overrides = load_overrides()
+        catalog = overrides["endfield"]["_reviewed_launch_media"]
+        videos = {}
+        for name in ("Dreamscape of Wind and Snow", "Sanctuary of Ink", "Meeting You in the World o'Shrooms"):
+            record = catalog[name]
+            ok = await maintenance._verify_launch_video(fetcher, record["launch_video"], int(time.time()), cache={})
+            videos[name] = {"verified": ok, "observed_at": record["observed_at"]}
+        nte_video = overrides["nte"]["1.5"]["launch_video"]
+        videos["NTE 1.5"] = {"verified": await maintenance._verify_launch_video(fetcher, nte_video,
+                                                                                  int(time.time()), cache={})}
+        emit("Reviewed video preflight, not playback", videos)
         for key, account, tid in (("nte", "NTE_GL", "2097973367202791467"),
                                   ("endfield", "AKEndfield", "2105508003554189727"),
                                   ("endfield", "AKEndfield", "2040987867460391374")):
@@ -63,17 +74,7 @@ async def main():
             emit("Historical official notice extract", {"game": game.key, "url": item.url, "title": item.title,
                  "kind": getattr(ext, "kind", None), "version": getattr(ext, "version", None),
                  "fields": getattr(ext, "fields", None)})
-        overrides = load_overrides()
-        catalog = overrides["endfield"]["_reviewed_launch_media"]
-        videos = {}
-        for name in ("Dreamscape of Wind and Snow", "Sanctuary of Ink", "Meeting You in the World o'Shrooms"):
-            record = catalog[name]
-            ok = await maintenance._verify_launch_video(fetcher, record["launch_video"], int(time.time()), cache={})
-            videos[name] = {"verified": ok, "observed_at": record["observed_at"]}
-        nte_video = overrides["nte"]["1.5"]["launch_video"]
-        videos["NTE 1.5"] = {"verified": await maintenance._verify_launch_video(fetcher, nte_video,
-                                                                                  int(time.time()), cache={})}
-        emit("Reviewed video preflight, not playback", videos)
+
 
 
 if __name__ == "__main__":
