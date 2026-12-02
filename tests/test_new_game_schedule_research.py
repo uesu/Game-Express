@@ -4339,6 +4339,52 @@ def test_endfield_event_reward_phase_binding_remains_independent():
     assert not (data.get("banners") or {}).get("phase1_4")
 
 
+def test_endfield_event_reward_silently_updates_existing_primary_and_mirror():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    name = "Meeting You in the World o'Shrooms"
+    program = item("endfield", "", f"Arknights: Endfield [{name}] Version Preview Special Program "
+                   "goes live on Nov. 21, 2026 at 19:30 (UTC+8).", published="2026-11-16T03:00:00")
+    program.url = "https://x.com/AKEndfield/status/2122162758519025850"
+    reward = item("endfield", f"[{name}] Version Update Notes", "■ New Events\n"
+                  "· Event Details: During the event, log in to claim the new max-potential 5★ operator [Mimino].",
+                  source="endfield", published="2026-11-23T00:00:00")
+    reward = replace(reward, id="0740", url="https://endfield.gryphline.com/en-us/news/0740")
+    env = {"DISCORD_WEBHOOK_SCHEDULE": HOOK,
+           "DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD": "https://discord.com/api/webhooks/9876543210/abc"}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def ctx_at(now, posts, edits=(), sends=()):
+            ctx = make_ctx(path, items={"endfield": posts}, now=now, **env)
+            ctx.games = [GAMES["endfield"]]
+            ctx.reachable["endfield"] = True
+            ctx.webhook = ScriptedWebhook(list(edits), list(sends))
+            return ctx
+        ctx = ctx_at(ts("2026-11-16T02:00:00"), [])
+        asyncio.run(schedule.run(ctx))
+        ctx.state.save()
+        ctx = ctx_at(ts("2026-11-16T04:00:00"), [program], sends=[
+            SendResult(True, 200, message_id="primary"), SendResult(True, 200, message_id="mirror")])
+        asyncio.run(schedule.run(ctx))
+        assert len(ctx.webhook.sends) == 2
+        ctx.state.save()
+        ctx = ctx_at(ts("2026-11-23T00:01:00"), [reward],
+                     edits=[SendResult(True, 200), SendResult(True, 200)])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.errors and not ctx.webhook.sends
+        assert {mid for mid, _ in ctx.webhook.edits} == {"primary", "mirror"}
+        for _, payload in ctx.webhook.edits:
+            assert "5★ event reward operators: Mimino" in json.dumps(payload, ensure_ascii=False)
+        mirror = next(payload for mid, payload in ctx.webhook.edits if mid == "mirror")
+        assert mirror["allowed_mentions"] == {"parse": []}
+        ctx.state.save()
+        ctx = ctx_at(ts("2026-11-23T00:02:00"), [reward])
+        asyncio.run(schedule.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().copy().items()):
         if name.startswith("test_") and callable(fn):
