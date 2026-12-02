@@ -5,6 +5,7 @@ import asyncio
 import json
 import sys
 import time
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import aiohttp
@@ -55,21 +56,24 @@ async def main():
         details = await asyncio.gather(*(endfield.news_article(fetcher, games["endfield"], r) for r in matches))
         if nraw is None or any(p is None for p in details):
             raise ValueError("publisher detail unavailable")
-        nte = new_schedule._normalize(nraw, int(__import__("datetime").datetime.fromisoformat(nr["date"]).replace(
-            tzinfo=__import__("datetime").timezone.utc).timestamp()))
+        nte = new_schedule._normalize(nraw, int(datetime.combine(date.fromisoformat(nr["date"]),
+                                                                  datetime.min.time(), timezone.utc).timestamp()))
         for game, item in [(games["nte"], nte)] + [(games["endfield"], new_schedule._normalize(p)) for p in details]:
             ext = schedule.extract(game, item)
             emit("Historical official notice extract", {"game": game.key, "url": item.url, "title": item.title,
                  "kind": getattr(ext, "kind", None), "version": getattr(ext, "version", None),
                  "fields": getattr(ext, "fields", None)})
-        catalog = load_overrides()["endfield"]["_reviewed_launch_media"]
+        overrides = load_overrides()
+        catalog = overrides["endfield"]["_reviewed_launch_media"]
+        videos = {}
         for name in ("Dreamscape of Wind and Snow", "Sanctuary of Ink", "Meeting You in the World o'Shrooms"):
             record = catalog[name]
             ok = await maintenance._verify_launch_video(fetcher, record["launch_video"], int(time.time()), cache={})
-            emit("Reviewed Endfield video", {"name": name, "verified": ok, "observed_at": record["observed_at"]})
-        nte_video = load_overrides()["nte"]["1.5"]["launch_video"]
-        emit("Reviewed NTE video", {"verified": await maintenance._verify_launch_video(fetcher, nte_video,
-                                                                                       int(time.time()), cache={})})
+            videos[name] = {"verified": ok, "observed_at": record["observed_at"]}
+        nte_video = overrides["nte"]["1.5"]["launch_video"]
+        videos["NTE 1.5"] = {"verified": await maintenance._verify_launch_video(fetcher, nte_video,
+                                                                                  int(time.time()), cache={})}
+        emit("Reviewed video preflight, not playback", videos)
 
 
 if __name__ == "__main__":
