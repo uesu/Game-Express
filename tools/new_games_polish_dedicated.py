@@ -40,6 +40,7 @@ MEDIA_NOTE = "🧪 RETROSPECTIVE MEDIA TEST — simulated clock; media verified 
 
 def require(ok, reason="polishing rehearsal held"):
     if not ok:
+        print(f"::error title=Polishing preflight held::{reason}", flush=True)
         raise ValueError(reason)
 
 
