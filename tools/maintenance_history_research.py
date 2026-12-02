@@ -30,6 +30,7 @@ async def main():
     games = load_games()
     async with aiohttp.ClientSession(trust_env=False, timeout=aiohttp.ClientTimeout(total=35)) as session:
         fetcher = Fetcher(session)
+        missing_all = {}
         for key, reader in (("nte", nte_candidate), ("endfield", endfield)):
             game = games[key]
             rows = await reader.snapshot(fetcher) if key == "nte" else await reader.snapshot(fetcher, game)
@@ -58,10 +59,10 @@ async def main():
                 body = (item.title or "") + "\n" + (item.text or "")
                 snippets = []
                 for m in matches:
-                    text = re.sub(r"\s+", " ", body[max(0, m.start()-60):min(len(body), m.end()+200)]).strip()
+                    text = re.sub(r"\s+", " ", body[max(0, m.start()-30):min(len(body), m.end()+105)]).strip()
                     if text not in snippets:
                         snippets.append(text)
-                    if len(snippets) >= 3:
+                    if len(snippets) >= 1:
                         break
                 extracts = schedule.extract_all(game, item)
                 findings.append({"id": item.id, "date": row.get("date") or datetime.fromtimestamp(
@@ -74,11 +75,12 @@ async def main():
                 "matching_articles": len(findings), "earliest_listing": min((r.get("date") or datetime.fromtimestamp(
                     r["ts"], timezone.utc).strftime("%Y-%m-%d") for r in rows), default=None)}, ensure_ascii=False), flush=True)
             # Keep each Actions annotation bounded and preserve oldest to newest order.
-            for idx in range(0, len(findings), 30):
-                print(f"::notice title={key} history rows {idx+1}-{min(idx+30, len(findings))}::"
-                      + json.dumps(findings[idx:idx+30], ensure_ascii=False), flush=True)
-            if missing:
-                raise ValueError(f"{key} article details incomplete: {len(missing)}")
+            for idx in range(0, len(findings), 10):
+                print(f"::notice title={key} history rows {idx+1}-{min(idx+10, len(findings))}::"
+                      + json.dumps(findings[idx:idx+10], ensure_ascii=False), flush=True)
+            missing_all[key] = missing
+        if any(missing_all.values()):
+            print("::warning title=Incomplete official article details::" + json.dumps(missing_all), flush=True)
 
 
 if __name__ == "__main__":
