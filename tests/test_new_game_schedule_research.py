@@ -3942,3 +3942,64 @@ def test_endfield_quoted_program_name_supplies_stable_named_identity():
     assert bad is not None
     schedule.assign_endfield_identities(g, [bad], {})
     assert bad.version != "name:Sanctuary of Ink"
+
+
+def test_nte_midversion_reviewed_video_silent_update_and_version_phase_guards():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.config import load_overrides
+    from gamexpress.discord import SendResult, payload_media_urls, webhook_fingerprint
+    from gamexpress.http import NTE_REVIEWED_VIDEO
+
+    start = ts("2026-12-01T22:00:00")
+    image = "https://ntevmg.perfectworld.com/webops/nte/121en.jpg"
+    class Fetch:
+        def __init__(self):
+            self.verified = True
+            self.calls = 0
+        async def verify_reviewed_nte_video(self, url):
+            assert url == NTE_REVIEWED_VIDEO
+            self.calls += 1
+            return self.verified
+        async def verify_media(self, _url):
+            return True
+    plans = {"1.5": {"maint_start_ts": ts("2026-11-10T22:00:00"), "maint_provenance": "official"}}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = make_ctx(path, items={"nte": []}, now=start + 60, ONLY="maintenance", MAINTENANCE_GAMES="nte",
+                       DISCORD_WEBHOOK_MAINTENANCE_NTE=HOOK, overrides=load_overrides())
+        ctx.games = [GAMES["nte"]]
+        ctx.fetcher = Fetch()
+        record = ctx.state.maintenance_record("nte")
+        record.update(seeded_at=start - 3600, nte_events={"2026-12-02": {
+            "start_ts": start, "end_ts": start + 18000, "status": "posted", "urls": [],
+            "message_id": "existing", "media_url": image, "display_version": "1.5",
+            "display_version_inferred": True}})
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)])
+        asyncio.run(maintenance._run_nte_standalone(ctx, GAMES["nte"], HOOK, webhook_fingerprint(HOOK), record,
+                                                   plans, ephemeral=False, verified_cache={}))
+        assert not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        mid, payload = ctx.webhook.edits[0]
+        assert mid == "existing" and payload["allowed_mentions"] == {"parse": []}
+        assert payload_media_urls(payload) == {NTE_REVIEWED_VIDEO, image}
+        assert "Reviewed version-level video; phase not confirmed" in json.dumps(payload)
+        event = record["nte_events"]["2026-12-02"]
+        assert event["midversion_video_url"] == NTE_REVIEWED_VIDEO and event["media_url"] == image
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance._run_nte_standalone(ctx, GAMES["nte"], HOOK, webhook_fingerprint(HOOK), record,
+                                                   plans, ephemeral=False, verified_cache={}))
+        assert not ctx.webhook.edits and ctx.fetcher.calls == 1
+        assert not asyncio.run(maintenance._nte_midversion_video(ctx, "1.6", start, {}))
+        assert not asyncio.run(maintenance._nte_midversion_video(ctx, "1.5", ts("2026-11-01T00:00:00"), {}))
+        ctx.fetcher.verified = False
+        assert not asyncio.run(maintenance._nte_midversion_video(ctx, "1.5", start, {}))
+        assert not asyncio.run(maintenance._nte_midversion_video(ctx, "", start, {}))
+
+        # A new unversioned event uses no borrowed video when there is no
+        # authoritative version association, even if a reviewed override exists.
+        record["nte_events"] = {"2026-12-02": {"start_ts": start, "end_ts": start + 18000,
+                                                  "images": [image], "urls": []}}
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="new")])
+        asyncio.run(maintenance._run_nte_standalone(ctx, GAMES["nte"], HOOK, webhook_fingerprint(HOOK), record,
+                                                   {}, ephemeral=False, verified_cache={}))
+        assert len(ctx.webhook.sends) == 1 and payload_media_urls(ctx.webhook.sends[0]) == {image}

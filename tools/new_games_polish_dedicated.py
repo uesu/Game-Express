@@ -143,8 +143,9 @@ async def exercise_schedules(data, send):
 
 
 class MediaBoundary:
-    def __init__(self, send, game, version, video):
+    def __init__(self, send, game, version, video, *, current_nte=False):
         self.send_request, self.game, self.version, self.video = send, game, version, video
+        self.current_nte = current_nte
         self.count, self.held = 0, False
 
     async def send(self, hook, payload, **_):
@@ -153,7 +154,9 @@ class MediaBoundary:
         flat = json.dumps(marked, ensure_ascii=False)
         if (self.held or self.count or hook != history.ROUTES[self.game] or validate_payload(marked)
                 or MEDIA_NOTE not in flat or f"[{'AKE' if self.game == 'endfield' else 'NTE'} - {self.version}] Maintenance Started" not in flat
-                or self.video not in payload_media_urls(marked) or "Servers Live" in flat):
+                or self.video not in payload_media_urls(marked) or "Servers Live" in flat
+                or (self.current_nte and ("Version inferred" not in flat or "phase not confirmed" not in flat
+                                          or "https://ntevmg.perfectworld.com/webops/nte/121en.jpg" not in flat))):
             self.held = True
             return SendResult(False, 0, ambiguous=True)
         self.count += 1
@@ -204,9 +207,38 @@ async def exercise_media(session, data, send):
         print(f"::notice title=Media rehearsal::{key} {ver}: reviewed video selected, no replay; retrospective", flush=True)
 
 
+async def exercise_current_nte(session, data, send):
+    """Exercise the real unnumbered mid-version notice with reviewed version-level media."""
+    post = data[3]["265321"]
+    start = 1796162400
+    overrides = load_overrides()
+    video = overrides["nte"]["1.5"]["launch_video"]
+    settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
+                              "DISCORD_WEBHOOK_MAINTENANCE_NTE": history.ROUTES["nte"]})
+    boundary = MediaBoundary(send, "nte", "1.5", video, current_nte=True)
+    with tempfile.TemporaryDirectory(prefix="polish-current-nte-") as tmp:
+        path = Path(tmp) / "state.json"
+        async def step(clock, items):
+            ctx = Ctx(settings=settings, games=[load_games()["nte"]], state=State.load(path),
+                      fetcher=Fetcher(session), webhook=boundary, x=None, code_sources=None,
+                      overrides=overrides, now=clock, versions={"nte": {}}, items={"nte": items})
+            await maintenance.run(ctx)
+            require(not ctx.errors and not ctx.warnings and not boundary.held, "current NTE planner failed")
+            ctx.state.save()
+        await step(start - 2 * 86400, [])
+        await step(start - 3600, [post])
+        require(boundary.count == 0, "current NTE sent too early")
+        await step(start + 60, [post])
+        require(boundary.count == 1, "current NTE reviewed video was not selected")
+        await step(start + 120, [post])
+        require(boundary.count == 1 and not boundary.held, "current NTE replay")
+    print("::notice title=Current NTE rehearsal::version-inferred mid-version card with reviewed version-level video; phase unconfirmed", flush=True)
+
+
 async def exercise(session, data, schedule_send, maintenance_send):
     await exercise_schedules(data, schedule_send)
     await exercise_media(session, data, maintenance_send)
+    await exercise_current_nte(session, data, maintenance_send)
 
 
 async def main(preview):
@@ -226,8 +258,8 @@ async def main(preview):
             count += 1
             return SendResult(True, 200, message_id=str(count))
         await exercise(session, data, fake_schedule, fake_media)
-        require(count == 12, "unexpected fake send count")
-        print("::notice title=Polishing preflight::8 simulated program posts, 12 edits and 4 retrospective media posts; replay none", flush=True)
+        require(count == 13, "unexpected fake send count")
+        print("::notice title=Polishing preflight::8 simulated program posts, 12 edits and 5 retrospective media posts; replay none", flush=True)
         if preview:
             return
         hooks = await combined.verify_routes(session)
@@ -247,7 +279,7 @@ async def main(preview):
         async def real_media(game, payload):
             return await request("POST", media_hooks[game], payload)
         await exercise(session, data, real_schedule, real_media)
-        print("::notice title=Polishing delivery::8 labelled program posts, 12 same-run edits, 4 retrospective media posts; replay none", flush=True)
+        print("::notice title=Polishing delivery::8 labelled program posts, 12 same-run edits, 5 retrospective media posts; replay none", flush=True)
 
 
 if __name__ == "__main__":
