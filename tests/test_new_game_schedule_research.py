@@ -880,7 +880,7 @@ def test_feature4_uses_notice_and_guards_completion():
     preview = replace(p, text=p.text + " Compensation is sent after maintenance is complete.")
     assert not schedule.extract_maintenance(preview).get("maint_completed_ts")
     completed = item("nte", "Version 1.5 Maintenance Completion Notice",
-                     "Version 1.5 update maintenance has been completed.", source="nte",
+                     "Version 1.5 update maintenance has been completed. The servers are back online.", source="nte",
                      published="2026-11-11T02:00:00")
     completed = replace(completed, url="https://nte.perfectworld.com/en/article/news/gamenews/20261111/999.html")
     plans = maintenance.resolve_version_plans(g, {}, [p, completed], {}, {}, end)
@@ -890,6 +890,11 @@ def test_feature4_uses_notice_and_guards_completion():
         reference_ts=ts("2026-11-11T00:00:00"))], {}, {}, end)["1.5"]["live_ts"]
     assert not maintenance.resolve_version_plans(g, {}, [p, replace(completed,
         url="https://example.com/notice")], {}, {}, end)["1.5"]["live_ts"]
+    for text in ("Version 1.5 maintenance will be completed at the scheduled time.",
+                 "Version 1.5 maintenance is completed but the servers are not online.",
+                 "Version 1.5 maintenance is complete and Asia servers are back online.",
+                 "Version 1.5 maintenance is complete if the servers are back online."):
+        assert not maintenance.resolve_version_plans(g, {}, [p, replace(completed, text=text)], {}, {}, end)["1.5"]["live_ts"]
     live_card = cards.maintenance_payload(g, "1.5", "live", start_ts=end, ping=Ping(everyone=True))
     assert live_card["allowed_mentions"] == {"parse": []}
 

@@ -1155,7 +1155,8 @@ def resolve_version_plans(
                 # with a real publication timestamp can use this path. The
                 # unnumbered social path is separately identity-checked.
                 if (game.key == "nte" and (not nte_maintenance._official(e.item, now) or not e.item.published_ts
-                                           or schedule.find_version(e.item.full) != ver)):
+                                           or schedule.find_version(e.item.full) != ver
+                                           or nte_maintenance.global_reopening_status(e.item) != "complete")):
                     continue
                 if live_ts is None or done_ts < live_ts:
                     live_ts = done_ts
