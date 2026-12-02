@@ -3,6 +3,11 @@
     {
       "at": "2026-12-02T00:48:43.416730+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-02T00:49:53.038089+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-new-games-polish-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "47b90a563b680422c8602d653e67d0cb01be8cf7",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
