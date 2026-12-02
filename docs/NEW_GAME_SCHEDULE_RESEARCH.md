@@ -1338,6 +1338,25 @@ stable named identity; independently fetched update notices still have to match.
 community display numbers are not publisher version metadata.
 
 For an exact reviewed NTE version, the optional version-level event video is gated by its
-review time and a full-file hash; the official notice image is retained, and the card states
-that the phase is unconfirmed. It cannot establish first availability or reliable Discord
-playback of a mutable third-party URL. See the [configuration guide](CONFIGURATION.md#confirmed-nte-15-launcher-video).
+review time and a full-file hash; the official notice image is retained. It cannot establish
+first availability, video phase, or reliable Discord playback of a mutable third-party URL.
+See the [configuration guide](CONFIGURATION.md#confirmed-nte-15-launcher-video).
+
+The standalone event may display `Phase 2` only when the same official maintenance notice
+contains a supported explicit board transition at the exact event start, the outgoing board
+matches an officially owned phase-one roster, and the latest numbered launch is unique. A
+complete bounded official history scan can supply an in-memory anchor when schedule state is
+empty; it does not reconstruct schedule state or backfill posts. The label is silently edited
+into an already posted event only on successful evidence and PATCH, never on an outage,
+conflicting launch, unmatched board, failed edit, or estimated timing. The phase label describes
+the event transition; the reviewed version-level video is not thereby proven phase-specific.
+The requested NTE card presentation omits the three former explanatory lines, but scheduled
+ends still do not prove reopening, and inferred version and media remain subject to the same
+source and verification gates. Peer state carries a successfully edited event phase only for
+the same message and version.
+
+NTE and Endfield schedule cards show `Pre-Install: TBA` while no opening time is known. An
+official Endfield notice saying pre-download is already available can instead display
+`Availability announced; start time unconfirmed`; its publication time is not made into an
+exact start. Subsequent official times silently replace the placeholder. This availability
+label alone does not prove a distinct pre-load start timestamp.

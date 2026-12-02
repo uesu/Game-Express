@@ -45,7 +45,8 @@ class CurrentNTEBoundary:
         flat = json.dumps(marked, ensure_ascii=False)
         if (self.held or self.count or route != history.ROUTES["nte"] or history.validate_payload(marked)
                 or history.NOTE not in flat or "[NTE - 1.5] Maintenance Started" not in flat
-                or "Version inferred" not in flat or "Scheduled end" not in flat or "Servers Live" in flat):
+                or f"<t:{NTE_START}:f>" not in flat or f"<t:{NTE_START + 18000}:t>" not in flat
+                or "Servers Live" in flat):
             self.held = True
             return SendResult(False, 0, ambiguous=True)
         self.count += 1
@@ -77,7 +78,6 @@ class RefreshHistoryBoundary(history.Boundary):
         flat = json.dumps(marked, ensure_ascii=False)
         if (route != history.ROUTES["nte"] or history.validate_payload(marked) or history.NOTE not in flat
                 or f"[NTE - 1.3] {stage}" not in flat
-                or (stage == "Maintenance Started" and "Version inferred" not in flat)
                 or (stage == "Servers Live" and "exact reopening time is not established" not in flat)):
             self.held = True
             return SendResult(False, 0, ambiguous=True)

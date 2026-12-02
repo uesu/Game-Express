@@ -2177,6 +2177,83 @@ def _nte_history_version(game: Game, items: list, start: int, now: int) -> str:
     return _nte_event_version(plans, start)
 
 
+def _nte_phase2_from_sources(game: Game, event: dict, items: list, records: dict,
+                             history: list | None, now: int) -> str:
+    """Associate a transition with a uniquely anchored official phase-one board.
+
+    History is a complete bounded publisher scan, used only as a fallback when
+    schedule state lacks an anchor. It never reconstructs or posts a schedule.
+    """
+    start = event.get("start_ts")
+    if type(start) is not int:
+        return ""
+    candidates = []
+    for item in items or []:
+        if not nte_maintenance._official(item, now) or item.url not in (event.get("urls") or []):
+            continue
+        for extract in schedule._nte_midversion_board(item):
+            if extract.fields.get("nte_transition_start") == start:
+                candidates.append(extract)
+    if not candidates:
+        return ""
+    anchors = copy.deepcopy(records) if isinstance(records, dict) else {}
+    if history is not None:
+        latest = _nte_history_version(game, history, start, now)
+        if not latest:
+            return ""
+        for item in history:
+            parts = schedule.extract_all(game, item)
+            main = next((e for e in parts if e.kind == "maintenance" and e.version), None)
+            if not main:
+                return ""
+            launch = main.fields.get("maint_start_ts")
+            boards = [e.fields.get("banner_five") for e in parts if e.kind == "banner"
+                      and e.fields.get("banner_phase") == 1 and e.fields.get("banner_five")]
+            old = anchors.get(main.version)
+            if old:
+                old_data = old.get("data") if isinstance(old, dict) else None
+                old_prov = old.get("prov") if isinstance(old, dict) else None
+                if (isinstance(old_data, dict) and isinstance(old_prov, dict)
+                        and (old_prov.get("maint_start_ts") or [0])[0] == schedule.PRIORITY["nte"]
+                        and old_data.get("maint_start_ts") != launch):
+                    return ""
+                if (len(boards) == 1 and isinstance(old_data, dict) and isinstance(old_prov, dict)
+                        and schedule._official_owned(old_prov, "phase1")
+                        and not schedule._same_names((old_data.get("banners") or {}).get("phase1"), boards[0])):
+                    return ""
+                if len(boards) == 1 and (not isinstance(old_prov, dict)
+                                         or not schedule._official_owned(old_prov, "phase1")):
+                    # Replace only the in-memory research anchor, never the card state.
+                    anchors[main.version] = {"data": {"maint_start_ts": launch, "banners": {"phase1": boards[0]}},
+                                             "prov": {"maint_start_ts": [schedule.PRIORITY["nte"], 0],
+                                                      "b_phase1": [schedule.PRIORITY["nte"], 0]}}
+                continue
+            if len(boards) == 1:
+                anchors[main.version] = {"data": {"maint_start_ts": launch, "banners": {"phase1": boards[0]}},
+                                         "prov": {"maint_start_ts": [schedule.PRIORITY["nte"], 0],
+                                                  "b_phase1": [schedule.PRIORITY["nte"], 0]}}
+            else:
+                # Include launches with no board so an older version cannot win.
+                anchors[main.version] = {"data": {"maint_start_ts": launch},
+                                         "prov": {"maint_start_ts": [schedule.PRIORITY["nte"], 0]}}
+    matches = set()
+    for extract in candidates:
+        claimed = extract.version
+        candidate = copy.deepcopy(extract)
+        candidate.version = None
+        schedule.infer_versions([candidate], None, anchors)
+        if candidate.version and (not claimed or claimed == candidate.version):
+            matches.add(candidate.version)
+        else:
+            return ""
+    if len(matches) != 1:
+        return ""
+    result = matches.pop()
+    if history is not None and result != latest:
+        return ""
+    return result
+
+
 async def _nte_midversion_video(ctx, version: str, start: int, cache: dict) -> str:
     """Optional explicitly reviewed version-level media, never a phase assertion.
 
@@ -2217,9 +2294,23 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                         and 0 <= ctx.now - event["start_ts"] <= ACTIVE_WINDOW_S
                         and not _nte_event_version(plans, event["start_ts"])
                         for event in events.values())
+    source_items = ctx.items.get("nte", []) or []
+    schedule_records = ctx.state.data.get("schedule", {}).get("nte", {})
+    phase_versions = {}
+    for key, event in events.items():
+        if (isinstance(event, dict) and not event.get("hold") and not event.get("event_phase")
+                and event.get("status") in (None, "posted") and type(event.get("start_ts")) is int
+                and 0 <= ctx.now - event["start_ts"] <= ACTIVE_WINDOW_S):
+            phase_versions[key] = _nte_phase2_from_sources(game, event, source_items, schedule_records, None, ctx.now)
+    needs_phase_history = any(
+        not phase_versions.get(key) and any(
+            nte_maintenance._official(item, ctx.now) and item.url in (events[key].get("urls") or [])
+            and schedule._nte_midversion_board(item) for item in source_items)
+        for key in phase_versions)
     history = None
     last_probe = record.get("nte_version_probe_at")
-    if needs_version and (type(last_probe) is not int or last_probe > ctx.now or ctx.now - last_probe >= 3600):
+    if (needs_version or needs_phase_history) and (type(last_probe) is not int or last_probe > ctx.now
+                                                   or ctx.now - last_probe >= 3600):
         record["nte_version_probe_at"] = ctx.now
         changed = True
         try:
@@ -2255,6 +2346,14 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
         candidate = (_nte_event_version(plans, start) or _nte_history_version(game, history, start, ctx.now))
         if not display_version and candidate:
             display_version = candidate
+        phase_version = phase_versions.get(key) or ""
+        if not phase_version and history is not None and key in phase_versions:
+            phase_version = _nte_phase2_from_sources(game, event, source_items, schedule_records, history, ctx.now)
+        if phase_version and display_version and phase_version != display_version:
+            phase_version = ""
+        if phase_version and not display_version:
+            display_version = phase_version
+        phase = event.get("event_phase") or (2 if phase_version else None)
         status = event.get("status")
         if status == "posting":
             event["status"] = status = "ambiguous"
@@ -2292,8 +2391,9 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                 and not event.get("midversion_video_url") and 0 <= ctx.now - start <= ACTIVE_WINDOW_S):
             video = await _nte_midversion_video(ctx, display_version, start, verified_cache)
         needs_label = bool(status == "posted" and not event.get("display_version") and display_version)
+        needs_phase = bool(status == "posted" and phase == 2 and not event.get("event_phase"))
         needs_video = bool(status == "posted" and video and not event.get("midversion_video_url"))
-        if (needs_label or needs_video) and event.get("message_id"):
+        if (needs_label or needs_phase or needs_video) and event.get("message_id"):
             # Correct the existing message in place, never repost or re-ping.
             # Retain the official notice art alongside the explicitly version-level
             # video; neither the version nor the clip is presented as phase proof.
@@ -2301,7 +2401,8 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                                           ping=ctx.settings.ping("maintenance", game.key),
                                           media_url=video or event.get("media_url") or None,
                                           additional_media_url=event.get("media_url") if video else None,
-                                          scheduled_end=True, version_inferred=True, media_version_level=bool(video))
+                                          scheduled_end=True, version_inferred=True, media_version_level=bool(video),
+                                          event_phase=phase)
             payload["allowed_mentions"] = {"parse": []}
             result = await ctx.webhook.edit(hook, event["message_id"], payload)
             if result.ok:
@@ -2310,6 +2411,8 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                     event["display_version_inferred"] = True
                 if video:
                     event["midversion_video_url"] = video
+                if needs_phase:
+                    event["event_phase"] = 2
                 changed = True
                 if not ephemeral:
                     ctx.state.save()
@@ -2327,7 +2430,8 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                 observed_at, source_url = min(eligible)
                 payload = maintenance_payload(game, display_version, "live", start_ts=observed_at,
                                               observed=True, observed_source="official completion post",
-                                              unversioned=not bool(display_version), version_inferred=bool(display_version))
+                                              unversioned=not bool(display_version), version_inferred=bool(display_version),
+                                              event_phase=event.get("event_phase"))
                 event.update(live_status="posting", live_evidence_url=source_url, live_observed_at=observed_at)
                 if not ephemeral:
                     ctx.state.save()
@@ -2361,7 +2465,8 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                                       ping=ctx.settings.ping("maintenance", game.key), media_url=video or media,
                                       additional_media_url=media if video else None,
                                       scheduled_end=True, unversioned=not bool(display_version),
-                                      version_inferred=bool(display_version), media_version_level=bool(video))
+                                      version_inferred=bool(display_version), media_version_level=bool(video),
+                                      event_phase=phase)
         # A crash or unknown outcome after intent is written is never retried.
         event["status"] = "posting"
         if not ephemeral:
@@ -2375,6 +2480,8 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                          display_version=display_version, display_version_inferred=bool(display_version))
             if video:
                 event["midversion_video_url"] = video
+            if phase == 2:
+                event["event_phase"] = 2
             ctx.report.append(f"🚀 {game.short} maintenance event {key}: posted ({result.message_id})")
         else:
             # A definite rejection is retryable; uncertain outcomes are not.

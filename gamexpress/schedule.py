@@ -2833,6 +2833,10 @@ def merge(game: Game, version: str, extracts: list[Extract], record: dict, overr
                 continue
             for k in ("preinstall_ts", "maint_start_ts", "maint_end_ts", "compensation"):
                 put(k, f.get(k), src, ts)
+            if (game.key == "endfield" and src == "endfield" and e.item.official
+                    and 0 < e.item.published_ts <= now and f.get("preinstall_available")):
+                # Availability by publication is not an exact start time.
+                put("preinstall_available", True, src, ts)
         elif e.kind == "banner":
             banners = dict(data.get("banners") or {})
             previous_operator = f.get("nte_previous_operator")
@@ -3442,7 +3446,8 @@ async def _sync_mirror(ctx, game: Game, ver: str, record: dict, data: dict, now:
 # official one and a corrected key art all read identically. Order is the order they matter in.
 CARD_FIELDS = (("program_ts", "livestream time"), ("banners", "banners"),
                ("banners_display", "display names"),
-               ("preinstall_ts", "pre-install"), ("maint_start_ts", "maintenance start"),
+               ("preinstall_ts", "pre-install"), ("preinstall_available", "pre-install availability"),
+               ("maint_start_ts", "maintenance start"),
                ("maint_end_ts", "maintenance end"), ("compensation", "compensation"),
                ("images", "key art"), ("title_url", "link"), ("version_name", "version name"))
 

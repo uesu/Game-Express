@@ -152,10 +152,12 @@ class MediaBoundary:
         marked = mark_test(payload, MEDIA_NOTE)
         marked["allowed_mentions"] = {"parse": []}
         flat = json.dumps(marked, ensure_ascii=False)
+        label = (f"[NTE - {self.version}] Phase 2: Maintenance Started" if self.current_nte
+                 else f"[{'AKE' if self.game == 'endfield' else 'NTE'} - {self.version}] Maintenance Started")
         if (self.held or self.count or hook != history.ROUTES[self.game] or validate_payload(marked)
-                or MEDIA_NOTE not in flat or f"[{'AKE' if self.game == 'endfield' else 'NTE'} - {self.version}] Maintenance Started" not in flat
+                or MEDIA_NOTE not in flat or label not in flat
                 or self.video not in payload_media_urls(marked) or "Servers Live" in flat
-                or (self.current_nte and ("Version inferred" not in flat or "phase not confirmed" not in flat
+                or (self.current_nte and ("<t:1796162400:f>" not in flat or "<t:1796180400:t>" not in flat
                                           or "https://ntevmg.perfectworld.com/webops/nte/121en.jpg" not in flat))):
             self.held = True
             return SendResult(False, 0, ambiguous=True)
@@ -232,7 +234,7 @@ async def exercise_current_nte(session, data, send):
         require(boundary.count == 1, "current NTE reviewed video was not selected")
         await step(start + 120, [post])
         require(boundary.count == 1 and not boundary.held, "current NTE replay")
-    print("::notice title=Current NTE rehearsal::version-inferred mid-version card with reviewed version-level video; phase unconfirmed", flush=True)
+    print("::notice title=Current NTE rehearsal::officially anchored phase-two event with reviewed version-level video; no replay", flush=True)
 
 
 async def exercise(session, data, schedule_send, maintenance_send):
