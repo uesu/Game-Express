@@ -29,6 +29,13 @@
 
   "endfield": {
     "_program_links": {
+      "program:1791286200": {
+        "name": "Sanctuary of Ink",
+        "announcement_url": "https://x.com/AKEndfield/status/2105508003554189727",
+        "notice_url": "https://endfield.gryphline.com/en-us/news/0744",
+        "proof_url": "https://x.com/AKEndfield/status/2105508003554189727",
+        "_why": "The October 1 official announcement names Sanctuary of Ink; the independently fetched named update notice supplies the matching launch. The October 3 reminder is not the original announcement. Binding never merges pre-existing delivery identities."
+      },
       "program:1795260600": {
         "name": "Meeting You in the World o'Shrooms",
         "announcement_url": "https://x.com/AKEndfield/status/2122162758519025850",

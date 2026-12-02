@@ -1062,7 +1062,7 @@ def _nte_midversion_board(item: Item) -> list[Extract]:
         r"(?:^|\n)\s*(?:※\s*)?(?:the\s+current\s+)?([A-Za-z][A-Za-z -]{0,40})['’]s\s+"
         r'["“][^"”\n]+["”]\s+Limited\s+Board\s+(?:is\s+)?(?:available\s+until|ends?\s+on)\s+([^\n]+)',
         item.text or "", re.I)
-    if not version or not previous:
+    if not previous:
         return []
     start = extract_maintenance(item).get("maint_start_ts")
     prior_times = find_datetimes(previous.group(2), item.published_ts or item.reference_ts or None)
@@ -1090,9 +1090,10 @@ def _nte_midversion_board(item: Item) -> list[Extract]:
             leads.append(lead)
     if not leads or not fours:
         return []
-    return [Extract(item=item, kind="banner", version=version.group(1),
+    return [Extract(item=item, kind="banner", version=version.group(1) if version else None,
                     fields={"banner_five": leads, "banner_four": fours, "banner_phase": 2,
-                            "banner_four_unsure": False, "nte_previous_operator": previous.group(1).strip()})]
+                            "banner_four_unsure": False, "nte_previous_operator": previous.group(1).strip(),
+                            "nte_transition_start": start})]
 
 
 def extract_all(game: Game, item: Item) -> list[Extract]:
@@ -1106,8 +1107,11 @@ def extract_all(game: Game, item: Item) -> list[Extract]:
     out = [primary] if primary else []
     if game.key == "endfield":
         return out + _endfield_update_banners(item)
-    if game.key == "nte" and not primary:
-        return _nte_midversion_board(item)
+    if game.key == "nte" and (not primary or (primary.kind == "maintenance" and not primary.version)):
+        # The standalone maintenance event remains separate from the version's
+        # launch window. An unnumbered board may be joined only to a uniquely
+        # anchored, officially locked existing phase-one card below.
+        return out + _nte_midversion_board(item)
     if (game.key != "nte" or not item.official or not primary or primary.kind != "maintenance"
             or not primary.version or not re.search(r"\b(?:patch|update)\s+notes\b", item.title or "", re.I)):
         return out
@@ -1481,6 +1485,33 @@ def infer_versions(extracts: list[Extract], live: str | None, records: dict,
     for e in clean:
         if e.version or e.item.game in ("endfield", "silverpalace"):
             continue
+        if e.item.game == "nte" and e.kind == "banner" and e.fields.get("nte_previous_operator"):
+            # An unnumbered mid-version board is not a new launch. Require the
+            # latest unique official launch window AND its official phase-one
+            # roster to name the board that this same notice says is ending.
+            start = e.fields.get("nte_transition_start")
+            candidates = []
+            if type(start) is int:
+                for ver, rec in safe_records.items():
+                    if not isinstance(ver, str) or version_key(ver) == (0, 0) or not isinstance(rec, dict):
+                        continue
+                    data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
+                    prov = rec.get("prov") if isinstance(rec.get("prov"), dict) else {}
+                    launch, rank = data.get("maint_start_ts"), prov.get("maint_start_ts")
+                    if (type(launch) is int and 0 < start - launch <= 60 * 86400
+                            and "maint_start_ts" not in (data.get("estimated") or [])
+                            and isinstance(rank, (list, tuple)) and rank and rank[0] == PRIORITY["nte"]):
+                        candidates.append((launch, ver, data, prov))
+            if candidates:
+                latest = max(row[0] for row in candidates)
+                latest_rows = [row for row in candidates if row[0] == latest]
+                if len(latest_rows) == 1:
+                    _, ver, data, prov = latest_rows[0]
+                    phase1 = (data.get("banners") or {}).get("phase1") or []
+                    if (_official_owned(prov, "phase1") and any(
+                            _same_person(e.fields["nte_previous_operator"], name) for name in phase1)):
+                        e.version, e.version_inferred = ver, True
+            continue  # never fall through to generic time or four-star matching
         if e.item.game == "nte" and e.kind == "maintenance":
             # The publisher also runs unnumbered server maintenance halfway
             # through a version (e.g. June 24, 2026). Do not turn that into a
