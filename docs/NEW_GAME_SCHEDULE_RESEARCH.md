@@ -1360,3 +1360,24 @@ official Endfield notice saying pre-download is already available can instead di
 `Availability announced; start time unconfirmed`; its publication time is not made into an
 exact start. Subsequent official times silently replace the placeholder. This availability
 label alone does not prove a distinct pre-load start timestamp.
+
+A read-only publisher-source audit found the NTE December 2 completion post through the
+strict timeline/detail ID-and-author gate and parsed it as a dated global completion. Its
+post time is an observation, not an exact reopening time. The same audit reconstructed a
+1.5 phase-two transition from the official December notice and the complete bounded launch
+history in an isolated ledger; this does not demonstrate a production edit or post.
+
+The official Endfield [1.7 update notes](https://endfield.gryphline.com/en-us/news/0740)
+identify Mimino as a new 5★ operator claimable through an event, not as a Chartered or
+RE-Factor rate-up. The existing banner extraction intentionally does not turn that reward
+into a rate-up. A bounded publisher listing and recent verified social audit did not find
+an Endfield global reopening statement; this limited scan does not prove none exists. The
+synthetic Endfield completion test exercises a hypothetical notice, not a verified publisher
+format. Neither scheduled end nor update notes alone prove the servers reopened.
+
+Silver Palace's candidate official-news monitor is independent of schedule/code Reddit
+intake. The Game-Express Reddit scope is built from active games; the Silver Palace game
+is currently disabled, so its absence from the scoped `served` list is expected. The
+News-Express Devvit source default separately includes `SilverPalaceOfficial`, but a source
+default does not prove the deployed relay's current settings or health. Enabling a draft
+game or claiming the remote relay is broken based only on the scoped log would be unsafe.
