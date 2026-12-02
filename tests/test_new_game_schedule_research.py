@@ -3808,13 +3808,6 @@ def test_refresh_current_nte_boundary_holds_wrong_routes_and_duplicate_posts():
     asyncio.run(check())
 
 
-if __name__ == "__main__":
-    for name, fn in sorted(globals().copy().items()):
-        if name.startswith("test_") and callable(fn):
-            fn()
-            print(f"PASS {name}")
-
-
 def test_nte_unnumbered_official_midversion_board_requires_unique_official_launch():
     """The 2026-12-01 notice names outgoing and incoming boards, not a version."""
     g = GAMES["nte"]
@@ -4003,3 +3996,42 @@ def test_nte_midversion_reviewed_video_silent_update_and_version_phase_guards():
         asyncio.run(maintenance._run_nte_standalone(ctx, GAMES["nte"], HOOK, webhook_fingerprint(HOOK), record,
                                                    {}, ephemeral=False, verified_cache={}))
         assert len(ctx.webhook.sends) == 1 and payload_media_urls(ctx.webhook.sends[0]) == {image}
+
+
+def test_polish_media_boundary_holds_bad_route_unverified_and_duplicates():
+    if not (ROOT / "tools/new_games_polish_dedicated.py").exists():
+        return  # private rehearsal tools are excluded from production sync
+    from gamexpress.cards import maintenance_payload
+    from gamexpress.discord import SendResult
+    from gamexpress.http import NTE_REVIEWED_VIDEO
+    from tools.new_games_history_dedicated import ROUTES
+    from tools.new_games_polish_dedicated import MEDIA_NOTE, MediaBoundary
+
+    async def check():
+        calls = []
+        async def send(game, payload):
+            calls.append((game, payload))
+            return SendResult(True, 200, message_id="123")
+        image = "https://ntevmg.perfectworld.com/webops/nte/121en.jpg"
+        payload = maintenance_payload(GAMES["nte"], "1.5", "maintenance", start_ts=1796162400,
+                                      end_ts=1796180400, media_url=NTE_REVIEWED_VIDEO,
+                                      additional_media_url=image, scheduled_end=True,
+                                      version_inferred=True, media_version_level=True)
+        bad = MediaBoundary(send, "nte", "1.5", NTE_REVIEWED_VIDEO, current_nte=True)
+        assert not (await bad.send(ROUTES["endfield"], payload)).ok and bad.held and not calls
+        bad = MediaBoundary(send, "nte", "1.5", NTE_REVIEWED_VIDEO, current_nte=True)
+        no_video = maintenance_payload(GAMES["nte"], "1.5", "maintenance", start_ts=1796162400)
+        assert not (await bad.send(ROUTES["nte"], no_video)).ok and bad.held and not calls
+        good = MediaBoundary(send, "nte", "1.5", NTE_REVIEWED_VIDEO, current_nte=True)
+        assert (await good.send(ROUTES["nte"], payload)).ok
+        assert len(calls) == 1 and calls[0][1]["allowed_mentions"] == {"parse": []}
+        assert MEDIA_NOTE in json.dumps(calls[0][1], ensure_ascii=False)
+        assert not (await good.send(ROUTES["nte"], payload)).ok and good.held and len(calls) == 1
+    asyncio.run(check())
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().copy().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
+            print(f"PASS {name}")

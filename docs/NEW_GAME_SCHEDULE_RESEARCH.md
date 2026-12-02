@@ -1315,3 +1315,24 @@ assigned. [Read-only preview 46760594107](https://github.com/uesu/Game-Express/a
 verified the full current still digest without assigning a version or phase. This does not prove the still is official version-specific artwork, the feed is historically
 complete, or that a mutable direct URL will serve the same bytes when Discord fetches it; normal
 fallbacks remain. No historical still was invented or retroactively attributed from this observation.
+
+### NTE unnumbered phase-two notices and reviewed version-level media
+
+The official December 2 maintenance notice names the outgoing Elyms board and the incoming
+Exe and Chaos boards without a version number. It remains a standalone maintenance event;
+it must not replace the version launch window. An unnumbered phase-two candidate may join
+only the uniquely latest recent official numbered launch with an officially owned phase-one
+roster containing that explicitly ending operator. Ambiguous, missing, estimated or
+conflicting launch/roster evidence remains unjoined. Both the original and mirror receive
+the existing silent edit path; a replay adds nothing. This is not a guarantee that every
+future wording will parse, or that a new installation already has a suitable anchor.
+
+The October 1 official Endfield announcement names Sanctuary of Ink and is the historical
+program source, not the October 3 reminder. Quoted official X program names now carry a
+stable named identity; independently fetched update notices still have to match. Reviewed
+community display numbers are not publisher version metadata.
+
+For an exact reviewed NTE version, the optional version-level event video is gated by its
+review time and a full-file hash; the official notice image is retained, and the card states
+that the phase is unconfirmed. It cannot establish first availability or reliable Discord
+playback of a mutable third-party URL. See the [configuration guide](CONFIGURATION.md#confirmed-nte-15-launcher-video).

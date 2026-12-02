@@ -356,6 +356,16 @@ playback in a private rehearsal. It does not identify the phase, establish histo
 availability or automatically classify later versions. No ZIP or Drive link is needed for this
 reviewed direct video.
 
+A separately reviewed `midversion_video_reviewed_at` on an exact NTE version allows its
+reviewed version-level `launch_video` on a standalone mid-version maintenance event, only
+when the inferred version is unambiguous and the event starts after that review. The
+same hash verification applies; the card retains the official notice image and explicitly
+says the video's **phase is not confirmed**. A previously posted event can be edited in
+place without a ping during the active window; no replacement post is made. Do not add
+this timestamp without a real review, treat it as first availability, or use it to assign
+a new version or phase. An unavailable, mismatched or unreviewed video falls back to the
+publisher notice image. Feed-backed URLs additionally require their complete pinned SHA-256.
+
 ### Reviewed phase-two launcher media (manual, not automatic)
 
 Only after verifying a direct publisher video belongs to the exact game, version and phase, an
