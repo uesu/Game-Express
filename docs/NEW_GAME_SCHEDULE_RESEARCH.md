@@ -1058,6 +1058,11 @@ dated denial holds completion for review; if an earlier live card was already se
 raises a warning but does not automatically retract or edit that card. Holds and interrupted
 posting intents survive peer merge. This deliberately narrow parser may miss unfamiliar official
 formats; source outages, scheduled end times and regional completions never imply reopening.
+A completion post's unrelated conditional support advice (for example, "If you run into any
+issues ... contact support") is no longer treated as a condition on an explicit servers-online
+statement. Conditional reopening clauses still fail closed, and denial or regional checks cover
+up to the first 4,096 characters of the post. This parser correction alone does not establish that
+the timeline or ID/author-verified detail source delivered a particular post in production.
 
 An older standalone cancellation holds nearby events for seven days as possible unlinked moves.
 Within the following 90 days it also holds events whose earliest publisher listing day is no later

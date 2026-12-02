@@ -3226,6 +3226,25 @@ def test_nte_verified_completion_identity_and_regional_denial_safety():
     assert nte_maintenance.completion_identity(replace(item, text=item.text.replace("are back", "will be back")), now) is None
 
 
+def test_nte_completion_support_advice_is_not_a_reopening_condition():
+    from gamexpress import nte_maintenance
+
+    post = _nte_completion(url_id="2127924566454661130", published=ts("2026-12-02T00:35:00"), text=(
+        "Server Maintenance Complete: Dec 2, 2026 🎉\nHey Appraiser,\n"
+        "Maintenance is complete and the servers are back online. You're all clear to log back in.\n"
+        "Meet the new S-class character Exe! Log in now to dive into new events and claim your rewards. "
+        "There's even more waiting for you to discover, so jump in and explore!\n"
+        "Thanks for your patience and support! If you run into any issues logging in or playing, "
+        "please contact us through the in-game Support Center. Have fun out there!"))
+    now = ts("2026-12-02T01:00:00")
+    assert nte_maintenance.completion_identity(post, now) == ("2026-12-02", post.published_ts, "complete")
+    conditional = post.text.replace("the servers are back online", "if the servers are back online")
+    assert nte_maintenance.completion_identity(replace(post, text=conditional), now) is None
+    assert nte_maintenance.completion_identity(replace(post, text=post.text + " The servers are not online."), now)[2] == "hold"
+    regional = post.text.replace("the servers are back online", "the Asia servers are back online")
+    assert nte_maintenance.completion_identity(replace(post, text=regional), now) is None
+
+
 def test_nte_standalone_completion_delivery_correction_and_peer_safety():
     from test_smoke import HOOK, ScriptedWebhook, make_ctx
 
@@ -3233,7 +3252,10 @@ def test_nte_standalone_completion_delivery_correction_and_peer_safety():
     from gamexpress.state import State
 
     start = ts("2026-12-01T22:00:00")
-    completion = _nte_completion()
+    completion = _nte_completion(text=(
+        "Server Maintenance Complete: Dec 2, 2026\n"
+        "Maintenance is complete and the servers are back online. "
+        "If you run into any issues logging in or playing, please contact support."))
     opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
             "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
     with tempfile.TemporaryDirectory() as tmp:

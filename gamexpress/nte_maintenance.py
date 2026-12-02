@@ -173,14 +173,21 @@ def completion_identity(item, now):
     # Explicit uncertainty/denial in the same dated completion notice is a
     # correction hold, not proof the servers are open. Regional statements
     # are never promoted to a global completion or global correction.
-    if re.search(r"\b(?:asia|sea|europe|european|americas?|japan|regional|region|only|some)\b", lead, re.I):
+    safety_text = text[:4096]
+    if re.search(r"\b(?:asia|sea|europe|european|americas?|japan|regional|region|only|some)\b", safety_text, re.I):
         return None
     if re.search(r"\b(?:not|never|incorrect|mistake|erroneous|withdrawn|retracted|"
-                 r"postponed|delayed|extended|closed|offline|unavailable)\b", lead, re.I):
+                 r"postponed|delayed|extended|closed|offline|unavailable)\b", safety_text, re.I):
         return event_date, item.published_ts, "hold"
-    if (not schedule.maintenance_completed(item)
-            or not re.search(r"\bservers?\s+(?:are|is|have|has)\s+(?:now\s+)?(?:back\s+)?"
-                             r"(?:online|open|live|reopened)\b", lead, re.I)
-            or re.search(r"\b(?:if|once|when|until|expected|scheduled|will|should|may|might)\b", lead, re.I)):
+    # Test conditional language in the reopening clause, not the entire post.
+    # The publisher also says "If you run into any issues ... contact support"
+    # after confirming reopening; that unrelated advice is not a condition on it.
+    clauses = re.split(r"(?<=[.!?])\s+|\n+", lead)
+    reopening = re.compile(r"\bservers?\s+(?:are|is|have|has)\s+(?:now\s+)?(?:back\s+)?"
+                           r"(?:online|open|live|reopened)\b", re.I)
+    conditional = re.compile(r"\b(?:if|once|when|until|expected|scheduled|will|should|may|might)\b", re.I)
+    reopening_clauses = [clause for clause in clauses if reopening.search(clause)]
+    if (not schedule.maintenance_completed(item) or not reopening_clauses
+            or any(conditional.search(clause) for clause in reopening_clauses)):
         return None
     return event_date, item.published_ts, "complete"
