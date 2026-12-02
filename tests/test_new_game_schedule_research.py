@@ -2986,11 +2986,12 @@ def test_nte_standalone_event_real_planner_delivery_replay_and_source_outage():
             "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK}
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "state.json"
-        def step(now, posts, sends=()):
+        def step(now, posts, sends=(), *, evidence=(), edit_results=()):
             ctx = make_ctx(path, items={"nte": posts}, now=now, **opts)
             ctx.games = [GAMES["nte"]]
             ctx.versions["nte"] = {"live": "1.5"}
-            ctx.webhook = ScriptedWebhook([], list(sends))
+            ctx.nte_completion_items = list(evidence)
+            ctx.webhook = ScriptedWebhook(list(edit_results), list(sends))
             asyncio.run(maintenance.run(ctx))
             assert not ctx.errors
             ctx.state.save()
@@ -3011,8 +3012,29 @@ def test_nte_standalone_event_real_planner_delivery_replay_and_source_outage():
         assert ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] == "posted"
         ctx = step(start + 120, [notice, duplicate])
         assert not ctx.webhook.sends and not ctx.webhook.edits
-        ctx = step(start + 5 * 3600 + 60, [])
-        assert not ctx.webhook.sends and not ctx.webhook.edits  # planned end is not reopening
+        # Scheduled end passes with no completion evidence: a silent, explicitly
+        # unconfirmed scheduled-end card is posted; it never claims reopening.
+        ctx = step(start + 5 * 3600 + 60, [], [SendResult(True, 200, message_id="end")])
+        assert len(ctx.webhook.sends) == 1
+        fallback = json.dumps(ctx.webhook.sends[0])
+        assert "Scheduled Maintenance End" in fallback and "Servers Live" not in fallback
+        assert "Scheduled time from the official notice; reopening not confirmed" in fallback
+        assert "@everyone" not in fallback and "1.5" not in fallback
+        event = ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]
+        assert event["scheduled_end_fallback"]["status"] == "posted"
+        assert not step(start + 6 * 3600, [notice, duplicate]).webhook.sends  # no replay or backfill
+        # Official completion evidence promotes the same card in place.
+        completion = _nte_completion(text=(
+            "Server Maintenance Complete: Dec 2, 2026\n"
+            "Maintenance is complete and the servers are back online."), published=start + 5 * 3600 + 1200)
+        ctx = step(completion.published_ts + 10, [], evidence=[completion], edit_results=[SendResult(True, 200)])
+        assert not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        promoted = json.dumps(ctx.webhook.edits[0][1])
+        assert "Servers Live" in promoted and "exact reopening time is not established" in promoted
+        assert ctx.webhook.edits[0][0] == "end"
+        event = ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]
+        assert event["scheduled_end_fallback"]["status"] == "confirmed"
+        assert event["live_status"] == "posted" and event["live_message_id"] == "end"
 
 
 def test_nte_standalone_conflict_postponement_and_date_move_hold():
@@ -3660,8 +3682,9 @@ def test_early_new_games_dedicated_planner_is_idempotent_and_holds_unknown():
         return SendResult(True, 200, message_id=str(len(calls)))
     boundary = trial.Boundary(send)
     asyncio.run(trial.exercise(ends, ntes, boundary))
-    assert [g for g, _ in calls] == ["endfield"] * 4 + ["nte"] * 5
+    assert [g for g, _ in calls] == ["endfield"] * 4 + ["nte"] * 10
     assert all(p["allowed_mentions"] == {"parse": []} for _, p in calls)
+    assert sum("Scheduled Maintenance End" in json.dumps(p) for _, p in calls) == 5
     async def uncertain(*_args): return SendResult(False, 0, ambiguous=True)
     boundary = trial.Boundary(uncertain)
     try:
@@ -4253,6 +4276,86 @@ def test_nte_numbered_launch_verified_completion_replay_and_corrections():
         ctx.x = type("X", (), {"official_code_items": AsyncMock(return_value=[completion])})()
         asyncio.run(runner.gather_nte_completion(ctx))
         assert ctx.nte_completion_items == [completion]
+
+
+def test_nte_numbered_scheduled_end_fallback_promotes_on_completion():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+    from gamexpress.state import State
+
+    game = GAMES["nte"]
+    start = ts("2026-12-01T22:00:00")
+    end = start + 5 * 3600
+    post = item("nte", "Version 1.6 Patch Notes",
+                "NTE will undergo maintenance.\nMaintenance Period: Dec 2, 2026, 06:00 – 11:00 (UTC+8).",
+                source="nte", published="2026-11-29T00:00:00")
+    completion = _nte_completion(url_id="2144582914850005346", published=end + 1200, text=(
+        "Server Maintenance Complete: Dec 2, 2026\n"
+        "Maintenance is complete and the servers are back online."))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def make(now, evidence=()):
+            ctx = make_ctx(path, items={"nte": [post]}, now=now, ONLY="maintenance",
+                           MAINTENANCE_ENABLED="1", MAINTENANCE_GAMES="nte", DISCORD_WEBHOOK_MAINTENANCE_NTE=HOOK)
+            ctx.games = [game]
+            ctx.nte_completion_items = list(evidence)
+            return ctx
+        ctx = make(start - 3600)
+        asyncio.run(maintenance.run(ctx))
+        ctx.state.save()
+        ctx = make(start + 60)
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="maint")])
+        asyncio.run(maintenance.run(ctx))
+        assert len(ctx.webhook.sends) == 1 and "Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+        entry = ctx.state.maintenance_record("nte")["versions"]["1.6"]
+        assert entry["maintenance"]["status"] == "posted" and entry["maintenance"]["ts"] == start
+        ctx.state.save()
+        # Scheduled end passes with no completion evidence: silent, explicitly
+        # unconfirmed card; a numbered live claim is never guessed instead.
+        ctx = make(end + 60)
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="end")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        rendered = json.dumps(ctx.webhook.sends[0])
+        assert "[NTE - 1.6] Scheduled Maintenance End" in rendered and "Servers Live" not in rendered
+        assert "Scheduled time from the official notice; reopening not confirmed" in rendered
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        entry = ctx.state.maintenance_record("nte")["versions"]["1.6"]
+        assert entry["scheduled_end_fallback"]["status"] == "posted" and not entry.get("live")
+        ctx.state.save()
+        ctx = make(end + 120)
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits  # no replay, no backfill
+        # Official completion evidence promotes the same card in place, never a second post.
+        ctx = make(completion.published_ts + 60, [completion])
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 1
+        assert ctx.webhook.edits[0][0] == "end"
+        promoted = json.dumps(ctx.webhook.edits[0][1])
+        assert "[NTE - 1.6] Servers Live" in promoted and "official completion post" in promoted
+        assert ctx.webhook.edits[0][1]["allowed_mentions"] == {"parse": []}
+        entry = ctx.state.maintenance_record("nte")["versions"]["1.6"]
+        assert entry["scheduled_end_fallback"]["status"] == "confirmed"
+        assert entry["live"]["status"] == "posted" and entry["live"]["message_id"] == "end"
+        ctx.state.save()
+        peer = State.load(Path(tmp) / "peer.json")
+        peer.merge_peer(ctx.state.data, include_maintenance=True)
+        pentry = peer.maintenance_record("nte")["versions"]["1.6"]
+        assert pentry["scheduled_end_fallback"]["status"] == "confirmed"
+        assert pentry["live"]["status"] == "posted" and pentry["live"]["message_id"] == "end"
+        # A peer's in-flight fallback intent holds this instance instead of a second card.
+        other = State.load(Path(tmp) / "other.json")
+        intent = copy.deepcopy(ctx.state.data)
+        intent["maintenance"]["nte"]["versions"]["1.6"]["scheduled_end_fallback"] = {
+            "status": "posting", "end_ts": end, "message_id": "unknown"}
+        intent["maintenance"]["nte"]["versions"]["1.6"].pop("live", None)
+        assert other.merge_peer(intent, include_maintenance=True) > 0
+        merged = other.maintenance_record("nte")["versions"]["1.6"]
+        assert merged["scheduled_end_fallback"]["status"] == "ambiguous"
+        assert not other.maintenance_record("nte")["versions"]["1.6"].get("live")
 
 
 def test_nte_numbered_completion_requires_unique_official_posted_launch():

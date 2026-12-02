@@ -2435,6 +2435,58 @@ async def _nte_midversion_video(ctx, version: str, start: int, cache: dict) -> s
     return url if await _verify_launch_video(ctx.fetcher, url, ctx.now, cache=cache, expected_sha256=digest) else ""
 
 
+async def _nte_scheduled_end_fallback(ctx, game, hook, owner: dict, version: str, end: int,
+                                      *, phase: int | None = None, ephemeral: bool) -> None:
+    """Post a silent scheduled-time card, never a claim that the servers reopened."""
+    if owner.get("scheduled_end_fallback") or not 0 <= ctx.now - end <= ACTIVE_WINDOW_S:
+        return
+    payload = maintenance_payload(game, version, "scheduled_end", start_ts=end,
+                                  unversioned=not bool(version), event_phase=phase)
+    owner["scheduled_end_fallback"] = {"status": "posting", "end_ts": end}
+    if not ephemeral:
+        ctx.state.save()
+    result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
+    if result.ambiguous or (result.ok and not result.message_id):
+        owner["scheduled_end_fallback"]["status"] = "ambiguous"
+        ctx.warnings.append("NTE scheduled maintenance end: uncertain delivery; held")
+    elif result.ok:
+        owner["scheduled_end_fallback"].update(status="posted", message_id=result.message_id)
+        ctx.report.append("🕒 NTE scheduled maintenance end: posted silently; reopening unconfirmed")
+    else:
+        owner.pop("scheduled_end_fallback", None)
+        ctx.warnings.append(f"NTE scheduled maintenance end: delivery failed ({result.status})")
+    if not ephemeral:
+        ctx.state.save()
+
+
+async def _nte_promote_scheduled_end(ctx, game, hook, owner: dict, version: str, observed_at: int,
+                                     *, phase: int | None = None, ephemeral: bool) -> str:
+    """Edit an existing fallback in place; uncertainty blocks a second post."""
+    fallback = owner.get("scheduled_end_fallback")
+    if not isinstance(fallback, dict):
+        return "absent"
+    if fallback.get("status") == "posting":
+        fallback["status"] = "ambiguous"
+        if not ephemeral:
+            ctx.state.save()
+    if fallback.get("status") == "confirmed":
+        return "confirmed"
+    if fallback.get("status") != "posted" or not fallback.get("message_id"):
+        return "held"
+    payload = maintenance_payload(game, version, "live", start_ts=observed_at, observed=True,
+                                  observed_source="official completion post", unversioned=not bool(version),
+                                  event_phase=phase)
+    result = await ctx.webhook.edit(hook, fallback["message_id"], payload)
+    if not result.ok:
+        ctx.warnings.append(f"NTE scheduled end: confirmation edit failed ({result.status}); no duplicate post")
+        return "held"
+    fallback.update(status="confirmed", observed_at=observed_at)
+    if not ephemeral:
+        ctx.state.save()
+    ctx.report.append("✏️ NTE scheduled end: updated silently from official completion evidence")
+    return "confirmed"
+
+
 async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, verified_cache):
     """Deliver distinct official NTE maintenance events without inventing a version."""
     changed = nte_maintenance.observe(record, ctx.items.get("nte", []), ctx.now)
@@ -2584,26 +2636,37 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                         and 0 <= ctx.now - t <= ACTIVE_WINDOW_S]
             if eligible:
                 observed_at, source_url = min(eligible)
-                payload = maintenance_payload(game, display_version, "live", start_ts=observed_at,
-                                              observed=True, observed_source="official completion post",
-                                              unversioned=not bool(display_version), version_inferred=bool(display_version),
-                                              event_phase=event.get("event_phase"))
-                event.update(live_status="posting", live_evidence_url=source_url, live_observed_at=observed_at)
-                if not ephemeral:
+                promotion = await _nte_promote_scheduled_end(ctx, game, hook, event, display_version, observed_at,
+                                                            phase=event.get("event_phase"), ephemeral=ephemeral)
+                if promotion == "confirmed":
+                    event.update(live_status="posted", live_message_id=event["scheduled_end_fallback"].get("message_id"),
+                                 live_evidence_url=source_url, live_observed_at=observed_at)
+                    changed = True
+                elif promotion == "absent":
+                    payload = maintenance_payload(game, display_version, "live", start_ts=observed_at,
+                                                  observed=True, observed_source="official completion post",
+                                                  unversioned=not bool(display_version), version_inferred=bool(display_version),
+                                                  event_phase=event.get("event_phase"))
+                    event.update(live_status="posting", live_evidence_url=source_url, live_observed_at=observed_at)
+                    if not ephemeral:
+                        ctx.state.save()
+                    result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
+                    if result.ambiguous or (result.ok and not result.message_id):
+                        event["live_status"] = "ambiguous"
+                        ctx.warnings.append(f"{game.short} maintenance event {key}: ambiguous live delivery; held")
+                    elif result.ok:
+                        event.update(live_status="posted", live_message_id=result.message_id)
+                        ctx.report.append(f"🚀 {game.short} maintenance event {key}: servers live ({result.message_id})")
+                    else:
+                        event.pop("live_status", None)
+                        ctx.warnings.append(f"{game.short} maintenance event {key}: live delivery failed ({result.status})")
+                    changed = True
+                if changed and not ephemeral:
                     ctx.state.save()
-                result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
-                if result.ambiguous or (result.ok and not result.message_id):
-                    event["live_status"] = "ambiguous"
-                    ctx.warnings.append(f"{game.short} maintenance event {key}: ambiguous live delivery; held")
-                elif result.ok:
-                    event.update(live_status="posted", live_message_id=result.message_id)
-                    ctx.report.append(f"🚀 {game.short} maintenance event {key}: servers live ({result.message_id})")
-                else:
-                    event.pop("live_status", None)
-                    ctx.warnings.append(f"{game.short} maintenance event {key}: live delivery failed ({result.status})")
-                changed = True
-                if not ephemeral:
-                    ctx.state.save()
+            elif (event.get("status") == "posted" and not evidence and event.get("urls")
+                  and not event.get("completion_hold") and end <= ctx.now <= start + LIVE_WINDOW_S):
+                await _nte_scheduled_end_fallback(ctx, game, hook, event, display_version, end,
+                                                  phase=event.get("event_phase"), ephemeral=ephemeral)
         if status in ("posted", "ambiguous", "seeded", "versioned"):
             continue
         if start <= seeded_at:
@@ -2873,6 +2936,30 @@ async def _run_game_maintenance(
             live_ts, live_obs, live_prov, live_src = await _resolve_live_signal(
                 ctx, game, ver, plan, vstate, record, ephemeral=ephemeral,
             )
+            hold_nte_live = False
+            if game.key == "nte" and not plan.get("nte_event_suppressed"):
+                fallback = vstate.get("scheduled_end_fallback")
+                live_entry = vstate.get("live") or {}
+                maint_entry = vstate.get("maintenance") or {}
+                notice = plan.get("timing_notice") or {}
+                start, end = plan.get("maint_start_ts"), plan.get("maint_end_ts")
+                eligible = (isinstance(notice, dict) and notice.get("rank") == schedule.PRIORITY["nte"]
+                            and plan.get("maint_provenance") == "official" and type(start) is int and type(end) is int
+                            and notice.get("start_ts") == start and notice.get("end_ts") == end
+                            and 0 < end - start <= LIVE_WINDOW_S and maint_entry.get("status") == "posted"
+                            and maint_entry.get("ts") == start and not vstate.get("nte_completion_hold"))
+                if live_ts and isinstance(fallback, dict) and not live_entry:
+                    promotion = await _nte_promote_scheduled_end(ctx, game, hook, vstate, ver, int(live_ts),
+                                                                 ephemeral=ephemeral)
+                    hold_nte_live = promotion != "absent"
+                    if promotion == "confirmed":
+                        vstate["live"] = {"status": "posted", "ts": int(live_ts), "provenance": live_prov,
+                                          "observed_source": live_src, "posted_at": ctx.now,
+                                          "message_id": fallback.get("message_id"), "media_tier": 5, "media_url": ""}
+                        if not ephemeral:
+                            ctx.state.save()
+                elif (eligible and not live_ts and not live_entry and end <= ctx.now <= start + LIVE_WINDOW_S):
+                    await _nte_scheduled_end_fallback(ctx, game, hook, vstate, ver, end, ephemeral=ephemeral)
             milestones = (
                 (
                     "preload",
@@ -2895,6 +2982,8 @@ async def _run_game_maintenance(
                 ("live", live_ts, None, False, live_src, live_obs, live_prov),
             )
             for kind, start_ts, end_ts, is_est, est_src, is_obs, prov_tag in milestones:
+                if kind == "live" and hold_nte_live:
+                    continue
                 if plan.get("nte_event_suppressed") and kind in ("maintenance", "live"):
                     continue
                 force = _repost_matches(ctx.settings.repost, game.key, ver, kind)

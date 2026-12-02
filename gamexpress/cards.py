@@ -751,7 +751,7 @@ def maintenance_payload(
         establish a version/phase association or check media bytes.
       * Type 9 Citlali News section footer with `starwardyayy` link button accessory
     """
-    if kind not in ("preload", "maintenance", "live", "phase2", "background"):
+    if kind not in ("preload", "maintenance", "live", "phase2", "background", "scheduled_end"):
         raise ValueError(f"unsupported maintenance announcement kind: {kind!r}")
     ver = strip_invisible(_display_version(game, version)).strip()
     if not ver and not (unversioned and game.key == "nte"):
@@ -759,14 +759,14 @@ def maintenance_payload(
     # Servers Live is intentionally silent across every game. Keep this invariant at the
     # payload boundary so both initial posts and subsequent media/timing PATCHes cannot ping,
     # even though the runner passes the same configured maintenance Ping for each milestone.
-    ping_obj = Ping() if kind in ("live", "phase2", "background") else (ping or Ping())
+    ping_obj = Ping() if kind in ("live", "phase2", "background", "scheduled_end") else (ping or Ping())
     label = {"preload": "Pre-Load Started", "maintenance": "Maintenance Started",
-             "live": "Servers Live", "phase2": "Phase 2 Dynamic Background",
+             "live": "Servers Live", "scheduled_end": "Scheduled Maintenance End", "phase2": "Phase 2 Dynamic Background",
              "background": "Dynamic Background Updated" if game.key == "endfield" else "Phase 2 Dynamic Background"}[kind]
     # The preferred card abbreviation must not change routing aliases derived from game.short.
     short = "AKE" if game.key == "endfield" else game.short
     identity = f"{short} - {ver}" if ver else short
-    if game.key == "nte" and ver and event_phase == 2 and kind in ("maintenance", "live"):
+    if game.key == "nte" and ver and event_phase == 2 and kind in ("maintenance", "live", "scheduled_end"):
         label = f"Phase 2: {label}"
     headline = f"## [{identity}] {label} {MAINT_HEADING_EMOJIS}"
     if ping_obj:
@@ -777,7 +777,7 @@ def maintenance_payload(
             timing += ("\n-# Launcher change observed; version associated from timing, phase not confirmed"
                        if game.key == "endfield" else
                        "\n-# Phase 2 labels a newly observed launcher background; version associated from timing, not officially confirmed")
-    elif kind in ("preload", "live"):
+    elif kind in ("preload", "live", "scheduled_end"):
         timing = (
             f"※ **Date Time:** <t:{int(start_ts)}:f> "
             f"※ **Hour Time:** <t:{int(start_ts)}:R> {MAINT_GEAR_EMOJI}"
@@ -789,6 +789,8 @@ def maintenance_payload(
         )
     else:
         timing = f"※ **Date Time:** <t:{int(start_ts)}:f> {MAINT_GEAR_EMOJI}"
+    if kind == "scheduled_end":
+        timing += "\n-# Scheduled time from the official notice; reopening not confirmed"
     if scheduled_end and game.key != "nte" and kind == "maintenance" and end_ts is not None:
         timing += "\n-# Scheduled end; actual reopening may be earlier or later"
     if observed and kind == "live":

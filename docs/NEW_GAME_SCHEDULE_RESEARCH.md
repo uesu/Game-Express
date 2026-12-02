@@ -1422,3 +1422,78 @@ checks before claiming. Its 26 labelled silent test posts and four in-run edits 
 not production state or proof of historical availability. A read-only `new-games-refined-preview`
 can be run on the work branch; no Discord delivery occurs in that preview. Do not reuse or reset
 previous permanent claims, and obtain the user's approval before merging or sending a new rehearsal.
+
+### Complete official history scan (read-only, first to latest)
+
+The manual `maintenance-history-research` workflow (read-only) walked both publishers'
+complete public listings and every readable article detail, keyworded for pre-load,
+pre-install, maintenance, and completion. The second run (head `29dfbde`) completed both
+games. Visible listings are not proof of removed publisher history, and each scan reports
+its own gaps instead of claiming exhaustive history.
+
+NTE (`nte.perfectworld.com`): visible listing spans `2024-08-30` to the present,
+106 items, 105 readable details, old ID `252941` unavailable; Endfield
+(`endfield.gryphline.com`): visible listing spans `2023-12-08` to the present,
+143 items, 137 readable details, six IDs unavailable (`4400`, `0753`, `0750`, `8999`,
+`1326`, `4488`). Match counts (NTE 21, Endfield 32) include ordinary event articles whose
+deadlines merely reference "before version update and maintenance"; those are event
+cutoffs, not maintenance notices.
+
+Established NTE observations (all times UTC+8, from readable official articles):
+
+| Milestone | Date | Source article |
+| --- | --- | --- |
+| Containment Test pre-download | listing dated 2025-12-16 | Containment Test Pre-download is Now Live |
+| Co-Ex Test pre-download | 2026-02-04 09:00 (test live Feb 6, ends Feb 20) | Co-Ex Test Invites & Pre-Download Now Live / PC Setup Guide |
+| 1.0 launch pre-download | 2026-04-27 10:00 | NTE Pre-Download Now Live / Launch Events & Rewards |
+| 1.0 launch | 2026-04-29 | Launch Events & Rewards At a Glance |
+| Standalone maintenance | 2026-05-13, 06-24, 07-29, 09-09, 10-21, 12-02 — 06:00–11:00 | Server Maintenance Notice series |
+| Regional (not global) | 2026-09-16, Asia & SEA only, DDoS recovery | Asia & SEA Server Maintenance Notice |
+| 1.1 Dreamwalk Corridor | 2026-06-03, 06:00–11:00 | Version 1.1 Update Notes |
+| 1.2 999 Nights | 2026-07-08, 06:00–11:00 | Version 1.2 Patch Notes |
+| 1.3 Rising from the Moonlit Fog | 2026-08-19, 06:00–11:00 | Ver. 1.3 Patch Notes |
+| 1.4 For Whom the Verses Mourn | 2026-09-30, 06:00–11:00 | Ver. 1.4 Patch Notes |
+| 1.5 Once Upon a Glitched Call | 2026-11-11, 06:00–11:00 | Version 1.5 Patch Notes |
+
+NTE patterns: every maintenance window is 06:00–11:00 (five hours), including standalone
+notices; version updates 1.2→1.3→1.4→1.5 sit exactly 42 days apart (1.1→1.2 was 35 days).
+On that cadence alone, 1.6 would be estimated around 2026-12-23 — an estimate, not an
+announcement; the 2026-12-02 standalone maintenance is a mid-version event and does not
+date 1.6. Official pre-download articles exist for the tests and launch, but no per-version
+pre-download article was observed for 1.1–1.5 in the readable scan, so version pre-install
+stays estimated/TBA until an official notice or observed availability. Completion is not
+posted as a site article; the established official completion format is the `@NTE_GL` X
+post ("Server Maintenance Complete: <date>", five verified in an earlier bounded audit).
+The scheduled-end fallback card now covers the end-passed-with-no-completion-evidence gap without
+claiming reopening.
+
+Established Endfield observations (Asia UTC+8 with mirrored Americas/Europe UTC-5):
+
+| Milestone | Date | Source article |
+| --- | --- | --- |
+| Beta Test sign-up | 2024-12-14 (preload notifications mentioned) | Beta Test Sign-up Now Open |
+| Beta Test access distribution | 2025-01-09 (launcher pre-download TBA) | Beta Test Access Distribution Starts |
+| Beta Test II pre-download | 2025-11-26 | Beta Test II Pre-Download Now Available |
+| Global pre-launch pre-download | 2026-01-20 | Arknights: Endfield Pre-Download Now Available |
+| Release celebration window | 2026-02-23 listing | Release Celebration [Hues of Passion] Details |
+| Old Deep Water Dies, by Rising Tide It is Denied | preview 03-07, update 2026-03-12 06:00–12:00 | Update & Maintenance Preview / Update Notes |
+| At the Wake of Spring | preview 04-13, update 2026-04-17 06:00–12:00 | Update & Maintenance Preview / Update Notes |
+| Sketches of Lost Heirlooms | pre-download 06-03, update 2026-06-05 | Version Pre-Download & Update Notice / Update Notes |
+| Homecoming | pre-download 07-14, update 2026-07-16 | Version Pre-Download & Update Notice / Update Notes |
+| Dreamscape of Wind and Snow | pre-download 08-31, update 2026-09-02 | Version Pre-Download & Update Notice / Update Notes |
+| Sanctuary of Ink | pre-download 10-13, update 2026-10-15 | Version Pre-Download & Update Notice / Update Notes |
+| Meeting You in the World o'Shrooms (1.7) | pre-download 11-23, update 2026-11-25 | Version Pre-Download & Update Notice / Update Notes |
+
+Endfield patterns: every post-launch version ships a `[Name] Version Pre-Download & Update
+Notice` about two days before a six-hour Asia maintenance window; March and April versions
+used an earlier `Update & Maintenance Preview` article instead. Version gaps are irregular
+(36–49 days), so cadence proves no fixed schedule. The 2026-11-21 program revealed "2.0"
+by name only (announcement post carries no date), so 2.0 is the established next major
+label while its timing remains unknown; any date derived from the 36–49 day spread is
+speculation, not an observation. No global reopening statement was found in this bounded
+publisher listing scan — that remains an incomplete scan, not proof of absence.
+
+Future-version summary (explicitly labeled): NTE's next numeric version is expected to be
+1.6 following 1.5 "Once Upon a Glitched Call" (established numbering), timing estimated
+from cadence only; Endfield's next label is 2.0 (established by the official reveal name),
+timing unknown. Neither estimate may be posted as a date until an official notice matches.
