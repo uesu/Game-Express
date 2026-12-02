@@ -380,6 +380,13 @@ def banners_block(game: Game, d: dict) -> str:
     if notes:
         lines += ["", *notes]
     if game.key == "endfield":
+        # Event rewards are not banner rate-ups or a Chartered phase roster.
+        rewards = d.get("endfield_event_rewards")
+        if isinstance(rewards, dict):
+            for rarity in ("5", "4"):
+                roster = rewards.get(rarity)
+                if isinstance(roster, list) and roster:
+                    lines += ["", f"※ {rarity}★ event reward operators: {names(roster, disp)}"]
         # Chartered and RE-Factor have distinct schedules; the numbered lines
         # describe only the Chartered notices, while RE-Factor is listed above.
         lines += ["", f"✦ First Chartered Headhunting: {names(b.get('phase1'), disp)}",

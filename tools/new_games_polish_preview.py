@@ -83,7 +83,7 @@ async def main():
         emit("NTE completion live source audit", {"matched_detail_count": len(expected),
              "identity": nte_maintenance.completion_identity(expected[0], int(time.time())) if expected else None})
         ids = ("2127924566454661130", "2120313364949995882", "2112706952543580393",
-               "210053273499885887", "2105094231308345770", "2097482582846017857")
+               "2100053273499885887", "2105094231308345770", "2097482582846017857")
         historical = []
         for tid in ids:
             detail = None
@@ -105,7 +105,9 @@ async def main():
             raw = await endfield.news_article(fetcher, games["endfield"], row)
             post = new_schedule._normalize(raw) if raw else None
             mentions = [m.group(0) for m in re.finditer(r".{0,160}Mimino.{0,160}", post.text or "", re.I)] if post else []
-            scanned.append({"id": row.get("id"), "title": row.get("title"), "found": bool(post), "mentions": mentions[:6]})
+            rewards = schedule._endfield_event_operator_rewards(post) if post else []
+            scanned.append({"id": row.get("id"), "title": row.get("title"), "found": bool(post),
+                            "mentions": mentions[:6], "event_rewards": [e.fields for e in rewards]})
         emit("Endfield official notice Mimino wording", scanned)
         # Audit available discovery, not evidence that an unlisted notice never existed.
         end_completion_rows = [{"id": r.get("id"), "title": r.get("title")} for r in erows

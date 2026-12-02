@@ -4178,7 +4178,7 @@ def test_nte_screenshot_completion_formats_do_not_use_support_advice():
         assert nte_maintenance.completion_identity(post, post.published_ts + 1) == (expected, post.published_ts, "complete")
         unrelated = body + " Some rewards are not available if you missed the event."
         assert nte_maintenance.completion_identity(replace(post, text=unrelated), post.published_ts + 1)[2] == "complete"
-    regional = _nte_completion(url_id="210053273499885887", published=ts("2026-09-16T02:44:00"), text=(
+    regional = _nte_completion(url_id="2100053273499885887", published=ts("2026-09-16T02:44:00"), text=(
         "Asia & SEA Server Maintenance Complete\nMaintenance is complete and the servers are back online."))
     assert nte_maintenance.completion_identity(regional, regional.published_ts + 1) is None
 
@@ -4278,6 +4278,65 @@ def test_nte_numbered_completion_requires_unique_official_posted_launch():
         ctx.nte_completion_items = []
         maintenance._apply_nte_numbered_completion(ctx, plans, record)
         assert not plans["1.5"].get("live_ts")  # scheduled end is not reopening
+
+
+def test_endfield_explicit_new_operator_event_rewards_are_not_rateups():
+    game = GAMES["endfield"]
+    name = "Meeting You in the World o'Shrooms"
+    post = item("endfield", f"[{name}] Version Update Notes", (
+        "▼// New Version Content\n■ New Headhunting Events and Issues\n"
+        "1. [Chartered] Chartered Headhunting. Rate-UP 6★ operator [Kay].\n"
+        "■ New Events\n"
+        "1. [A Special Event] Narrative Event\n"
+        "· Event Details: During the event, log into the game and participate in various game modes "
+        "to claim the new max-potential 5★ operator [Mimino] and new max-potential 5★ weapon [Star of Tomorrow (Handcannon)].\n"
+        "▼// Other Updates\n"
+        "Event Details: to claim the new 5★ operator [Unrelated]."),
+        source="endfield", published="2026-11-23T00:00:00")
+    post = replace(post, id="0740", url="https://endfield.gryphline.com/en-us/news/0740")
+    extracts = schedule.extract_all(game, post)
+    schedule.assign_endfield_identities(game, extracts, {})
+    rewards = [e for e in extracts if e.kind == "event_operator_reward"]
+    assert len(rewards) == 1 and rewards[0].version == "name:" + name
+    assert rewards[0].fields["endfield_event_rewards"] == {"5": ["Mimino"], "4": []}
+    record = {}
+    data = schedule.merge(game, "name:" + name, extracts, record, {}, {}, post.published_ts + 1, [])
+    assert data["endfield_event_rewards"] == {"5": ["Mimino"], "4": []}
+    assert "Mimino" not in json.dumps(data.get("banners") or {})
+    rendered = cards.banners_block(game, data)
+    assert "5★ event reward operators: Mimino" in rendered
+    assert "Star of Tomorrow" not in rendered and "Unrelated" not in rendered
+    # A replay keeps the same state; unverified, future, pool, weapon, and
+    # non-event claims are not turned into event rewards or banner rate-ups.
+    saved = {"data": data, "prov": record.get("prov", {})}
+    assert schedule.merge(game, "name:" + name, extracts, saved, {}, {}, post.published_ts + 2, [])["endfield_event_rewards"] == data["endfield_event_rewards"]
+    for changed in (
+        replace(post, official=False),
+        replace(post, source="x"),
+        replace(post, url="https://example.com/news/0740"),
+        replace(post, title="Unrelated Notice"),
+        replace(post, text=post.text.replace("■ New Events", "■ Other Items")),
+        replace(post, text=post.text.replace("to claim the new max-potential 5★ operator", "the pool includes the 5★ operator")),
+        replace(post, text=post.text.replace("to claim the new max-potential 5★ operator", "not to claim the new max-potential 5★ operator")),
+        replace(post, text=post.text.replace("5★ operator [Mimino]", "5★ weapon [Mimino]")),
+    ):
+        assert not schedule._endfield_event_operator_rewards(changed)
+    future = schedule.merge(game, "name:" + name, extracts, {}, {}, {}, post.published_ts - 1, [])
+    assert "endfield_event_rewards" not in future
+
+
+def test_endfield_event_reward_phase_binding_remains_independent():
+    game = GAMES["endfield"]
+    post = item("endfield", "[Test Update] Version Update Notes",
+                "■ New Events\nEvent Details: to claim the new 4★ operator [Example Operator].",
+                source="endfield", published="2026-11-23T00:00:00")
+    post = replace(post, id="740", url="https://endfield.gryphline.com/en-us/news/740")
+    ext = schedule.extract_all(game, post)
+    schedule.assign_endfield_identities(game, ext, {})
+    data = schedule.merge(game, "name:Test Update", ext, {}, {}, {}, post.published_ts + 1, [])
+    assert data["endfield_event_rewards"] == {"5": [], "4": ["Example Operator"]}
+    assert "4★ event reward operators: Example Operator" in cards.banners_block(game, data)
+    assert not (data.get("banners") or {}).get("phase1_4")
 
 
 if __name__ == "__main__":

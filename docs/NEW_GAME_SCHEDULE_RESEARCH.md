@@ -1379,8 +1379,10 @@ social-feed outage can be detected.
 
 The official Endfield [1.7 update notes](https://endfield.gryphline.com/en-us/news/0740)
 identify Mimino as a new 5★ operator claimable through an event, not as a Chartered or
-RE-Factor rate-up. The existing banner extraction intentionally does not turn that reward
-into a rate-up. A bounded publisher listing and recent verified social audit did not find
+RE-Factor rate-up. A separate narrowly scoped event-reward reader can display that role
+without putting the operator in a banner roster; it requires a named official update-note
+New Events section and an explicit new-operator claim. Unsupported wording remains unknown.
+A bounded publisher listing and recent verified social audit did not find
 an Endfield global reopening statement; this limited scan does not prove none exists. The
 synthetic Endfield completion test exercises a hypothetical notice, not a verified publisher
 format. Neither scheduled end nor update notes alone prove the servers reopened.

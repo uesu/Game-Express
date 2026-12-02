@@ -130,7 +130,9 @@ async def exercise(boundary, *, report=True):
     program_end = fixture("endfield", "", "Arknights: Endfield [Sanctuary of Ink] Version Preview Special Program goes live on November 5, 2026 at 19:30 (UTC+8).", "x", "2026-11-02T00:00:00")
     notice_nte = fixture("nte", "Version 1.5 [Synthetic] Patch Notes", "NTE will undergo version maintenance.\nMaintenance Period: Nov 11, 2026, 06:00 – 11:00 (UTC+8).", "nte", "2026-11-09T00:00:00")
     notice_end = fixture("endfield", "[Sanctuary of Ink] Version Pre-Download & Update Notice", "Pre-download for the [Sanctuary of Ink] version is now available.\nVersion Maintenance Time: Nov. 11, 2026 at 06:00 – Nov. 11, 2026 at 11:00 (UTC+8).", "endfield", "2026-11-09T00:00:00")
-    done_nte = fixture("nte", "Version 1.5 Maintenance Completion Notice", "Version 1.5 maintenance has been completed.", "x", "2026-11-11T02:00:00")
+    done_nte = Item("x", "nte", "2120313364949995882", "https://x.com/NTE_GL/status/2120313364949995882", "",
+                    "Server Maintenance Complete: Nov 11, 2026\nMaintenance is complete and the servers are back online.",
+                    t("2026-11-11T02:00:00"))
     done_end = fixture("endfield", "[Sanctuary of Ink] Version Update Completion Notice", "Update maintenance has been completed.", "x", "2026-11-11T02:00:00")
     with tempfile.TemporaryDirectory(prefix="private-new-games-") as tmp:
         path = Path(tmp) / "state.json"
@@ -138,6 +140,8 @@ async def exercise(boundary, *, report=True):
             ctx = Ctx(settings=settings, games=games, state=State.load(path), fetcher=None, webhook=boundary,
                       x=None, code_sources=None, overrides={}, now=now, items=posts)
             ctx.reachable = {g.key: True for g in games}
+            # Isolated, synthetic stand-in for the verified official-detail intake.
+            ctx.nte_completion_items = [done_nte] if done_nte in posts.get("nte", []) else []
             return ctx
         async def step(now, posts):
             ctx = context(now, posts)
