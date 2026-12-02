@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 import time
 from datetime import date, datetime, timezone
@@ -57,6 +58,20 @@ async def main():
         nrows, erows = await asyncio.gather(nte_candidate.snapshot(fetcher), endfield.snapshot(fetcher, games["endfield"]))
         if not isinstance(nrows, list) or not isinstance(erows, list):
             raise ValueError("publisher listing unavailable")
+        interesting = []
+        for row in nrows:
+            if row["id"] in ("264409", "265321") or ("2026-10-" in row["date"] and "maintenance" in row["title"].lower()):
+                raw = await nte_candidate.news_article(fetcher, games["nte"], row)
+                if not raw:
+                    raise ValueError("NTE detail unavailable")
+                ref = int(datetime.combine(date.fromisoformat(row["date"]), datetime.min.time(), timezone.utc).timestamp())
+                item = new_schedule._normalize(raw, ref)
+                extracts = schedule.extract_all(games["nte"], item)
+                snippets = [m.group(0) for m in re.finditer(r".{0,200}(?:Limited Board|[Aa]vailab(?:le|ility):|before the Version|Maintenance Period).{0,180}", item.text)]
+                interesting.append({"id": row["id"], "title": row["title"], "url": row["url"],
+                                    "extracts": [{"kind": e.kind, "version": e.version, "fields": e.fields} for e in extracts],
+                                    "snippets": snippets[:18]})
+        emit("NTE historical and current board evidence", interesting)
         nr = next((r for r in nrows if r.get("id") == "264409"), None)
         matches = [r for r in erows if "sanctuary of ink" in (r.get("title") or "").lower()]
         emit("Publisher listing matches", {"nte": nr, "endfield": [{k: r.get(k) for k in ("id", "title", "url")}
