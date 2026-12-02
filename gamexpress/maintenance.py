@@ -53,7 +53,7 @@ from .config import CONFIG_DIR, Game
 from .discord import webhook_fingerprint
 from .http import NTE_REVIEWED_VIDEO, NTE_REVIEWED_VIDEO_SHA256, Probe
 from .media import twimg_orig, upgrade
-from .sources import hoyolab, kuro, launcher, new_schedule, nte_launcher
+from .sources import endfield_launcher_mirror, hoyolab, kuro, launcher, new_schedule, nte_launcher
 from .state import stable_hash, timing_notice_key
 from .textutil import find_version, version_key
 
@@ -575,6 +575,56 @@ def _endfield_launch_name(version: str, plan: dict) -> str:
     return name
 
 
+def _endfield_mirror_observation(record: dict, background: dict | None, now: int) -> bool:
+    """Track mirror content separately; a first sighting cannot identify a version."""
+    if not isinstance(background, dict) or not endfield_launcher_mirror.valid_video(
+            background.get("video"), background.get("sha256")):
+        return False
+    memo = record.get("endfield_mirror_background")
+    if not isinstance(memo, dict) or type(memo.get("last_seen")) is not int or not 0 < memo["last_seen"] <= now:
+        memo = {}
+    if memo.get("sha256") == background["sha256"]:
+        if memo.get("video") != background["video"]:
+            return False
+        if now - memo["last_seen"] >= 6 * 3600:
+            memo["last_seen"] = now
+            return True
+        return False
+    history = memo.get("history") if isinstance(memo.get("history"), list) else []
+    history = [h for h in history if isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h)][-23:]
+    previous = memo.get("sha256")
+    reused = background["sha256"] in history
+    if isinstance(previous, str) and re.fullmatch(r"[0-9a-f]{64}", previous) and previous not in history:
+        history.append(previous)
+    record["endfield_mirror_background"] = {**background, "first_seen": now, "last_seen": now,
+        "previous_seen": memo.get("last_seen") or 0, "reused": reused, "history": history[-24:], "owner": ""}
+    return True
+
+
+def _endfield_mirror_owner(record: dict, plans: dict, art: dict, now: int) -> bool:
+    """Associate a fresh mirror change only to a unique independently named launch."""
+    memo = record.get("endfield_mirror_background")
+    if not isinstance(memo, dict) or memo.get("owner") or memo.get("reused"):
+        return False
+    first, previous = memo.get("first_seen"), memo.get("previous_seen")
+    if (not endfield_launcher_mirror.valid_video(memo.get("video"), memo.get("sha256"))
+            or type(first) is not int or type(previous) is not int or not 0 < previous < first
+            or first - previous > 48 * 3600 or not 0 <= now - first <= 48 * 3600):
+        return False
+    matches = [(ver, _endfield_launch_name(ver, plan)) for ver, plan in plans.items()
+               if isinstance(ver, str) and isinstance(plan, dict) and _endfield_launch_name(ver, plan)
+               and type(plan.get("maint_start_ts")) is int and plan.get("maint_provenance") == "official"
+               and not plan.get("timing_hold") and plan["maint_start_ts"] - 3 * 86400 <= first <= plan["maint_start_ts"] + 86400]
+    if len(matches) != 1:
+        return False
+    linked = art.get(matches[0][1]) if isinstance(art, dict) else None
+    if not isinstance(linked, dict) or not linked.get("article_id") or not linked.get("artwork"):
+        return False
+    memo["owner"] = matches[0][0]
+    memo["association"] = "mirror-change-and-named-update-window"
+    return True
+
+
 def _endfield_background_owner(record: dict, plans: dict, art: dict, now: int) -> bool:
     """Associate a recently changed slot heuristically with one official named launch.
 
@@ -772,6 +822,15 @@ async def _verify_launch_video(fetcher, url: str, now: int, *, cache: dict[str, 
         if cache is not None and key in cache:
             return cache[key]
         verify = getattr(fetcher, "verify_nte_feed_video", None)
+        ok = bool(await verify(url, expected_sha256)) if callable(verify) else False
+        if cache is not None:
+            cache[key] = ok
+        return ok
+    if endfield_launcher_mirror.valid_video(url, expected_sha256):
+        key = f"{url}#sha256={expected_sha256}"
+        if cache is not None and key in cache:
+            return cache[key]
+        verify = getattr(fetcher, "verify_endfield_feed_video", None)
         ok = bool(await verify(url, expected_sha256)) if callable(verify) else False
         if cache is not None:
             cache[key] = ok
@@ -1354,13 +1413,16 @@ async def resolve_launch_media(
         fresh_artworks.append((url, _build_asset_meta(
             url, version, extra={"asset_id": f"nte-feed-observed:{version}", "hash": digest,
                                  "slot": "observed-launch-background"})))
-    observed_background = plan.get("endfield_observed_background")
-    if (game.key == "endfield" and "launch_video" not in ov and isinstance(observed_background, dict)
-            and observed_background.get("owner") == version and observed_background.get("video")):
-        url = observed_background["video"]
-        fresh_videos.append((url, _build_asset_meta(
-            url, version, explicit_version_link=False,
-            extra={"asset_id": f"gryphline-observed:{version}", "slot": "observed-launch-background"})))
+    for observed_background in (plan.get("endfield_observed_background"), plan.get("endfield_mirror_background")):
+        if (game.key == "endfield" and "launch_video" not in ov and isinstance(observed_background, dict)
+                and observed_background.get("owner") == version and observed_background.get("video")):
+            url = observed_background["video"]
+            digest = observed_background.get("sha256") or ""
+            if not url.startswith("https://peebify.net/") or endfield_launcher_mirror.valid_video(url, digest):
+                fresh_videos.append((url, _build_asset_meta(
+                    url, version, explicit_version_link=False,
+                    extra={"asset_id": f"endfield-observed:{version}", "hash": digest,
+                           "slot": "observed-launch-background"})))
 
     if game.launcher.get("type") == "hoyoplay":
         gid = str(game.launcher.get("game_id") or "")
@@ -1869,13 +1931,16 @@ def _reviewed_phase2(plan: dict, now: int) -> tuple[str, int] | None:
     return video, int(ts)
 
 
-def _observed_background_version(game: Game, record: dict, plans: dict, now: int) -> tuple[str, dict, str] | None:
+def _observed_background_version(game: Game, record: dict, plans: dict, now: int,
+                                 *, mirror: bool = False) -> tuple[str, dict, str] | None:
     """Infer a current update and phase for a fresh mid-update launcher change.
 
     Bounds are safety policy, not a publisher schedule: stale observations, an imminent
     next update, competing starts, and installs without a posted or seeded milestone are held.
     """
-    memo = record.get(f"{game.key}_background")
+    memo = record.get("endfield_mirror_background" if mirror and game.key == "endfield" else f"{game.key}_background")
+    if mirror and game.key != "endfield":
+        return None
     if not isinstance(memo, dict) or memo.get("reused") or memo.get("owner"):
         return None
     first, previous = memo.get("first_seen"), memo.get("previous_seen")
@@ -1894,6 +1959,10 @@ def _observed_background_version(game: Game, record: dict, plans: dict, now: int
                 return None
         except (TypeError, ValueError):
             return None
+    elif game.key == "endfield" and mirror:
+        if not endfield_launcher_mirror.valid_video(video, memo.get("sha256")):
+            return None
+        identity = "peebify-sha256:" + memo["sha256"]
     elif game.key == "endfield":
         url = video or image
         try:
@@ -1929,6 +1998,17 @@ def _observed_background_version(game: Game, record: dict, plans: dict, now: int
         return None
     vstate = (record.get("versions") or {}).get(ver) or {}
     milestones = [vstate.get(k) or {} for k in ("preload", "maintenance")]
+    if mirror:
+        # A cross-source switch alone must not duplicate the publisher video.
+        # Only an already delivered mirror baseline can authorize later mirror
+        # changes; SHA-256 history recognizes re-used assets across URLs.
+        prior = (vstate.get("launch_media") or {})
+        old_video = prior.get("video")
+        old_hash = (prior.get("video_meta") or {}).get("hash")
+        if (not endfield_launcher_mirror.valid_video(old_video, old_hash)
+                or old_hash not in (memo.get("history") or [])
+                or not any(entry.get("status") == "posted" and entry.get("media_url") == old_video for entry in milestones)):
+            return None
     if not any(entry.get("status") in ("posted", "seeded") for entry in milestones):
         return None
     # A low-tier first card may still be upgraded to its launch video during its
@@ -1941,8 +2021,8 @@ def _observed_background_version(game: Game, record: dict, plans: dict, now: int
 
 
 async def _send_observed_background(ctx, game: Game, record: dict, plans: dict, hook: str,
-                                    *, ephemeral: bool, verified_cache: dict) -> None:
-    candidate = _observed_background_version(game, record, plans, ctx.now)
+                                    *, ephemeral: bool, verified_cache: dict, mirror: bool = False) -> None:
+    candidate = _observed_background_version(game, record, plans, ctx.now, mirror=mirror)
     if not candidate:
         return
     ver, memo, key = candidate
@@ -1965,7 +2045,8 @@ async def _send_observed_background(ctx, game: Game, record: dict, plans: dict, 
              for u in ((vstate.get(k) or {}).get("media_url"), (vstate.get(k) or {}).get("additional_media_url")) if u}
     if video and video in shown:
         return
-    if video and await _verify_launch_video(ctx.fetcher, video, ctx.now, cache=verified_cache):
+    if video and await _verify_launch_video(ctx.fetcher, video, ctx.now, cache=verified_cache,
+                                             expected_sha256=str(memo.get("sha256") or "") if mirror else ""):
         media = video
     elif image and image not in shown and await _verify_url(ctx.fetcher, image, ctx.now, cache=verified_cache):
         media = image
@@ -2672,7 +2753,16 @@ async def _run_game_maintenance(
 
         if game.key == "endfield":
             background = await launcher.gryphline_main_background(ctx.fetcher)
+            # Observe the mirror independently, so switching sources is never
+            # mistaken for a wallpaper change. A failed optional read leaves its
+            # baseline unchanged and never takes down the publisher path.
+            try:
+                mirror = await endfield_launcher_mirror.background(ctx.fetcher)
+            except Exception:  # noqa: BLE001 — optional third-party source must not stop maintenance
+                log.warning("Endfield wallpaper mirror read failed; retaining publisher fallback")
+                mirror = None
             changed = _endfield_background_observation(record, background, ctx.now)
+            changed = _endfield_mirror_observation(record, mirror, ctx.now) or changed
             memo = record.get("endfield_background") or {}
             first = memo.get("first_seen")
             previous = memo.get("previous_seen")
@@ -2685,11 +2775,29 @@ async def _run_game_maintenance(
                                     and plan.get("maint_provenance") == "official" and not plan.get("timing_hold")
                                     and plan["maint_start_ts"] - 3 * 86400 <= first <= plan["maint_start_ts"] + 86400
                                     for ver, plan in plans.items()))
-            if maybe_launch:
+            if maybe_launch and isinstance(background, dict) and background.get("video") == memo.get("video"):
                 changed = _endfield_background_owner(record, plans, await get_endfield_art(), ctx.now) or changed
             owner = memo.get("owner")
-            if owner in plans:
+            if (owner in plans and isinstance(background, dict) and background.get("video")
+                    and background.get("video") == memo.get("video")):
                 plans[owner]["endfield_observed_background"] = copy.deepcopy(memo)
+            mirror_memo = record.get("endfield_mirror_background") or {}
+            mirror_first, mirror_previous = mirror_memo.get("first_seen"), mirror_memo.get("previous_seen")
+            maybe_mirror = (type(mirror_first) is int and type(mirror_previous) is int and 0 < mirror_previous < mirror_first
+                            and mirror_first - mirror_previous <= 48 * 3600 and 0 <= ctx.now - mirror_first <= 48 * 3600
+                            and not mirror_memo.get("owner") and not mirror_memo.get("reused")
+                            and any(isinstance(ver, str) and isinstance(plan, dict) and _endfield_launch_name(ver, plan)
+                                    and type(plan.get("maint_start_ts")) is int and plan.get("maint_provenance") == "official"
+                                    and not plan.get("timing_hold")
+                                    and plan["maint_start_ts"] - 3 * 86400 <= mirror_first <= plan["maint_start_ts"] + 86400
+                                    for ver, plan in plans.items()))
+            mirror_current = (isinstance(mirror, dict) and mirror.get("video") == mirror_memo.get("video")
+                              and mirror.get("sha256") == mirror_memo.get("sha256"))
+            if maybe_mirror and mirror_current:
+                changed = _endfield_mirror_owner(record, plans, await get_endfield_art(), ctx.now) or changed
+            mirror_owner = mirror_memo.get("owner")
+            if mirror_owner in plans and mirror_current:
+                plans[mirror_owner]["endfield_mirror_background"] = copy.deepcopy(mirror_memo)
             if changed and not ephemeral:
                 ctx.state.save()
 
@@ -3076,6 +3184,9 @@ async def _run_game_maintenance(
             if game.key in ("zzz", "endfield"):
                 await _send_reviewed_phase2(ctx, game, ver, plan, vstate, hook, seeded_at=seeded_at,
                                             ephemeral=ephemeral, verified_cache=verified_cache)
-        if game.key in ("zzz", "endfield"):
+        if game.key == "zzz" or (game.key == "endfield" and isinstance(background, dict)):
             await _send_observed_background(ctx, game, record, plans, hook, ephemeral=ephemeral,
                                             verified_cache=verified_cache)
+        if game.key == "endfield" and background is None and mirror_current:
+            await _send_observed_background(ctx, game, record, plans, hook, ephemeral=ephemeral,
+                                            verified_cache=verified_cache, mirror=True)

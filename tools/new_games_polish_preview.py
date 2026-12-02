@@ -17,7 +17,7 @@ from gamexpress import maintenance, schedule  # noqa: E402
 from gamexpress.config import load_games, load_overrides, load_settings  # noqa: E402
 from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
-from gamexpress.sources import endfield, new_schedule, nte_candidate  # noqa: E402
+from gamexpress.sources import endfield, endfield_launcher_mirror, new_schedule, nte_candidate  # noqa: E402
 from gamexpress.sources.twitter import FX_SOURCES, XClient, item_from_fx_json  # noqa: E402
 
 
@@ -113,9 +113,13 @@ async def main():
             "https://peebify.net/launcher/wallpaper/arknights-endfield/wallpapers-slogan.json",
             source="endfield-peebify-audit", retries=0, timeout=12, allow_redirects=False)
         rows = mirror.get("backgrounds") if isinstance(mirror, dict) else None
+        parsed_mirror = endfield_launcher_mirror.parse_feed(mirror)
+        verified_mirror = (await fetcher.verify_endfield_feed_video(parsed_mirror["video"], parsed_mirror["sha256"])
+                           if parsed_mirror else False)
         emit("Endfield third-party wallpaper schema audit", {
             "top": {k: v for k, v in mirror.items() if k != "backgrounds"} if isinstance(mirror, dict) else None,
-            "backgrounds": rows if isinstance(rows, list) else None})
+            "backgrounds": rows if isinstance(rows, list) else None,
+            "parsed": bool(parsed_mirror), "full_video_hash_verified": verified_mirror})
         # Audit available discovery, not evidence that an unlisted notice never existed.
         end_completion_rows = [{"id": r.get("id"), "title": r.get("title")} for r in erows
                                if re.search(r"maintenan|complet|servers?", r.get("title") or "", re.I)]

@@ -1395,3 +1395,30 @@ is currently disabled, so its absence from the scoped `served` list is expected.
 News-Express Devvit source default separately includes `SilverPalaceOfficial`, but a source
 default does not prove the deployed relay's current settings or health. Enabling a draft
 game or claiming the remote relay is broken based only on the scoped log would be unsafe.
+When candidate official news is enabled while Silver Palace is outside the active schedule/code
+scope, the monitor now reports that scope explicitly without claiming the relay is healthy or
+broken. If Silver Palace is later enabled, an absent relay listing cannot inherit an unrelated
+subreddit's quiet status; ordinary Reddit fallback remains available.
+
+### Endfield third-party wallpaper fallback
+
+The optional Peebify Endfield feed is observed separately from the official GRYPHLINE slot;
+switching between sources is not treated as a change. Only one consistent row with a constrained
+HTTPS video URL and matching full SHA-256 is accepted, and the whole MP4 is verified without
+redirects before selection and after restart. A fresh change with a recent previous observation,
+unique official launch window, and independently named publisher launcher artwork may be used as
+an explicitly timing-associated fallback when a preferred publisher video is not associated.
+First sightings, reused hashes, stale observations, conflicts, and unverifiable files remain unknown.
+A later mirror change is eligible only if a posted launch card already used a verified mirror
+baseline and the publisher slot is unavailable. This avoids treating a publisher-to-mirror switch
+as a new video when the two sources might contain identical bytes. Later updates are labelled as
+observed background changes, not confirmed phases; gaps and outages may cause a change to be held.
+The direct third-party URL is mutable after verification and neither a playback guarantee nor a
+publisher version/phase statement. The optional mirror read cannot disable the publisher path.
+
+The separate `new-games-refined-dedicated` manual profile has a fresh permanent claim, requires
+main and the first workflow attempt, and re-runs the source-backed fake rehearsal and private route
+checks before claiming. Its 26 labelled silent test posts and four in-run edits use isolated clocks,
+not production state or proof of historical availability. A read-only `new-games-refined-preview`
+can be run on the work branch; no Discord delivery occurs in that preview. Do not reuse or reset
+previous permanent claims, and obtain the user's approval before merging or sending a new rehearsal.
