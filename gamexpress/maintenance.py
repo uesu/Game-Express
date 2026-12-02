@@ -1142,16 +1142,25 @@ def resolve_version_plans(
 
         live_ts: int | None = None
         live_src = ""
+        live_observed = False
         if start_ts:
             for e in ver_extracts:
                 done_ts = (e.fields or {}).get("maint_completed_ts")
                 if not done_ts or schedule.PRIORITY.get(e.item.source, 0) < schedule.PRIORITY["x"]:
                     continue
                 done_ts = int(done_ts)
-                if not (int(start_ts) + LIVE_MIN_DOWNTIME_S <= done_ts <= int(start_ts) + LIVE_WINDOW_S):
+                if not (int(start_ts) + LIVE_MIN_DOWNTIME_S <= done_ts <= min(now, int(start_ts) + LIVE_WINDOW_S)):
+                    continue
+                # Only an explicitly numbered, validated NTE publisher article
+                # with a real publication timestamp can use this path. The
+                # unnumbered social path is separately identity-checked.
+                if (game.key == "nte" and (not nte_maintenance._official(e.item, now) or not e.item.published_ts
+                                           or schedule.find_version(e.item.full) != ver)):
                     continue
                 if live_ts is None or done_ts < live_ts:
-                    live_ts, live_src = done_ts, e.item.source
+                    live_ts = done_ts
+                    live_observed = game.key == "nte"
+                    live_src = "official completion post" if live_observed else e.item.source
 
         timing_hold_key = {"nte": "nte_timing_hold_day", "endfield": "endfield_regional_hold_ts"}.get(game.key)
         timing_hold = int(merged_official.get(timing_hold_key) or 0) if timing_hold_key else 0
@@ -1199,7 +1208,7 @@ def resolve_version_plans(
             "timing_hold_key": timing_hold_key,
             "timing_hold": timing_hold,
             "live_ts": live_ts,
-            "live_provenance": "official" if live_ts else "",
+            "live_provenance": ("observed" if live_observed else "official") if live_ts else "",
             "live_source": live_src,
             "preinstall_ts": pre_ts,
             "preinstall_estimated": pre_est,
@@ -1731,7 +1740,16 @@ async def _resolve_live_signal(ctx, game: Game, ver: str, plan: dict, vstate: di
     reopening signal for WW; launcher resource versions alone never count.
     """
     if plan.get("live_ts"):
-        return int(plan["live_ts"]), False, plan.get("live_provenance") or "official", plan.get("live_source") or ""
+        if game.key == "nte":
+            entry = vstate.get("maintenance") or {}
+            start = plan.get("maint_start_ts")
+            events = record.get("nte_events") or {}
+            event = events.get(nte_maintenance._key(start)) if type(start) is int and isinstance(events, dict) else None
+            if (entry.get("status") != "posted" or entry.get("ts") != start or vstate.get("nte_completion_hold")
+                    or (isinstance(event, dict) and (event.get("hold") or event.get("completion_hold")))):
+                return None, False, "", ""
+        provenance = plan.get("live_provenance") or "official"
+        return int(plan["live_ts"]), provenance == "observed", provenance, plan.get("live_source") or ""
     entry = vstate.get("live") or {}
     if entry.get("status") in ("posted", "seeded", "ambiguous"):
         return None, False, "", ""
@@ -2254,6 +2272,62 @@ def _nte_phase2_from_sources(game: Game, event: dict, items: list, records: dict
     return result
 
 
+def _apply_nte_numbered_completion(ctx, plans: dict, record: dict) -> bool:
+    """Associate verified dated completion posts to one posted official launch.
+
+    The publisher-local event date and a bounded time window must identify one
+    official numbered launch, including against other candidate plans. The post
+    timestamp is an observation, never an actual end-time correction. Ordinary
+    unverified timeline items, scheduled ends, and region-only notices do not
+    establish reopening. Holds are sticky and shared with peers.
+    """
+    versions = record.get("versions") if isinstance(record.get("versions"), dict) else {}
+    evidence = {}
+    for item in getattr(ctx, "nte_completion_items", []):
+        identity = nte_maintenance.completion_identity(item, ctx.now)
+        if identity:
+            day, observed, kind = identity
+            evidence.setdefault(day, []).append((observed, kind, item.url))
+    candidates = {}
+    for version, plan in plans.items():
+        if not isinstance(plan, dict) or plan.get("timing_hold") or plan.get("nte_event_suppressed"):
+            continue
+        start = plan.get("maint_start_ts")
+        notice = plan.get("timing_notice") or {}
+        if (type(start) is not int or plan.get("maint_provenance") != "official"
+                or not isinstance(notice, dict) or notice.get("rank") != schedule.PRIORITY["nte"]
+                or notice.get("start_ts") != start):
+            continue
+        candidates.setdefault(nte_maintenance._key(start), []).append((version, start, plan))
+    changed = False
+    for day, matches in candidates.items():
+        if len(matches) != 1:
+            continue
+        version, start, plan = matches[0]
+        vstate = versions.get(version)
+        entry = vstate.get("maintenance") if isinstance(vstate, dict) else None
+        if (not isinstance(entry, dict) or entry.get("status") != "posted" or entry.get("ts") != start):
+            continue
+        events = record.get("nte_events") or {}
+        event = events.get(day) if isinstance(events, dict) else None
+        if isinstance(event, dict) and (event.get("hold") or event.get("completion_hold")):
+            continue
+        selected = [(t, kind, url) for t, kind, url in evidence.get(day, [])
+                    if start + LIVE_MIN_DOWNTIME_S <= t <= start + LIVE_WINDOW_S]
+        if any(kind == "hold" for _, kind, _ in selected) and not vstate.get("nte_completion_hold"):
+            vstate["nte_completion_hold"] = True
+            changed = True
+        if vstate.get("nte_completion_hold"):
+            ctx.warnings.append(f"NTE {version}: completion correction held for review")
+            continue
+        complete = [(t, url) for t, kind, url in selected if kind == "complete"]
+        if complete:
+            observed, url = min(complete)
+            plan.update(live_ts=observed, live_provenance="observed", live_source="official completion post",
+                        nte_completion_url=url)
+    return changed
+
+
 async def _nte_midversion_video(ctx, version: str, start: int, cache: dict) -> str:
     """Optional explicitly reviewed version-level media, never a phase assertion.
 
@@ -2523,6 +2597,8 @@ async def _run_game_maintenance(
         if game.key == "nte":
             await _run_nte_standalone(ctx, game, hook, fp, record, plans,
                                       ephemeral=ephemeral, verified_cache=verified_cache)
+            if _apply_nte_numbered_completion(ctx, plans, record) and not ephemeral:
+                ctx.state.save()
 
         # Persist first-observed launcher availability timestamps immediately so repeated runs
         # and restarts never move an observation timestamp forward with `ctx.now`.
@@ -2835,6 +2911,7 @@ async def _run_game_maintenance(
                                         estimate_source=(est_src if auth_ts_upgrade else
                                                          entry.get("estimate_source", est_src)),
                                         observed=False if auth_ts_upgrade else entry.get("provenance") == "observed",
+                                        observed_source=entry.get("observed_source") or "",
                                         media_inferred=_media_inferred(staged_vstate, new_url),
                                     )
                                     res = await ctx.webhook.edit(hook, msg_id, edit_card)
@@ -2937,6 +3014,7 @@ async def _run_game_maintenance(
                     estimated=is_est,
                     estimate_source=est_src,
                     observed=is_obs,
+                    observed_source=est_src if game.key == "nte" and kind == "live" else "",
                     media_inferred=_media_inferred(staged_vstate, media_url),
                 )
                 result = await ctx.webhook.send(hook, payload, stop_on_ambiguous=True)
@@ -2975,6 +3053,7 @@ async def _run_game_maintenance(
                     "end_ts": int(end_ts) if (kind == "maintenance" and end_ts) else None,
                     "provenance": prov_tag,
                     "estimate_source": est_src if is_est else "",
+                    "observed_source": est_src if is_obs else "",
                     "posted_at": ctx.now,
                     "message_id": result.message_id,
                     "media_tier": media_tier,
@@ -2989,7 +3068,7 @@ async def _run_game_maintenance(
                 ctx.report.append(
                     f"🚀 {game.short} {ver} {kind}: posted ({result.message_id}, media tier {media_tier})"
                 )
-                if kind == "live":
+                if kind == "live" and not (game.key == "nte" and is_obs):
                     await _correct_maintenance_end(
                         ctx, game, ver, plan, vstate, hook, ping, int(start_ts), ephemeral=ephemeral,
                     )

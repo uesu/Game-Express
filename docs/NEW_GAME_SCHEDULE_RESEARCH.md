@@ -1367,6 +1367,16 @@ post time is an observation, not an exact reopening time. The same audit reconst
 1.5 phase-two transition from the official December notice and the complete bounded launch
 history in an isolated ledger; this does not demonstrate a production edit or post.
 
+The verified, dated completion intake also applies to numbered launches: a unique official
+launch window on the same publisher-local date must already have a posted maintenance card.
+The dated notice, not support advice or a scheduled article end, establishes reopening.
+Regional-only notices cannot establish global reopening, and corrections create a sticky
+hold shared with peers. The post timestamp is displayed as an observation and is not patched
+into the maintenance card as an exact end. The scheduled article end remains visible there
+as a schedule when completion evidence is absent; it does not trigger a `Servers Live` post.
+These rules are conservative rather than a guarantee that every future publisher format or
+social-feed outage can be detected.
+
 The official Endfield [1.7 update notes](https://endfield.gryphline.com/en-us/news/0740)
 identify Mimino as a new 5★ operator claimable through an event, not as a Chartered or
 RE-Factor rate-up. The existing banner extraction intentionally does not turn that reward

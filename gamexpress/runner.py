@@ -309,10 +309,17 @@ async def gather_nte_completion(ctx: Ctx) -> None:
         return
     record = ctx.state.data.get("maintenance", {}).get("nte", {})
     events = record.get("nte_events", {}) if isinstance(record, dict) else {}
-    if not isinstance(events, dict) or not any(
-            isinstance(e, dict) and e.get("status") == "posted" and type(e.get("start_ts")) is int
-            and e["start_ts"] <= ctx.now <= e["start_ts"] + maintenance.LIVE_WINDOW_S
-            for e in events.values()):
+    versions = record.get("versions", {}) if isinstance(record, dict) else {}
+    event_active = isinstance(events, dict) and any(
+        isinstance(e, dict) and e.get("status") == "posted" and type(e.get("start_ts")) is int
+        and e["start_ts"] <= ctx.now <= e["start_ts"] + maintenance.LIVE_WINDOW_S
+        for e in events.values())
+    launch_active = isinstance(versions, dict) and any(
+        isinstance(v, dict) and isinstance(v.get("maintenance"), dict)
+        and v["maintenance"].get("status") == "posted" and type(v["maintenance"].get("ts")) is int
+        and v["maintenance"]["ts"] <= ctx.now <= v["maintenance"]["ts"] + maintenance.LIVE_WINDOW_S
+        for v in versions.values())
+    if not (event_active or launch_active):
         return
     # Broader than the completion parser so dated denials/corrections can hold
     # a completion in the same batch. No such items join the schedule pipeline.

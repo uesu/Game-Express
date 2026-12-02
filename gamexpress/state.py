@@ -420,6 +420,9 @@ class State:
                     if not isinstance(vrec, dict):
                         continue
                     dst = _as_dict_slot(versions, ver)
+                    if game == "nte" and vrec.get("nte_completion_hold") is True and not dst.get("nte_completion_hold"):
+                        dst["nte_completion_hold"] = True
+                        imported += 1
                     other_notice = vrec.get("timing_notice")
                     if timing_notice_key(other_notice) > timing_notice_key(dst.get("timing_notice")):
                         dst["timing_notice"] = copy.deepcopy(other_notice)

@@ -882,8 +882,14 @@ def test_feature4_uses_notice_and_guards_completion():
     completed = item("nte", "Version 1.5 Maintenance Completion Notice",
                      "Version 1.5 update maintenance has been completed.", source="nte",
                      published="2026-11-11T02:00:00")
+    completed = replace(completed, url="https://nte.perfectworld.com/en/article/news/gamenews/20261111/999.html")
     plans = maintenance.resolve_version_plans(g, {}, [p, completed], {}, {}, end)
     assert plans["1.5"]["live_ts"] == ts("2026-11-11T02:00:00")
+    assert plans["1.5"]["live_provenance"] == "observed"
+    assert not maintenance.resolve_version_plans(g, {}, [p, replace(completed, published_ts=0,
+        reference_ts=ts("2026-11-11T00:00:00"))], {}, {}, end)["1.5"]["live_ts"]
+    assert not maintenance.resolve_version_plans(g, {}, [p, replace(completed,
+        url="https://example.com/notice")], {}, {}, end)["1.5"]["live_ts"]
     live_card = cards.maintenance_payload(g, "1.5", "live", start_ts=end, ping=Ping(everyone=True))
     assert live_card["allowed_mentions"] == {"parse": []}
 
@@ -1329,7 +1335,13 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
                              published="2026-11-11T02:00:00")]
             return []
         async def official_code_items(self, game, want, since):
-            return []  # this fixture exercises numbered completion, not verified standalone X
+            if game.key == "nte" and state["stage"] == 4:
+                post = _nte_completion(url_id="2120313364949995882", published=done, text=(
+                    "Server Maintenance Complete: Nov 11, 2026\n"
+                    "Maintenance is complete and the servers are back online. "
+                    "If you have issues logging in, please contact support."))
+                return [post] if post.published_ts >= since and want(post.text) else []
+            return []
     class Hook:
         def __init__(self, *args, **kwargs):
             self.sends, self.edits = [], []
@@ -1402,8 +1414,10 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
         reopened = asyncio.run(step(4, done + 60))
         assert len(reopened.webhook.sends) == 2 and all("Servers Live" in json.dumps(p) for _, p in reopened.webhook.sends)
         assert all(p["allowed_mentions"] == {"parse": []} for _, p in reopened.webhook.sends)
-        assert len(reopened.webhook.edits) == 2  # corrections to the two game-channel maintenance cards
-        assert {u for u, _, _ in reopened.webhook.edits} == {nte_hook, end_hook}
+        # NTE's publisher post establishes availability by its timestamp, not
+        # the exact reopening, so it must not overwrite the scheduled end.
+        assert len(reopened.webhook.edits) == 1
+        assert {u for u, _, _ in reopened.webhook.edits} == {end_hook}
         again = asyncio.run(step(4, done + 120))
         assert not again.webhook.sends and not again.webhook.edits
 
@@ -4143,6 +4157,127 @@ def test_nte_phase2_official_board_history_and_silent_edit():
         peer = State.load(Path(tmp) / "peer.json")
         peer.merge_peer(ctx.state.data, include_maintenance=True)
         assert peer.maintenance_record("nte")["nte_events"]["2026-12-02"]["event_phase"] == 2
+
+
+def test_nte_screenshot_completion_formats_do_not_use_support_advice():
+    from gamexpress import nte_maintenance
+
+    examples = [
+        ("2127924566454661130", "Dec 2", "2026-12-02T00:35:00", "2026-12-02"),
+        ("2120313364949995882", "Nov 11", "2026-11-11T00:31:00", "2026-11-11"),
+        ("2112706952543580393", "Oct 21", "2026-10-21T00:46:00", "2026-10-21"),
+        ("2105094231308345770", "Sept 30", "2026-09-30T00:35:00", "2026-09-30"),
+        ("2097482582846017857", "Sept 9", "2026-09-09T00:29:00", "2026-09-09"),
+    ]
+    for post_id, date, published, expected in examples:
+        body = (f"Server Maintenance Complete: {date}, 2026 🎉\nHey Appraiser,\n"
+                "Maintenance is complete and the servers are back online. You're all clear to log back in.\n"
+                "Thanks for your patience and support! If you run into any issues logging in or playing, "
+                "please contact us through the in-game Support Center. Have fun out there!")
+        post = _nte_completion(url_id=post_id, text=body, published=ts(published))
+        assert nte_maintenance.completion_identity(post, post.published_ts + 1) == (expected, post.published_ts, "complete")
+        unrelated = body + " Some rewards are not available if you missed the event."
+        assert nte_maintenance.completion_identity(replace(post, text=unrelated), post.published_ts + 1)[2] == "complete"
+    regional = _nte_completion(url_id="210053273499885887", published=ts("2026-09-16T02:44:00"), text=(
+        "Asia & SEA Server Maintenance Complete\nMaintenance is complete and the servers are back online."))
+    assert nte_maintenance.completion_identity(regional, regional.published_ts + 1) is None
+
+
+def test_nte_numbered_launch_verified_completion_replay_and_corrections():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress import runner
+    from gamexpress.discord import SendResult
+    from gamexpress.state import State
+
+    game = GAMES["nte"]
+    start = ts("2026-11-10T22:00:00")
+    post = item("nte", "Version 1.5 [Once Upon a Glitched Call] Patch Notes",
+                "NTE will undergo maintenance.\nMaintenance Period: Nov 11, 2026, 06:00 – 11:00 (UTC+8).",
+                source="nte", published="2026-11-09T00:00:00")
+    completion = _nte_completion(url_id="2120313364949995882", published=ts("2026-11-11T00:31:00"), text=(
+        "Server Maintenance Complete: Nov 11, 2026 🎉\nHey Appraiser,\n"
+        "Maintenance is complete and the servers are back online. You're all clear to log back in.\n"
+        "The new version awaits. If you run into any issues, contact support."))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        def make(now, evidence=()):
+            ctx = make_ctx(path, items={"nte": [post]}, now=now, ONLY="maintenance",
+                           MAINTENANCE_ENABLED="1", MAINTENANCE_GAMES="nte", DISCORD_WEBHOOK_MAINTENANCE_NTE=HOOK)
+            ctx.games = [game]
+            ctx.nte_completion_items = list(evidence)
+            return ctx
+        ctx = make(start - 3600)
+        asyncio.run(maintenance.run(ctx))
+        ctx.state.save()
+        ctx = make(start + 60)
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="maint")])
+        asyncio.run(maintenance.run(ctx))
+        assert len(ctx.webhook.sends) == 1 and "Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+        ctx.state.save()
+        ctx = make(completion.published_ts + 60, [completion])
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="live")])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        rendered = json.dumps(ctx.webhook.sends[0])
+        assert "[NTE - 1.5] Servers Live" in rendered and "official completion post" in rendered
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        assert not ctx.webhook.edits  # observation is not an exact reopening time
+        entry = ctx.state.maintenance_record("nte")["versions"]["1.5"]
+        assert not entry["maintenance"].get("end_actual") and entry["live"]["provenance"] == "observed"
+        ctx.state.save()
+        ctx = make(completion.published_ts + 120, [completion])
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert not ctx.webhook.sends and not ctx.webhook.edits
+        denial = replace(completion, id="2120313364949995883",
+                         url="https://x.com/NTE_GL/status/2120313364949995883",
+                         published_ts=completion.published_ts + 180,
+                         text=completion.text + " Correction: the servers are not online.")
+        ctx = make(denial.published_ts + 1, [completion, denial])
+        ctx.webhook = ScriptedWebhook([])
+        asyncio.run(maintenance.run(ctx))
+        assert ctx.state.maintenance_record("nte")["versions"]["1.5"]["nte_completion_hold"]
+        peer = State.load(Path(tmp) / "peer.json")
+        peer.merge_peer(ctx.state.data, include_maintenance=True)
+        assert peer.maintenance_record("nte")["versions"]["1.5"]["nte_completion_hold"]
+        # The collector must also activate for versioned launch records.
+        ctx.x = type("X", (), {"official_code_items": AsyncMock(return_value=[completion])})()
+        asyncio.run(runner.gather_nte_completion(ctx))
+        assert ctx.nte_completion_items == [completion]
+
+
+def test_nte_numbered_completion_requires_unique_official_posted_launch():
+    from test_smoke import make_ctx
+
+    start = ts("2026-11-10T22:00:00")
+    post = _nte_completion(url_id="2120313364949995882", published=ts("2026-11-11T00:31:00"), text=(
+        "Server Maintenance Complete: Nov 11, 2026\nMaintenance is complete and the servers are back online."))
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = make_ctx(Path(tmp) / "state.json", now=post.published_ts + 1)
+        ctx.nte_completion_items = [post]
+        p = {"maint_start_ts": start, "maint_provenance": "official",
+             "timing_notice": {"rank": schedule.PRIORITY["nte"], "start_ts": start}}
+        record = {"versions": {"1.5": {"maintenance": {"status": "posted", "ts": start}}}}
+        ambiguous = {"1.5": copy.deepcopy(p), "1.6": copy.deepcopy(p)}
+        assert not maintenance._apply_nte_numbered_completion(ctx, ambiguous, record)
+        assert not any(plan.get("live_ts") for plan in ambiguous.values())
+        for mutation in ({"maint_provenance": "estimated"}, {"timing_hold": 1},
+                         {"nte_event_suppressed": True}, {"timing_notice": {}}):
+            plans = {"1.5": {**p, **mutation}}
+            maintenance._apply_nte_numbered_completion(ctx, plans, record)
+            assert not plans["1.5"].get("live_ts")
+        plans = {"1.5": copy.deepcopy(p)}
+        record["versions"]["1.5"]["maintenance"]["status"] = "seeded"
+        maintenance._apply_nte_numbered_completion(ctx, plans, record)
+        assert not plans["1.5"].get("live_ts")
+        record["versions"]["1.5"]["maintenance"]["status"] = "posted"
+        ctx.nte_completion_items = [replace(post, text=post.text.replace("servers are back", "Asia servers are back"))]
+        maintenance._apply_nte_numbered_completion(ctx, plans, record)
+        assert not plans["1.5"].get("live_ts")
+        ctx.nte_completion_items = []
+        maintenance._apply_nte_numbered_completion(ctx, plans, record)
+        assert not plans["1.5"].get("live_ts")  # scheduled end is not reopening
 
 
 if __name__ == "__main__":

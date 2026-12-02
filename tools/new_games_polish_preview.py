@@ -18,7 +18,7 @@ from gamexpress.config import load_games, load_overrides, load_settings  # noqa:
 from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
 from gamexpress.sources import endfield, new_schedule, nte_candidate  # noqa: E402
-from gamexpress.sources.twitter import XClient  # noqa: E402
+from gamexpress.sources.twitter import FX_SOURCES, XClient, item_from_fx_json  # noqa: E402
 
 
 def emit(title, value):
@@ -82,6 +82,21 @@ async def main():
         expected = [it for it in completion if it.id == "2127924566454661130"]
         emit("NTE completion live source audit", {"matched_detail_count": len(expected),
              "identity": nte_maintenance.completion_identity(expected[0], int(time.time())) if expected else None})
+        ids = ("2127924566454661130", "2120313364949995882", "2112706952543580393",
+               "210053273499885887", "2105094231308345770", "2097482582846017857")
+        historical = []
+        for tid in ids:
+            detail = None
+            for source, template in FX_SOURCES:
+                data = await fetcher.get_json(template.format(id=tid), source=source, retries=0)
+                tweet = data.get("tweet") if isinstance(data, dict) else None
+                if (isinstance(tweet, dict) and str(tweet.get("id") or "") == tid
+                        and str((tweet.get("author") or {}).get("screen_name") or "").lower() == "nte_gl"):
+                    detail = item_from_fx_json("nte", data)
+                    break
+            historical.append({"id": tid, "identity": nte_maintenance.completion_identity(detail, int(time.time()))
+                               if detail else None, "verified_detail": bool(detail)})
+        emit("NTE screenshot completion detail audit", historical)
         # Record exact surrounding publisher wording without making a rate-up claim.
         endrows = [r for r in erows if r.get("id") == "3835" or (
             "shrooms" in (r.get("title") or "").lower() and "update notes" in (r.get("title") or "").lower())]
