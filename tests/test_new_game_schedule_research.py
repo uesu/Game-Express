@@ -3853,7 +3853,10 @@ def test_refresh_current_nte_boundary_holds_wrong_routes_and_duplicate_posts():
             calls.append((game, payload))
             return SendResult(True, 200, message_id="123")
         payload = maintenance_payload(GAMES["nte"], "1.5", "maintenance", start_ts=1796162400,
-                                      end_ts=1796180400, scheduled_end=True, version_inferred=True)
+                                      end_ts=1796180400, scheduled_end=True, version_inferred=True, event_phase=2)
+        unproven = maintenance_payload(GAMES["nte"], "1.5", "maintenance", start_ts=1796162400,
+                                       end_ts=1796180400, scheduled_end=True, version_inferred=True)
+        assert not (await CurrentNTEBoundary(send).send(ROUTES["nte"], unproven)).ok and not calls
         wrong = CurrentNTEBoundary(send)
         assert not (await wrong.send(ROUTES["endfield"], payload)).ok and wrong.held and not calls
         good = CurrentNTEBoundary(send)
