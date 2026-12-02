@@ -109,6 +109,13 @@ async def main():
             scanned.append({"id": row.get("id"), "title": row.get("title"), "found": bool(post),
                             "mentions": mentions[:6], "event_rewards": [e.fields for e in rewards]})
         emit("Endfield official notice Mimino wording", scanned)
+        mirror = await fetcher.get_json(
+            "https://peebify.net/launcher/wallpaper/arknights-endfield/wallpapers-slogan.json",
+            source="endfield-peebify-audit", retries=0, timeout=12, allow_redirects=False)
+        rows = mirror.get("backgrounds") if isinstance(mirror, dict) else None
+        emit("Endfield third-party wallpaper schema audit", {
+            "top": {k: v for k, v in mirror.items() if k != "backgrounds"} if isinstance(mirror, dict) else None,
+            "backgrounds": rows if isinstance(rows, list) else None})
         # Audit available discovery, not evidence that an unlisted notice never existed.
         end_completion_rows = [{"id": r.get("id"), "title": r.get("title")} for r in erows
                                if re.search(r"maintenan|complet|servers?", r.get("title") or "", re.I)]
