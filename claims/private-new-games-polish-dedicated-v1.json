@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-02T00:48:43.416730+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-new-games-polish-dedicated-v1",
+  "nonce": "05d39d54136f4032b6229d060648d276",
+  "run_id": "46781955680",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "47b90a563b680422c8602d653e67d0cb01be8cf7",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
