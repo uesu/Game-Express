@@ -178,8 +178,8 @@ async def main(preview):
             count += 1
             return SendResult(True, 200, message_id=str(count))
         await exercise(session, data, fake_program, fake_maintenance)
-        programs.require(count == 26)
-        print("::notice title=Fresh new games preflight::26 simulated-clock TEST posts, four in-place edits; "
+        programs.require(count == 31)
+        print("::notice title=Fresh new games preflight::31 simulated-clock TEST posts, four in-place edits; "
               "replay none; fake transport only", flush=True)
         if preview:
             return

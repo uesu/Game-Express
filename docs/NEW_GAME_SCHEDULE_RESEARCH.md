@@ -1418,7 +1418,7 @@ publisher version/phase statement. The optional mirror read cannot disable the p
 
 The separate `new-games-refined-dedicated` manual profile has a fresh permanent claim, requires
 main and the first workflow attempt, and re-runs the source-backed fake rehearsal and private route
-checks before claiming. Its 26 labelled silent test posts and four in-run edits use isolated clocks,
+checks before claiming. Its 31 labelled silent test posts and four in-run edits use isolated clocks,
 not production state or proof of historical availability. A read-only `new-games-refined-preview`
 can be run on the work branch; no Discord delivery occurs in that preview. Do not reuse or reset
 previous permanent claims, and obtain the user's approval before merging or sending a new rehearsal.
