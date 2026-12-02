@@ -1515,10 +1515,13 @@ NTE: the complete official listing scan (2024-08-30 to present, 105 readable det
 pre-download articles only for the Containment Test, the Co-Ex Test, and the launch
 (2026-04-27 10:00). No version patch 1.1–1.5 and no standalone maintenance had a pre-install
 stage, and no official pre-download X posts were observed in the bounded audits. NTE patches
-therefore go straight from maintenance to live. The bare speculative `Pre-Install: TBA` line
-is removed from maintenance details; the observed path stays wired, so if a future NTE notice
-ever announces pre-installation, the line renders with the real timestamp and the Pre-Load
-Started card can still fire.
+therefore go straight from maintenance to live. Operator-directed final behavior: NTE is
+**maintenance-only**. The Pre-Install line never renders on its cards (not even from legacy
+data), no pre-install timing is extracted from NTE posts or resurrected from legacy observed
+state, and the preload milestone is never seeded, posted, or reposted for NTE — an explicit
+`REPOST nte:<ver>:preload` target cannot produce a Pre-Load Started card. Maintenance,
+Scheduled Maintenance End, Servers Live, and schedule cards are unaffected. Reinstating a
+future NTE pre-install stage requires a code change by design.
 
 The third-party `ak-endfield-api-archive` (site and GitHub) live-mirrors the official
 GRYPHLINE API: latest game packages per store channel (Global/Epic/Google Play/Bilibili with

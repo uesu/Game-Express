@@ -685,7 +685,10 @@ def extract_maintenance(item: Item) -> dict:
     # Endfield's "now available" establishes availability by publication, not
     # the exact opening time. Its official notice has no start clock; do not
     # turn the publication time into a falsely exact Pre-Load Started alert.
-    if item.game != "endfield" and "preinstall_ts" not in f and item.published_ts and \
+    # NTE has no per-version pre-install stage (verified across the complete official
+    # listing scan): its patches go straight from maintenance to live, and the operator
+    # directed that NTE be maintenance-only. Do not extract pre-install evidence for it.
+    if item.game not in ("endfield", "nte") and "preinstall_ts" not in f and item.published_ts and \
             PRE_WORDS.search(f"{item.title or ''}\n{text[:400]}") and \
             re.search(r"now\s+(?:available|open)|has\s+(?:begun|started)|is\s+now\s+live", text, re.I):
         f["preinstall_ts"] = int(item.published_ts)      # "Pre-installation is now available"

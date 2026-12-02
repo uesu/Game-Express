@@ -1603,9 +1603,12 @@ def test_special_banner_order_survives_sorted_state_save():
 
 def test_new_games_show_preload_unknown_and_official_availability_without_inventing_a_time():
     # NTE has no per-version pre-install stage (verified across the complete official
-    # listing scan): without real data the line is omitted entirely, never a bare TBA.
+    # listing scan) and is operator-directed maintenance-only: the line never renders,
+    # even when legacy data exists.
     assert "Pre-Install" not in cards.maintenance_block(GAMES["nte"], {})
-    assert f"<t:{ts('2026-11-23T00:00:00')}:F>" in cards.maintenance_block(
+    assert "Pre-Install" not in cards.maintenance_block(
+        GAMES["nte"], {"preinstall_ts": ts("2026-11-23T00:00:00")})
+    assert "Start:" in cards.maintenance_block(
         GAMES["nte"], {"preinstall_ts": ts("2026-11-23T00:00:00")})
     assert f"<t:{ts('2026-11-23T00:00:00')}:F>" in cards.maintenance_block(
         GAMES["endfield"], {"preinstall_ts": ts("2026-11-23T00:00:00")})
@@ -1614,6 +1617,49 @@ def test_new_games_show_preload_unknown_and_official_availability_without_invent
     held = cards.maintenance_block(
         GAMES["endfield"], {"preinstall_available": True, "endfield_regional_hold_ts": 1})
     assert "Pre-Install" not in held and "Timing held" in held
+
+
+def test_nte_is_fully_maintenance_only_no_preload_extraction_or_card():
+    from test_smoke import HOOK, ScriptedWebhook, make_ctx
+
+    from gamexpress.discord import SendResult
+
+    g = GAMES["nte"]
+    # Even an official NTE pre-download announcement extracts no pre-install timing.
+    post = item("nte", "Version 1.6 Patch Notes",
+                "NTE will undergo version maintenance on December 23, 2026 from 06:00 to 11:00 (UTC+8). "
+                "Once it's done, the all-new Version 1.6 goes live.\n"
+                "[Maintenance & Compensation]\n● Duration: December 23, 2026, 06:00 – 11:00 (UTC+8)\n"
+                "NTE pre-download is now available! You can download and install the game in advance.",
+                source="nte", published="2026-12-21T02:00:00")
+    e = schedule.extract(g, post)
+    assert e and e.kind == "maintenance" and "preinstall_ts" not in e.fields
+    plans = maintenance.resolve_version_plans(g, {}, [post], {}, {}, ts("2026-12-21T03:00:00"))
+    plan = plans.get("1.6") or {}
+    assert plan.get("preinstall_ts") is None and not plan.get("preinstall_observed")
+    # Legacy observed state cannot resurrect a pre-install time either.
+    legacy = {"1.6": {"observed_preinstall_ts": ts("2026-12-21T02:00:00")}}
+    later = maintenance.resolve_version_plans(g, {}, [post], {}, {}, ts("2026-12-21T03:00:00"),
+                                              maintenance_versions=legacy)
+    assert later.get("1.6", {}).get("preinstall_ts") is None
+    # And even a plan that carries pre-install timing (legacy/peer state) can never
+    # produce a Pre-Load Started card — with or without an explicit REPOST target.
+    start = ts("2026-12-22T22:00:00")
+    for repost in ({}, {"nte:1.6:preload"}):
+        opts = {"ONLY": "maintenance", "MAINTENANCE_ENABLED": "1", "MAINTENANCE_GAMES": "nte",
+                "DISCORD_WEBHOOK_MAINTENANCE_NTE": HOOK, **({"REPOST": " ".join(repost)} if repost else {})}
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(Path(tmp) / "state.json", items={"nte": [post]}, now=start + 60, **opts)
+            ctx.games = [g]
+            ctx.state.maintenance_record("nte").update(seeded_at=start - 3600, versions={
+                "1.6": {"preload": {"status": "seeded", "ts": ts("2026-12-21T02:00:00")}}})
+            ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="should-not-post")])
+            asyncio.run(maintenance.run(ctx))
+            assert not ctx.errors
+            kinds = [k for k in ("Pre-Load Started", "Scheduled Maintenance End", "Maintenance Started")
+                     if k in json.dumps(ctx.webhook.sends)]
+            assert "Pre-Load Started" not in kinds
+            assert "Maintenance Started" in kinds  # maintenance itself still posts normally
 
 
 def test_nte_same_day_conflicting_timing_never_depends_on_listing_order():

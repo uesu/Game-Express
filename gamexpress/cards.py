@@ -407,11 +407,11 @@ def maintenance_block(game: Game, d: dict) -> str:
             (game.key == "endfield" and bool(d.get("endfield_regional_hold_ts"))))
     if held:
         pre = start = end = None
-    # NTE patches have no publisher pre-install stage: the complete official listing scan
+    # NTE has no per-version pre-install stage: the complete official listing scan
     # (first version to latest) found pre-download notices only for the closed tests and
-    # the launch, never for a version patch. Render the line only from real data — an
-    # observed time or an officially announced availability — never as a speculative TBA.
-    if pre:
+    # the launch, never for a version patch. Operator-directed maintenance-only: render
+    # the line only from real data for other games, and never for NTE.
+    if pre and game.key != "nte":
         pre_display = discord_ts(pre, 'F')
     elif not held and game.key == "endfield" and d.get("preinstall_available"):
         pre_display = "Availability announced; start time unconfirmed"

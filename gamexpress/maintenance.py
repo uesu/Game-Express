@@ -1146,7 +1146,7 @@ def resolve_version_plans(
             e.item.source == "endfield" and e.item.official and e.item.published_ts <= now
             and e.fields.get("preinstall_available") for e in ver_extracts
         ))
-        if pre_ts is None and (pre_ver == ver or persisted_obs > 0 or endfield_available):
+        if pre_ts is None and game.key != "nte" and (pre_ver == ver or persisted_obs > 0 or endfield_available):
             pre_ts = persisted_obs if persisted_obs > 0 else int(now)
             pre_obs = True
             pre_est = False
@@ -2776,7 +2776,7 @@ async def _run_game_maintenance(
                 if timing_notice_key(notice) >= timing_notice_key(vstate.get("timing_notice")) and vstate.get("timing_notice") != notice:
                     vstate["timing_notice"] = copy.deepcopy(notice)
                     obs_changed = True
-            if plan.get("preinstall_observed") and plan.get("preinstall_ts"):
+            if game.key != "nte" and plan.get("preinstall_observed") and plan.get("preinstall_ts"):
                 vstate = versions_state.setdefault(ver, {})
                 if not vstate.get("observed_preinstall_ts"):
                     vstate["observed_preinstall_ts"] = int(plan["preinstall_ts"])
@@ -2896,6 +2896,8 @@ async def _run_game_maintenance(
             for ver, plan in plans.items():
                 vstate = versions_state.setdefault(ver, {})
                 for kind, field_name in (("preload", "preinstall_ts"), ("maintenance", "maint_start_ts")):
+                    if kind == "preload" and game.key == "nte":
+                        continue  # NTE is maintenance-only: no pre-install stage to seed
                     if kind in vstate:
                         continue
                     ev_ts = plan.get(field_name)
@@ -2982,6 +2984,12 @@ async def _run_game_maintenance(
                 ("live", live_ts, None, False, live_src, live_obs, live_prov),
             )
             for kind, start_ts, end_ts, is_est, est_src, is_obs, prov_tag in milestones:
+                # NTE has no per-version pre-install stage (verified across the complete
+                # official listing scan; operator-directed maintenance-only). Never post,
+                # seed, or repost a Pre-Load Started card for NTE — even an explicit
+                # operator REPOST target cannot, so no surprise pre-load card is possible.
+                if kind == "preload" and game.key == "nte":
+                    continue
                 if kind == "live" and hold_nte_live:
                     continue
                 if plan.get("nte_event_suppressed") and kind in ("maintenance", "live"):
