@@ -44,7 +44,7 @@ class CurrentNTEBoundary:
         marked["allowed_mentions"] = {"parse": []}
         flat = json.dumps(marked, ensure_ascii=False)
         if (self.held or self.count or route != history.ROUTES["nte"] or history.validate_payload(marked)
-                or history.NOTE not in flat or "[NTE - 1.5] Maintenance Started" not in flat
+                or history.NOTE not in flat or "[NTE - 1.5] Phase 2: Maintenance Started" not in flat
                 or f"<t:{NTE_START}:f>" not in flat or f"<t:{NTE_START + 18000}:t>" not in flat
                 or "Servers Live" in flat):
             self.held = True
