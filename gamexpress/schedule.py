@@ -1144,6 +1144,8 @@ def extract_all(game: Game, item: Item) -> list[Extract]:
 _ENDFIELD_NAME = re.compile(
     r"\[([^\]\n]{2,80})\]\s+(?:version\s+(?:pre-?download|update|preview)|"
     r"version\s+preview\s+(?:special\s+)?program)", re.I)
+_ENDFIELD_QUOTED_PROGRAM = re.compile(
+    r'["“]([^"”\n]{2,80})["”]\s+(?:version\s+preview\s+)?special\s+program\b', re.I)
 
 
 def assign_endfield_identities(game: Game, extracts: list[Extract], records: dict,
@@ -1194,6 +1196,9 @@ def assign_endfield_identities(game: Game, extracts: list[Extract], records: dic
             return str(e.fields.get("version_name") or "").strip()
         text = e.item.full[:800] if e.kind == "program" else e.item.title or ""
         match = _ENDFIELD_NAME.search(text)
+        if (not match and e.kind == "program" and e.item.official and e.item.source == "x"
+                and is_program_announcement(game, e.item.text, e.item.title)):
+            match = _ENDFIELD_QUOTED_PROGRAM.search(text)
         return match.group(1).strip() if match else ""
 
     links = (overrides or {}).get("_program_links") if isinstance(overrides, dict) else None

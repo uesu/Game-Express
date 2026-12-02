@@ -3920,3 +3920,25 @@ def test_nte_unnumbered_phase2_silently_edits_both_existing_cards_once():
         ctx.webhook = ScriptedWebhook([])
         asyncio.run(schedule.run(ctx))
         assert not ctx.errors and not ctx.webhook.sends and not ctx.webhook.edits
+
+
+def test_endfield_quoted_program_name_supplies_stable_named_identity():
+    g = GAMES["endfield"]
+    program = item("endfield", "", 'Arknights: Endfield "Sanctuary of Ink" Special Program goes live '
+                   'on October 6 at 19:30 (UTC+8).', published="2026-10-01T04:00:01")
+    e = schedule.extract(g, program)
+    assert e and e.kind == "program" and e.version is None
+    schedule.assign_endfield_identities(g, [e], {})
+    assert e.version == "name:Sanctuary of Ink" and e.fields["version_name"] == "Sanctuary of Ink"
+    later = item("endfield", "[Sanctuary of Ink] Version Pre-Download & Update Notice",
+                 "Maintenance Time: October 15, 2026 at 06:00 – October 15, 2026 at 12:00 (UTC+8).",
+                 source="endfield", published="2026-10-12T00:00:00")
+    notice = schedule.extract(g, later)
+    records = {e.version: {"data": {"version_name": "Sanctuary of Ink", "program_ts": e.fields["program_ts"]}}}
+    schedule.assign_endfield_identities(g, [notice], records)
+    assert notice.version == e.version
+    untrusted = replace(program, official=False)
+    bad = schedule.extract(g, untrusted)
+    assert bad is not None
+    schedule.assign_endfield_identities(g, [bad], {})
+    assert bad.version != "name:Sanctuary of Ink"

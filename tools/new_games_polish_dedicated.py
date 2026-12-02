@@ -113,7 +113,8 @@ async def exercise_schedules(data, send):
             require(len(boundary.sends) == 2 and not boundary.edits, "program send count")
             for _, payload, _ in boundary.sends:
                 rendered = json.dumps(payload, ensure_ascii=False)
-                require(program.url in rendered and program.images[0] in rendered and f"Version {ver}" in rendered,
+                require(program.url in rendered and program.images[0] in rendered
+                        and (key == "endfield" and ver == "1.7" or f"Version {ver}" in rendered),
                         "program source or image mismatch")
             original = {row[2] for row in boundary.sends}
             await step(before + 1, [program])
@@ -123,7 +124,8 @@ async def exercise_schedules(data, send):
                     and {r[2] for r in boundary.edits} == original, "first update did not edit both cards")
             for _, payload, _ in boundary.edits:
                 rendered = json.dumps(payload, ensure_ascii=False)
-                require(all(n in rendered for n in first_names) and "✦ Start: TBA" not in rendered,
+                require(all(n in rendered for n in first_names) and f"Version {ver}" in rendered
+                        and "✦ Start: TBA" not in rendered,
                         "first update missing official details")
             if mid:
                 await step(mid.reference_ts + 3600, [mid])
