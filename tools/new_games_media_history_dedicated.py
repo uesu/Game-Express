@@ -6,6 +6,7 @@ state are historical simulations. Never claims past availability or reopening.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -25,7 +26,10 @@ PROFILE = "new-games-media-history-dedicated"
 class MediaBoundary(trial.Boundary):
     async def send(self, route, payload, **kwargs):
         # Do not send a nominally successful media test with no rendered asset.
-        if not payload_media_urls(payload):
+        # The scheduled-end fallback card is deliberately media-free: it is a
+        # timing card that must never assert reopening, so its absence of media
+        # is expected rather than a broken render.
+        if not payload_media_urls(payload) and "Scheduled Maintenance End" not in json.dumps(payload, ensure_ascii=False):
             self.held = True
             return SendResult(False, 0, ambiguous=True)
         return await super().send(route, payload, **kwargs)
