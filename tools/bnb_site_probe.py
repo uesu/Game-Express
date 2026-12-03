@@ -97,15 +97,25 @@ def extract_endpoints(text: str) -> tuple[list[str], list[str]]:
     return absolute, relative, markers
 
 
+def contexts(text: str, needle: str, span: int = 130) -> list[str]:
+    out = []
+    for match in re.finditer(re.escape(needle), text, re.I):
+        piece = text[max(0, match.start() - span):match.end() + span].replace("\n", " ")
+        out.append(re.sub(r"\s+", " ", piece))
+    return out[:8]
+
+
 async def scan_bundles(session, bundle_urls: list[str]) -> None:
     with stage("bundles"):
         all_abs: list[str] = []
         all_rel: list[str] = []
         all_markers: list[str] = []
+        texts: dict[str, str] = {}
         for url in bundle_urls:
             row = await fetch(session, url, binary_ok=True)
             if row["status"] != 200 or not row["text"]:
                 continue
+            texts[url] = row["text"]
             absolute, relative, markers = extract_endpoints(row["text"])
             all_abs += absolute
             all_rel += relative
@@ -117,6 +127,15 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
         for marker in all_markers:
             counts[marker] = counts.get(marker, 0) + 1
         notice("bundle-markers", " ".join(f"{k}x{v}" for k, v in sorted(counts.items())) or "none")
+        # The SPA builds its data URLs at runtime: dump the code around the
+        # discovered API bases and around news/article path fragments.
+        for needle in ("/website", "website-api", "operation-cms", "api/v1", "/news", "article"):
+            found = []
+            for name, text in texts.items():
+                for piece in contexts(text, needle):
+                    found.append(f"{name[-18:]}: {piece[:420]}")
+            for idx in range(0, min(len(found), 4)):
+                notice(f"ctx-{needle.strip('/').replace('/', '-')}-{idx + 1}", found[idx])
 
 
 async def probe_candidates(session, urls: list[str]) -> None:
