@@ -765,7 +765,9 @@ async def sources(session):
                 "nte-completion-identity")
 
     latest_notice_ef = max(int(end_post.published_ts or 0), int(notes_post.published_ts or 0)) + 3600
-    latest_notice_nte = int(nte_post.published_ts or 0) + 3600
+    # NTE displays only a calendar day: the normalized notice keeps that day in
+    # reference_ts, exactly as the combined-schedule clock fallback reads it.
+    latest_notice_nte = int(nte_post.published_ts or nte_post.reference_ts or 0) + 3600
     print("::notice title=Milestone media preflight::Endfield launch + update-notes notices, "
           "reviewed videos with archive phase provenance, banner, notice images, live NTE feed, "
           "the official NTE completion detail and both Special Program tweets verified",
