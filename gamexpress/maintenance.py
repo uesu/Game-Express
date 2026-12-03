@@ -2459,6 +2459,23 @@ async def _scheduled_end_fallback(ctx, game, hook, owner: dict, version: str, en
         ctx.state.save()
 
 
+def _record_phase2_window(ctx, game, version: str, start: int, end: int) -> None:
+    """Mirror a confirmed NTE mid-patch window into the version's schedule record.
+
+    The schedule card's two-window render reads it from there. The maintenance
+    event stays the sole owner of the phase-2 timing; this copy is refreshed on
+    every confirmed phase-2 delivery and never invents a window."""
+    if not (version and type(start) is int and type(end) is int and end > start):
+        return
+    records = ctx.state.data.get("schedule", {}).get(game.key, {})
+    record = records.get(version) if isinstance(records, dict) else None
+    data = record.get("data") if isinstance(record, dict) else None
+    if not isinstance(data, dict):
+        return
+    data["maint_phase2_start_ts"] = start
+    data["maint_phase2_end_ts"] = end
+
+
 async def _promote_scheduled_end(ctx, game, hook, owner: dict, version: str, observed_at: int,
                                  *, phase: int | None = None, ephemeral: bool,
                                  media: tuple[int, str | None] | None = None) -> str:
@@ -2629,6 +2646,7 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                     event["midversion_video_url"] = video
                 if needs_phase:
                     event["event_phase"] = 2
+                    _record_phase2_window(ctx, game, display_version, start, end)
                 changed = True
                 if not ephemeral:
                     ctx.state.save()
@@ -2711,6 +2729,7 @@ async def _run_nte_standalone(ctx, game, hook, fp, record, plans, *, ephemeral, 
                 event["midversion_video_url"] = video
             if phase == 2:
                 event["event_phase"] = 2
+                _record_phase2_window(ctx, game, display_version, start, end)
             ctx.report.append(f"🚀 {game.short} maintenance event {key}: posted ({result.message_id})")
         else:
             # A definite rejection is retryable; uncertain outcomes are not.

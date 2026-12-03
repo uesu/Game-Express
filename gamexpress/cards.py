@@ -425,7 +425,12 @@ def maintenance_block(game: Game, d: dict) -> str:
     if pre and game.key != "nte":
         pre_display = discord_ts(pre, 'F')
     elif not held and game.key == "endfield" and d.get("preinstall_available"):
-        pre_display = "Availability announced; start time unconfirmed"
+        # The availability announcement's own instant is exact and real; it is
+        # rendered as the announcement time. It is never the opening time: the
+        # publisher publishes no exact pre-install start clock.
+        announced = d.get("preinstall_announced_ts")
+        pre_display = (f"{discord_ts(announced, 'F')} (announced)" if type(announced) is int and announced > 0
+                       else "Availability announced; start time unconfirmed")
     else:
         pre_display = None
     if game.card.maintenance_style == "range":
@@ -440,7 +445,18 @@ def maintenance_block(game: Game, d: dict) -> str:
     else:
         if pre_display:
             lines.append(f"✦ Pre-Install: {pre_display}")
-        if start:
+        if game.key == "nte":
+            # The two-window cycle, each line speaking only from real data: a
+            # window renders when the publisher's notice supplied it, TBA while
+            # it has not. The launch window keeps its own line so a later
+            # mid-patch notice never rewrites the version's launch history.
+            p2s, p2e = d.get("maint_phase2_start_ts"), d.get("maint_phase2_end_ts")
+            first = (f"{discord_ts(start, 'f')} to {discord_ts(end, 't')}" if end
+                     else f"{discord_ts(start, 'f')} to {TBA}") if start else TBA
+            second = (f"{discord_ts(p2s, 'f')} to {discord_ts(p2e, 't')}" if p2e
+                      else f"{discord_ts(p2s, 'f')} to {TBA}") if p2s else TBA
+            lines += [f"✦ Maintenance Phase 1: {first}", f"✦ Maintenance Phase 2: {second}"]
+        elif start:
             # End may legitimately still be unknown; keep the honest single TBA.
             lines += [f"✦ Start: {discord_ts(start, 'F')}", f"✦ End: {discord_ts(end, 'F')}"]
         else:
@@ -794,6 +810,11 @@ def maintenance_payload(
     identity = f"{short} - {ver}" if ver else short
     if game.key == "nte" and ver and event_phase == 2 and kind in ("maintenance", "live", "scheduled_end"):
         label = f"Phase 2: {label}"
+    elif game.key == "nte" and ver and kind == "maintenance":
+        # NTE runs a documented two-window cycle per version: the launch
+        # maintenance and the mid-patch maintenance three weeks later. The
+        # launch card names its phase; the mid-patch event keeps "Phase 2:".
+        label = f"Phase 1: {label}"
     headline = f"## [{identity}] {label} {MAINT_HEADING_EMOJIS}"
     if ping_obj:
         headline += f"\n{ping_obj.text}"

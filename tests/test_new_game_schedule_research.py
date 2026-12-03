@@ -816,7 +816,9 @@ def test_flat_endfield_api_notice_and_regional_disagreement():
     merged = schedule.merge(GAMES["endfield"], "name:Meeting You in the World o'Shrooms",
                             [extracted], {}, {}, {}, ts("2026-11-23T05:00:00"), [])
     assert merged["preinstall_available"] is True and "preinstall_ts" not in merged
-    assert "Availability announced; start time unconfirmed" in cards.maintenance_block(GAMES["endfield"], merged)
+    assert merged["preinstall_announced_ts"] == post.published_ts
+    block = cards.maintenance_block(GAMES["endfield"], merged)
+    assert "✦ Pre-Install: <t:" in block and "(announced)" in block and "unconfirmed" not in block
     future = schedule.merge(GAMES["endfield"], "name:Meeting You in the World o'Shrooms",
                             [extracted], {}, {}, {}, ts("2026-11-23T03:00:00"), [])
     assert "preinstall_available" not in future
@@ -1414,7 +1416,7 @@ def test_full_runner_two_games_offline_from_sources_to_durable_alerts():
         assert "[AKE - 1.6]" in json.dumps(articles.webhook.sends[0][1])
         for _, _, ncard in (x for x in articles.webhook.edits if "Neverness" in json.dumps(x[2])):
             assert "Pre-Install" not in json.dumps(ncard)  # NTE has no per-version pre-install stage
-            assert "Start:" in json.dumps(ncard)
+            assert "Maintenance Phase 1:" in json.dumps(ncard) and "Maintenance Phase 2: TBA" in json.dumps(ncard)
         began = asyncio.run(step(3, start + 60))
         assert len(began.webhook.sends) == 2 and all("Maintenance Started" in json.dumps(p) for _, p in began.webhook.sends)
         for key, ver in (("nte", "1.5"), ("endfield", "name:Sanctuary of Ink")):
@@ -3194,7 +3196,7 @@ def test_nte_standalone_numeric_launch_collision_and_conflict_never_double_send(
         ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, message_id="launch")])
         asyncio.run(maintenance.run(ctx))
         assert not ctx.errors and len(ctx.webhook.sends) == 1
-        assert "[NTE - 1.6] Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+        assert "[NTE - 1.6] Phase 1: Maintenance Started" in json.dumps(ctx.webhook.sends[0])
         assert ctx.state.maintenance_record("nte")["nte_events"]["2026-12-02"]["status"] == "versioned"
         ctx.state.save()
         replay = make_ctx(path, items={"nte": [notice, launch]}, now=start + 120, **opts)
@@ -3812,6 +3814,161 @@ def test_milestone_media_dedicated_tool_scripts_and_fallbacks():
     assert "[NTE - 1.5] Servers Live" in live and "official completion post" in live
 
 
+def test_program_phase_schedule_fanout_boundary_and_history_titles():
+    """The program phase delivers on the schedule fan-out exactly as
+    schedule.run issues it — primary send then mirror send, mirror edit then
+    primary edit — and historical program tweets that name their version get
+    the numbered headline from the first post."""
+    if not (ROOT / "tools/new_games_milestones_dedicated.py").exists():
+        return  # Rehearsal tools are deliberately excluded from production sync.
+    from gamexpress.cards import IS_COMPONENTS_V2, validate_payload
+    from gamexpress.discord import SendResult
+    from tools import new_games_milestones_dedicated as trial
+
+    trial.SCHEDULE_ROUTES.update({"primary": "https://discord.com/api/webhooks/10/primary",
+                                  "nte": "https://discord.com/api/webhooks/20/nte",
+                                  "endfield": "https://discord.com/api/webhooks/30/endfield"})
+
+    def payload(title):
+        return {"flags": IS_COMPONENTS_V2, "components": [{"type": 17, "components": [
+            {"type": 10, "content": f"{title} — Maintenance details follow"}]}]}
+
+    # Historical Endfield tweets name their version; the current reveal tweet
+    # does not, so its pre-merge card honestly reads "Version Upcoming".
+    history_script = trial.script_program_phase("endfield", "1.6", "1.6",
+                                                lambda marked, flat: "Maintenance" in flat)
+    assert history_script[0][6] == "Version 1.6 Special Program"
+    assert history_script[1][6] == "Version 1.6 Special Program"
+    current_script = trial.script_program_phase("endfield", "1.7", "",
+                                                lambda marked, flat: "Maintenance" in flat)
+    assert current_script[0][6] == "Version Upcoming Special Program"
+    assert current_script[1][6] == "Version 1.7 Special Program"
+
+    posts, edits = [], []
+
+    async def send(route_key, marked):
+        posts.append((route_key, marked))
+        return SendResult(True, 200, message_id=str(len(posts)))
+
+    async def edit(route_key, message_id, marked):
+        edits.append((route_key, message_id, marked))
+        return SendResult(True, 204, message_id=message_id)
+
+    card = payload("Version 1.6 Special Program")
+    merged = payload("Version 1.6 Special Program — Maintenance Time: Nov 14, 06:00 (UTC+8)")
+
+    async def check():
+        boundary = trial.ProgramBoundary(send, edit, history_script)
+        assert (await boundary.send(trial.SCHEDULE_ROUTES["primary"], card)).ok
+        assert (await boundary.send(trial.SCHEDULE_ROUTES["endfield"], card)).ok
+        assert (await boundary.edit(trial.SCHEDULE_ROUTES["endfield"], "2", merged)).ok
+        assert (await boundary.edit(trial.SCHEDULE_ROUTES["primary"], "1", merged)).ok
+        assert boundary.attempts == len(boundary.expected) == 4 and not boundary.held
+        assert [route for route, _p in posts] == ["primary", "endfield"]
+        # The primary send took id 1, the mirror send id 2; the edits bind to
+        # the message each route actually holds.
+        assert [(route, mid) for route, mid, _p in edits] == [("endfield", "2"), ("primary", "1")]
+        for _route, marked in posts:
+            assert not validate_payload(marked) and trial.NOTE in json.dumps(marked, ensure_ascii=False)
+            assert marked["allowed_mentions"] == {"parse": []}
+        flat = json.dumps(edits, ensure_ascii=False)
+        assert "Maintenance Time" in flat and trial.NOTE in flat
+
+        # Any deviation holds: a wrong route, a wrong target id, an extra send.
+        # The fake ids keep counting from the shared list, so each block starts
+        # from a cleared slate and its own fresh boundary.
+        held = trial.ProgramBoundary(send, edit, history_script)
+        assert not (await held.send(trial.SCHEDULE_ROUTES["nte"], card)).ok and held.held
+        posts.clear()
+        held = trial.ProgramBoundary(send, edit, history_script)
+        assert (await held.send(trial.SCHEDULE_ROUTES["primary"], card)).ok
+        assert (await held.send(trial.SCHEDULE_ROUTES["endfield"], card)).ok
+        assert not (await held.edit(trial.SCHEDULE_ROUTES["endfield"], "999", merged)).ok and held.held
+        # (the mirror holds message id 2; 999 is nobody's)
+        posts.clear()
+        held = trial.ProgramBoundary(send, edit, history_script)
+        assert (await held.send(trial.SCHEDULE_ROUTES["primary"], card)).ok
+        assert (await held.send(trial.SCHEDULE_ROUTES["endfield"], card)).ok
+        assert (await held.edit(trial.SCHEDULE_ROUTES["endfield"], "2", merged)).ok
+        assert (await held.edit(trial.SCHEDULE_ROUTES["primary"], "1", merged)).ok
+        assert not (await held.send(trial.SCHEDULE_ROUTES["primary"], card)).ok and held.held
+
+    asyncio.run(check())
+
+
+def test_nte_two_window_cycle_offline_full_machinery():
+    """The offline two-window cycle: the Phase 1 ladder promotes on the real
+    completion evidence, the Phase 2 standalone notice then drives the
+    nte_events machinery (Phase 2 card with the reviewed second video, the
+    in-place numbered label, the mirrored window, the Phase 2 Servers Live
+    promotion) — all on one state, never inventing a post."""
+    if not (ROOT / "tools/new_games_milestones_dedicated.py").exists():
+        return  # Rehearsal tools are deliberately excluded from production sync.
+    from unittest.mock import AsyncMock, patch
+
+    from gamexpress.discord import SendResult
+    from gamexpress.http import NTE_REVIEWED_VIDEO, NTE_REVIEWED_VIDEO_SHA256
+    from gamexpress.sources import new_schedule
+    from tools import new_games_milestones_dedicated as trial
+
+    # The launch-history fixture mirrors the publisher's real notice shape (the
+    # numbered identity and the Phase 2 association both read its URL pattern,
+    # window and board anchor), exactly as fetch_nte_launch_history returns it.
+    launch = trial.Item("nte", "nte", trial.NTE_NOTICE_ID,
+                        "https://nte.perfectworld.com/en/article/news/gamenews/20261109/264948.html",
+                        "Version 1.5 [Once Upon a Glitched Call] Patch Notes",
+                        "NTE will undergo maintenance.\n"
+                        "Maintenance Period: Nov 11, 2026, 06:00 – 11:00 (UTC+8).\n"
+                        '※ Elyms\'s "Android Dreams" Limited Board is available until December 2, 2026, 05:59 (UTC+8).\n'
+                        "● New Limited S-Class Character: Elyms\n"
+                        "Available: Nov 11 (after update) – Dec 2, 05:59 (UTC+8)\n"
+                        'Board Details: The "Android Dreams" Limited Board features the S-class character Elyms, '
+                        "along with A-class characters Mint, Edgar, and Adler.",
+                        ts("2026-11-09T00:00:00"))
+
+    feed = {"backgrounds": [{"backgroundFile": NTE_REVIEWED_VIDEO,
+                             "backgroundFileHash": NTE_REVIEWED_VIDEO_SHA256,
+                             "backgroundFileType": "video"}],
+            "backgroundFile": NTE_REVIEWED_VIDEO, "backgroundFileHash": NTE_REVIEWED_VIDEO_SHA256,
+            "backgroundFileType": "video"}
+
+    class _Live:
+        async def get_json(self, _url, **_kwargs):
+            return feed
+
+        async def verify_media(self, _url):
+            return True
+
+        async def verify_reviewed_nte_video(self, url):
+            return url == NTE_REVIEWED_VIDEO
+
+        async def verify_nte_feed_video(self, _url, _digest):
+            return True
+
+    sent, edited = [], []
+
+    async def send(_game, marked):
+        sent.append(marked)
+        return SendResult(True, 200, message_id=str(10 ** 6 + len(sent)))
+
+    async def edit(_game, message_id, marked):
+        edited.append((message_id, marked))
+        return SendResult(True, 204, message_id=message_id)
+
+    with patch.object(new_schedule, "fetch_nte_launch_history", new=AsyncMock(return_value=[launch])):
+        asyncio.run(trial.run_nte_two_windows(
+            lambda script, tolerate=None: trial.Boundary(send, edit, script, tolerate),
+            _Live(), {}, live=False))
+
+    assert sent and edited
+    flat = json.dumps([*sent, *[m for _i, m in edited]], ensure_ascii=False)
+    assert "[NTE - 1.5] Phase 1: Maintenance Started" in flat
+    assert "[NTE - 1.5] Phase 2: Maintenance Started" in flat
+    assert "[NTE - 1.5] Phase 2: Servers Live" in flat
+    for marked in sent:
+        assert marked["allowed_mentions"] == {"parse": []}
+
+
 def test_zzz_historical_schedule_primary_mirror_edits_and_replay():
     if not (ROOT / "tools/zzz_schedule_history_dedicated.py").exists():
         return  # Rehearsal tools are deliberately excluded from production sync.
@@ -3981,7 +4138,7 @@ def test_nte_history_label_reuses_post_and_never_converts_event_identity():
             asyncio.run(maintenance.run(ctx))
         assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 1
         mid, payload = ctx.webhook.edits[0]
-        assert mid == "existing" and "[NTE - 1.5] Maintenance Started" in json.dumps(payload)
+        assert mid == "existing" and "[NTE - 1.5] Phase 1: Maintenance Started" in json.dumps(payload)
         assert "Version inferred" not in json.dumps(payload) and payload["allowed_mentions"] == {"parse": []}
         event = record["nte_events"]["2026-12-02"]
         assert event["status"] == "posted" and event["message_id"] == "existing"
@@ -4036,7 +4193,7 @@ def test_nte_inferred_initial_send_and_failed_label_edit_retry():
         with patch.object(new_schedule, "fetch_nte_launch_history", new=AsyncMock(return_value=[old])):
             asyncio.run(maintenance.run(ctx))
         assert not ctx.errors and len(ctx.webhook.sends) == 1
-        assert "[NTE - 1.5] Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+        assert "[NTE - 1.5] Phase 1: Maintenance Started" in json.dumps(ctx.webhook.sends[0])
         assert event["display_version"] == "1.5" and event["status"] == "posted"
         event["display_version"] = ""
         record.pop("nte_version_probe_at", None)
@@ -4350,6 +4507,9 @@ def test_nte_phase2_official_board_history_and_silent_edit():
         assert len(ctx.webhook.edits) == 1 and not record["nte_events"]["2026-12-02"].get("event_phase")
         record.pop("nte_version_probe_at", None)
         ctx.webhook = ScriptedWebhook([SendResult(True, 200)])
+        # The version's schedule record exists (the launch was delivered there);
+        # the confirmed phase-2 window must mirror into it for the card render.
+        ctx.state.data.setdefault("schedule", {}).setdefault("nte", {})["1.5"] = {"data": {}, "prov": {}}
         with patch.object(new_schedule, "fetch_nte_launch_history", new=AsyncMock(return_value=[launch])):
             asyncio.run(maintenance._run_nte_standalone(ctx, game, HOOK, webhook_fingerprint(HOOK), record, {},
                                                        ephemeral=False, verified_cache={}))
@@ -4358,6 +4518,11 @@ def test_nte_phase2_official_board_history_and_silent_edit():
         assert "[NTE - 1.5] Phase 2: Maintenance Started" in json.dumps(payload)
         assert payload["allowed_mentions"] == {"parse": []}
         assert record["nte_events"]["2026-12-02"]["event_phase"] == 2
+        data = ctx.state.data["schedule"]["nte"]["1.5"]["data"]
+        assert data["maint_phase2_start_ts"] == start and data["maint_phase2_end_ts"] == start + 18000
+        block = cards.maintenance_block(game, data)
+        assert "Maintenance Phase 1:" in block and "Maintenance Phase 2:" in block
+        assert "TBA" not in block.split("Maintenance Phase 2:")[1]
         ctx.webhook = ScriptedWebhook([])
         asyncio.run(maintenance._run_nte_standalone(ctx, game, HOOK, webhook_fingerprint(HOOK), record, {},
                                                    ephemeral=False, verified_cache={}))
@@ -4710,7 +4875,7 @@ def test_scheduled_end_promotion_carries_observed_launch_media():
         ctx = make(start + 60, sends=[SendResult(True, 200, message_id="maint")])
         asyncio.run(maintenance.run(ctx))
         assert not ctx.errors and not ctx.warnings and len(ctx.webhook.sends) == 1
-        assert "[NTE - 1.6] Maintenance Started" in json.dumps(ctx.webhook.sends[0])
+        assert "[NTE - 1.6] Phase 1: Maintenance Started" in json.dumps(ctx.webhook.sends[0])
         assert new_video in payload_media_urls(ctx.webhook.sends[0])
         entry = ctx.state.maintenance_record("nte")["versions"]["1.6"]
         assert entry["maintenance"]["media_tier"] == 1 and entry["maintenance"]["media_url"] == new_video

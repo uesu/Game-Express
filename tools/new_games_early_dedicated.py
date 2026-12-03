@@ -42,7 +42,7 @@ NTE_CASES = (("262479", "1.1", ts("2026-06-02T22:00:00")),
 EXPECTED = [("endfield", version, kind) for _, _, version, _ in END_CASES
             for kind in ("Pre-Load Started", "Maintenance Started", "Scheduled Maintenance End")] + [
                ("nte", version, stage) for _, version, _ in NTE_CASES
-               for stage in ("Maintenance Started", "Scheduled Maintenance End")]
+               for stage in ("Phase 1: Maintenance Started", "Scheduled Maintenance End")]
 
 
 def require(ok):
