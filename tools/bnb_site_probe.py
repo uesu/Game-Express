@@ -113,14 +113,29 @@ async def scan_route_chunks(session, texts: dict[str, str]) -> None:
         for text in texts.values():
             chunks += re.findall(r"assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js", text)
             chunks += re.findall(r"[\"']([A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js)[\"']", text)
-        chunks = list(dict.fromkeys(chunks))[:24]
-        notice("chunk-names", " ".join(sorted(set(chunks))[:24]) or "none")
-        for chunk in sorted(set(chunks))[:24]:
-            url = chunk if chunk.startswith("assets/") else "assets/" + chunk
-            row = await fetch(session, f"{SITE}/{url}", binary_ok=True)
-            if row["status"] != 200 or not row["text"]:
-                continue
-            text = row["text"]
+        seen_chunks: list[str] = []
+        queue = list(dict.fromkeys(chunks))[:24]
+        fetched_texts: dict[str, str] = {}
+        for _round in range(2):
+            if not queue:
+                break
+            nxt: list[str] = []
+            for chunk in queue:
+                if chunk in seen_chunks:
+                    continue
+                seen_chunks.append(chunk)
+                url = chunk if chunk.startswith("assets/") else "assets/" + chunk
+                row = await fetch(session, f"{SITE}/{url}", binary_ok=True)
+                if row["status"] != 200 or not row["text"]:
+                    continue
+                fetched_texts[url] = row["text"]
+                nxt += [c for c in re.findall(r"assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js", row["text"])
+                        + re.findall(r"[\"']([A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js)[\"']", row["text"])
+                        if c not in seen_chunks]
+            queue = list(dict.fromkeys(nxt))[:24]
+        texts.update(fetched_texts)
+        notice("chunk-names", " ".join(sorted(set(seen_chunks))[:40]) or "none")
+        for _chunk_url, text in fetched_texts.items():
             paths = re.findall(r"[\"'](/?(?:api/)?v?\d?/?[A-Za-z0-9_/-]{0,40}"
                                r"(?:news|article|menu|announce|notice|banner|cms)[A-Za-z0-9_/-]{0,60})[\"']",
                                text, re.I)
@@ -155,13 +170,13 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
         notice("bundle-markers", " ".join(f"{k}x{v}" for k, v in sorted(counts.items())) or "none")
         # The SPA builds its data URLs at runtime: dump the code around the
         # discovered API bases and around news/article path fragments.
-        for needle in ("/website", "website-api", "operation-cms", "api/v1", "/news", "article"):
+        for needle in ("BASE_API", "G291", "A1883", "operation-cms", "NewsDetailContent", "article/", ".json"):
             found = []
-            for name, text in texts.items():
-                for piece in contexts(text, needle):
-                    found.append(f"{name[-18:]}: {piece[:420]}")
+            for name, text in sorted(texts.items()):
+                for piece in contexts(text, needle, 200):
+                    found.append(f"{name[-20:]}: {piece[:460]}")
             for idx in range(0, min(len(found), 4)):
-                notice(f"ctx-{needle.strip('/').replace('/', '-')}-{idx + 1}", found[idx])
+                notice(f"ctx-{needle.strip('/').replace('/', '-')[:24]}-{idx + 1}", found[idx])
 
 
 async def probe_candidates(session, urls: list[str]) -> None:
