@@ -148,6 +148,12 @@ async def scan_route_chunks(session, texts: dict[str, str]) -> None:
         for idx in range(0, len(refs), 6):
             notice(f"data-refs-{idx + 1}", " ".join(refs[idx:idx + 6])[:2800])
         notice("zz-diag-last", f"chunks={sorted(set(seen_chunks))[:12]}")
+        for _chunk_url, chunk_text in sorted(fetched_texts.items()):
+            if "ArticleMenu" not in chunk_text:
+                continue
+            for idx, match in enumerate(list(re.finditer(r"ArticleMenu", chunk_text))[:3]):
+                lo, hi = max(0, match.start() - 420), match.end() + 420
+                notice(f"menu-ctx-{idx + 1}", re.sub(r"\s+", " ", chunk_text[lo:hi])[:2800])
         for _chunk_url, text in fetched_texts.items():
             paths = re.findall(r"[\"'](/?(?:api/)?v?\d?/?[A-Za-z0-9_/-]{0,40}"
                                r"(?:news|article|menu|announce|notice|banner|cms)[A-Za-z0-9_/-]{0,60})[\"']",
