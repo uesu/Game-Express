@@ -191,7 +191,7 @@ async def previous_f4(transport, fetcher):
         return await transport.call("POST", key, payload)
     boundary = f4.PrivateBoundary(request)
     await f4.exercise(boundary, fetcher, report=False)
-    require(len(boundary.sends) == 3 and boundary.attempts == 3 and not transport.held)
+    require(len(boundary.sends) == 2 and boundary.attempts == 2 and not transport.held)
 
 
 
@@ -215,7 +215,7 @@ async def collect(session):
                 entry = schedule.extract(games[key], item)
                 if entry and entry.kind == "program" and entry.fields.get("program_ts"):
                     programs[key] = item
-        require(len(payloads) + 2 * len(programs) <= MAX_POSTS - 4)
+        require(len(payloads) + 2 * len(programs) <= MAX_POSTS - 3)
         for _, payload in payloads:
             require(not validate_payload(mark_test(payload, NOTE)))
         for url in (NTE_REVIEWED_VIDEO, f4.END1, f4.END2):
@@ -259,7 +259,7 @@ async def main(*, dry=False):
             scheduled = await historical_program_planner(transport, games, programs)
             await previous_f4(transport, fetcher)
             await current_endfield_f4(transport, fetcher, games, overrides)
-            require(calls == len(payloads) + scheduled + 4 and not transport.held)
+            require(calls == len(payloads) + scheduled + 3 and not transport.held)
             print(f"::notice title=Read-only preflight::{calls} payloads validated, planner replay adds none; "
                   "fake Discord only; no claims")
             return
@@ -281,9 +281,9 @@ async def main(*, dry=False):
         scheduled = await historical_program_planner(transport, games, programs)
         await previous_f4(transport, fetcher)
         await current_endfield_f4(transport, fetcher, games, overrides)
-        print("::notice title=Feature 4 planner::four posts and replay adds none; "
-              "reviewed NTE 1.5, Endfield 1.6 and 1.7 media; synthetic timing/state")
-        require(not transport.held and transport.posts == len(payloads) + scheduled + 4 and transport.patches == 0)
+        print("::notice title=Feature 4 planner::three posts and replay adds none; "
+              "reviewed Endfield 1.6 and 1.7 media; synthetic timing/state; NTE is maintenance-only")
+        require(not transport.held and transport.posts == len(payloads) + scheduled + 3 and transport.patches == 0)
         print(f"::notice title=Live dedicated rehearsal::{transport.posts} confirmed silent TEST posts; "
               "no edits or production state; source cards plus simulated-clock planner replays")
 
@@ -299,7 +299,7 @@ async def self_test():
     hooks = {k: k for k in routes.NAMES if k != "FEATURE3_TEST_WEBHOOK"}
     transport = Transport(hooks, send)
     await previous_f4(transport, f4.FixtureFetcher())
-    assert transport.posts == 3
+    assert transport.posts == 2
     from gamexpress.config import load_games
     overrides = load_overrides()
     current = overrides["endfield"]["_reviewed_launch_media"]["Meeting You in the World o'Shrooms"]["launch_video"]
@@ -307,7 +307,7 @@ async def self_test():
         async def verify_media(self, url):
             return url == current or await super().verify_media(url)
     await current_endfield_f4(transport, CurrentFetcher(), load_games(), overrides)
-    assert transport.posts == 4
+    assert transport.posts == 3
     programs = {
         "nte": Item("x", "nte", "1", "https://x.com/NTE_GL/status/1", "",
                     'NTE Version 1.5 Preview Special Program airs October 28, 2026 at 19:30 (UTC+8).',
@@ -317,7 +317,7 @@ async def self_test():
                          'on Nov. 21 at 19:30 (UTC+8).', 1794798004),
     }
     assert await historical_program_planner(transport, load_games(), programs) == 4
-    assert transport.posts == 8
+    assert transport.posts == 7
     payload = {"flags": 32768, "components": [{"type": 17, "components": [{"type": 10, "content": "test"}]}]}
     bad = Transport(hooks, send)
     assert not (await bad.call("POST", "not-allowlisted", payload)).ok and bad.held

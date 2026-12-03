@@ -35,8 +35,7 @@ NTE_ROUTE = "https://discord.com/api/webhooks/333333333333333333/test"
 END_ROUTE = "https://discord.com/api/webhooks/222222222222222222/test"
 END1 = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/96/b5/96b543cae04aaf6fe69e795c86602536.mp4"
 END2 = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/3e/78/3e785e7fd09b13750d20b4c2e2f1fda0.mp4"
-EXPECTED = ((NTE_ROUTE, {NTE_REVIEWED_VIDEO}, "Pre-Load Started"),
-            (END_ROUTE, {END1}, "Pre-Load Started"),
+EXPECTED = ((END_ROUTE, {END1}, "Pre-Load Started"),
             (END_ROUTE, {END2}, "Phase 2 Dynamic Background"))
 
 
@@ -132,10 +131,15 @@ async def exercise(boundary, fetcher, *, report=True):
         path = Path(tmp) / "state.json"
         state = State.load(path)
         for game, version in (("nte", "1.5"), ("endfield", "name:Sanctuary of Ink")):
-            state.schedule_records(game)[version] = {
-                "status": "posted", "data": {"version": version, "preinstall_ts": start,
-                                              "maint_start_ts": start + 4 * 86400},
-                "prov": {"preinstall_ts": [50, 1], "maint_start_ts": [50, 1]}}
+            # NTE is maintenance-only: its seeded record carries no pre-install timing.
+            record = {"status": "posted", "data": {"version": version,
+                                                   "maint_start_ts": start + 4 * 86400},
+                      "prov": {"maint_start_ts": [50, 1]}}
+            if game == "endfield":
+                record["data"]["preinstall_ts"] = start
+                record["prov"]["preinstall_ts"] = [50, 1]
+            state.schedule_records(game)[version] = record
+
         state.save()
         async def step(now):
             ctx = Ctx(settings=settings, games=active, state=State.load(path), fetcher=fetcher,
@@ -148,16 +152,16 @@ async def exercise(boundary, fetcher, *, report=True):
         await step(start - 60)
         require(not boundary.sends)
         first = await step(start + 1)
-        require(len(boundary.sends) == 2)
-        require(first.state.maintenance_record("nte")["versions"]["1.5"]["preload"]["media_tier"] == 1)
+        # NTE is maintenance-only: no Pre-Load Started card, so only Endfield preloads here.
+        require(len(boundary.sends) == 1)
         require(first.state.maintenance_record("endfield")["versions"]["name:Sanctuary of Ink"]["preload"]["media_tier"] == 1)
         late = await step(start + 610)
-        require(len(boundary.sends) == 3)
+        require(len(boundary.sends) == 2)
         require(late.state.maintenance_record("endfield")["versions"]["name:Sanctuary of Ink"]["phase2"]["status"] == "posted")
         await step(start + 620)
-        require(len(boundary.sends) == 3 and boundary.attempts == 3)
+        require(len(boundary.sends) == 2 and boundary.attempts == 2)
         if report:
-            print("::notice title=Private Feature 4 automation::confirmed sends=3; replay adds none; real planner/selection; "
+            print("::notice title=Private Feature 4 automation::confirmed sends=2; replay adds none; real planner/selection; "
                   "synthetic state/clock; live source verification; no production state or routes", flush=True)
 
 
@@ -195,13 +199,13 @@ async def self_test():
         return SendResult(True, 200, message_id=str(count))
     boundary = PrivateBoundary(ok)
     await exercise(boundary, FixtureFetcher(), report=False)
-    require(count == 3 and boundary.attempts == 3)
-    require(not (await boundary.send(NTE_ROUTE, boundary.sends[0])).ok and boundary.held and count == 3)
+    require(count == 2 and boundary.attempts == 2)
+    require(not (await boundary.send(NTE_ROUTE, boundary.sends[0])).ok and boundary.held and count == 2)
     wrong = PrivateBoundary(ok)
-    require(not (await wrong.send("https://example.invalid", boundary.sends[0])).ok and wrong.held and count == 3)
+    require(not (await wrong.send("https://example.invalid", boundary.sends[0])).ok and wrong.held and count == 2)
     held = PrivateBoundary(lambda payload: asyncio.sleep(0, result=SendResult(False, 0, ambiguous=True)))
-    require(not (await held.send(NTE_ROUTE, boundary.sends[0])).ok and held.held and held.attempts == 1)
-    require(not (await held.send(NTE_ROUTE, boundary.sends[0])).ok and held.attempts == 1)
+    require(not (await held.send(END_ROUTE, boundary.sends[0])).ok and held.held and held.attempts == 1)
+    require(not (await held.send(END_ROUTE, boundary.sends[0])).ok and held.attempts == 1)
     print("PASS real Feature 4 planner and private fail-closed boundary", flush=True)
 
 
