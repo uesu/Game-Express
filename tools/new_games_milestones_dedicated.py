@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -52,9 +53,29 @@ NTE_NOTICE_ID = "264948"
 NTE_COMPLETION_ID = "2127924566454661130"
 
 
-def require(ok):
+def require(ok, label="unlabelled"):
     if not ok:
-        raise ValueError("milestone media dedicated rehearsal held")
+        print(f"::error::milestones-held stage={_STAGE} check={label}", file=sys.stderr, flush=True)
+        raise ValueError(f"milestone media dedicated rehearsal held: {label}")
+
+
+_STAGE = "init"
+
+
+@contextmanager
+def stage(name):
+    """Emit the failing stage into check-run annotations when log fetch is unavailable."""
+    global _STAGE
+    previous, _STAGE = _STAGE, name
+    print(f"[milestones] stage={name}", file=sys.stderr, flush=True)
+    try:
+        yield
+    except Exception as exc:  # noqa: BLE001 - surfaced as an annotation, then re-raised
+        print(f"::error::milestones-exception stage={name} {type(exc).__name__}: "
+              f"{str(exc)[:300]}", file=sys.stderr, flush=True)
+        raise
+    finally:
+        _STAGE = previous
 
 
 def _media_urls(marked):
@@ -196,15 +217,20 @@ def script_nte(video, lower, expect_video):
 
 
 async def run_endfield(boundary, fetcher, post, completion, video, lower, expect_video):
+    with stage(f"endfield-run-video={expect_video}"):
+        await _run_endfield(boundary, fetcher, post, completion, video, lower, expect_video)
+
+
+async def _run_endfield(boundary, fetcher, post, completion, video, lower, expect_video):
     games = load_games()
     settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "endfield",
                               "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": ROUTES["endfield"]})
     probe = maintenance.resolve_version_plans(games["endfield"], {}, [post], {}, {}, post.published_ts + 3600)
     ver_key = next((k for k, p in probe.items() if p.get("maint_start_ts")), None)
-    require(ver_key and ver_key.startswith("name:") and probe[ver_key].get("preinstall_observed"))
+    require(ver_key and ver_key.startswith("name:") and probe[ver_key].get("preinstall_observed"), "ef-ver-key")
     start = int(probe[ver_key]["maint_start_ts"])
     end = start + 21600
-    require(int(probe[ver_key].get("maint_end_ts") or 0) == end)
+    require(int(probe[ver_key].get("maint_end_ts") or 0) == end, "ef-window-6h-run")
     with tempfile.TemporaryDirectory(prefix="endfield-milestones-") as tmp:
         path = Path(tmp) / "state.json"
 
@@ -214,12 +240,12 @@ async def run_endfield(boundary, fetcher, post, completion, video, lower, expect
                       overrides=load_overrides(), versions={"endfield": {}},
                       items={"endfield": list(items)})
             await maintenance.run(ctx)
-            require(not ctx.errors and not ctx.warnings and not boundary.held)
+            require(not ctx.errors and not ctx.warnings and not boundary.held, "ef-step-clean")
             ctx.state.save()
             return ctx
 
         observe = max(post.published_ts + 60, start - 36 * 3600)
-        require(observe < start)
+        require(observe < start, "ef-observe-before-start")
         await step(observe - 60, [])
         await step(observe, [post])          # Pre-Load Started (lower tier art)
         await step(observe + 60, [post])
@@ -231,18 +257,23 @@ async def run_endfield(boundary, fetcher, post, completion, video, lower, expect
         await step(end + 60, [post])          # silent scheduled-end card
         ctx = await step(end + 1260, [post, completion])  # promotion edit in place
         record = ctx.state.maintenance_record("endfield")["versions"][ver_key]
-        require(record["scheduled_end_fallback"]["status"] == "confirmed")
-        require(record["live"]["status"] == "posted")
+        require(record["scheduled_end_fallback"]["status"] == "confirmed", "ef-promoted")
+        require(record["live"]["status"] == "posted", "ef-live-posted")
         if expect_video:
-            require((record.get("launch_media") or {}).get("video") == video)
-            require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video)
+            require((record.get("launch_media") or {}).get("video") == video, "ef-launch-video")
+            require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video, "ef-live-media-tier1")
         else:
-            require(not (record.get("launch_media") or {}).get("video"))
-            require(record["live"]["media_url"] in lower and record["live"]["media_tier"] in (2, 4))
-    require(boundary.attempts == len(script_endfield(video, lower, expect_video)) and not boundary.held)
+            require(not (record.get("launch_media") or {}).get("video"), "ef-no-video-in-fallback")
+            require(record["live"]["media_url"] in lower and record["live"]["media_tier"] in (2, 4), "ef-live-lower-tier")
+    require(boundary.attempts == len(script_endfield(video, lower, expect_video)) and not boundary.held, "ef-script-complete")
 
 
 async def run_nte(boundary, fetcher, post, video, images, expect_video, *, x=None, evidence=()):
+    with stage(f"nte-run-video={expect_video}"):
+        await _run_nte(boundary, fetcher, post, video, images, expect_video, x=x, evidence=evidence)
+
+
+async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=None, evidence=()):
     games = load_games()
     settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
                               "DISCORD_WEBHOOK_MAINTENANCE_NTE": ROUTES["nte"]})
@@ -250,7 +281,7 @@ async def run_nte(boundary, fetcher, post, video, images, expect_video, *, x=Non
     require(extract is not None and extract.kind == "maintenance" and extract.version == VERSIONS["nte"])
     start = int(extract.fields["maint_start_ts"])
     end = int(extract.fields["maint_end_ts"])
-    require(0 < end - start <= 24 * 3600)
+    require(0 < end - start <= 24 * 3600, "nte-window")
     with tempfile.TemporaryDirectory(prefix="nte-milestones-") as tmp:
         path = Path(tmp) / "state.json"
 
@@ -276,54 +307,58 @@ async def run_nte(boundary, fetcher, post, video, images, expect_video, *, x=Non
         # second post, and it must carry the same real media.
         ctx = await step(start + 12 * 3600, [post], discover=True)
         record = ctx.state.maintenance_record("nte")["versions"][VERSIONS["nte"]]
-        require(record["scheduled_end_fallback"]["status"] == "confirmed")
-        require(record["live"]["status"] == "posted")
+        require(record["scheduled_end_fallback"]["status"] == "confirmed", "nte-promoted")
+        require(record["live"]["status"] == "posted", "nte-live-posted")
         if expect_video:
-            require((record.get("launch_media") or {}).get("video") == video)
-            require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video)
+            require((record.get("launch_media") or {}).get("video") == video, "nte-launch-video")
+            require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video, "nte-live-media-tier1")
         else:
-            require(not (record.get("launch_media") or {}).get("video"))
-            require(record["live"]["media_url"] in images and record["live"]["media_tier"] == 4)
-    require(boundary.attempts == len(script_nte(video, images, expect_video)) and not boundary.held)
+            require(not (record.get("launch_media") or {}).get("video"), "nte-no-video-in-fallback")
+            require(record["live"]["media_url"] in images and record["live"]["media_tier"] == 4, "nte-live-lower-tier")
+    require(boundary.attempts == len(script_nte(video, images, expect_video)) and not boundary.held, "nte-script-complete")
 
 
 async def sources(session):
     fetcher = Fetcher(session)
     games = load_games()
     overrides = load_overrides()
-    end_rows, nte_rows = await asyncio.gather(endfield.snapshot(fetcher, games["endfield"]),
-                                              nte_candidate.snapshot(fetcher))
-    require(isinstance(end_rows, list) and isinstance(nte_rows, list))
+    with stage("publishers-snapshot"):
+        end_rows, nte_rows = await asyncio.gather(endfield.snapshot(fetcher, games["endfield"]),
+                                                  nte_candidate.snapshot(fetcher))
+    require(isinstance(end_rows, list) and isinstance(nte_rows, list), "snapshot-rows-list")
     ends = {r["id"]: r for r in end_rows}
     ntes = {r["id"]: r for r in nte_rows}
-    require(END_NOTICE_ID in ends and NTE_NOTICE_ID in ntes)
-    completion_row = next((r for r in end_rows if END_NAME in str(r.get("title") or "")
-                           and "Completion" in str(r.get("title") or "")), None)
-    require(completion_row is not None and completion_row.get("id") not in (END_NOTICE_ID,))
-    end_raw, end_completion_raw, nte_raw = await asyncio.gather(
-        endfield.news_article(fetcher, games["endfield"], ends[END_NOTICE_ID]),
-        endfield.news_article(fetcher, games["endfield"], completion_row),
-        nte_candidate.news_article(fetcher, games["nte"], ntes[NTE_NOTICE_ID]))
-    require(all((end_raw, end_completion_raw, nte_raw)))
+    with stage("notice-rows"):
+        require(END_NOTICE_ID in ends and NTE_NOTICE_ID in ntes, "notice-ids-in-listing")
+        completion_row = next((r for r in end_rows if END_NAME in str(r.get("title") or "")
+                               and "Completion" in str(r.get("title") or "")), None)
+        require(completion_row is not None, "ef-completion-row-in-listing")
+    with stage("articles"):
+        end_raw, end_completion_raw, nte_raw = await asyncio.gather(
+            endfield.news_article(fetcher, games["endfield"], ends[END_NOTICE_ID]),
+            endfield.news_article(fetcher, games["endfield"], completion_row),
+            nte_candidate.news_article(fetcher, games["nte"], ntes[NTE_NOTICE_ID]))
+    require(all((end_raw, end_completion_raw, nte_raw)), "articles-fetched")
     end_post = new_schedule._normalize(end_raw)
     end_completion = new_schedule._normalize(end_completion_raw)
     nte_post = new_schedule._normalize(
         nte_raw, int(datetime.fromisoformat(str(ntes[NTE_NOTICE_ID]["date"])).replace(tzinfo=timezone.utc).timestamp()))
-    require(end_post is not None and end_completion is not None and nte_post is not None)
+    require(end_post is not None and end_completion is not None and nte_post is not None, "normalized-posts")
 
     # The launch plan and the completion evidence must resolve exactly.
-    probe = maintenance.resolve_version_plans(games["endfield"], {}, [end_post], {}, {},
-                                              end_post.published_ts + 6 * 86400)
-    plan = next((p for p in probe.values() if p.get("maint_start_ts")), None)
-    require(plan is not None and plan.get("preinstall_observed") and plan.get("maint_provenance") == "official")
-    start_end = int(plan["maint_start_ts"])
-    require(int(plan.get("maint_end_ts") or 0) == start_end + 21600)
-    plans = maintenance.resolve_version_plans(games["endfield"], {}, [end_post, end_completion],
-                                              {}, {}, start_end + 21600 + 1260)
-    require(next(iter(plans.values())).get("live_ts"))
-    extract = schedule.extract(games["nte"], nte_post)
-    require(extract is not None and extract.kind == "maintenance" and extract.version == VERSIONS["nte"]
-            and 0 < int(extract.fields["maint_end_ts"]) - int(extract.fields["maint_start_ts"]) <= 24 * 3600)
+    with stage("planner-plans"):
+        probe = maintenance.resolve_version_plans(games["endfield"], {}, [end_post], {}, {},
+                                                  end_post.published_ts + 6 * 86400)
+        plan = next((p for p in probe.values() if p.get("maint_start_ts")), None)
+        require(plan is not None and plan.get("preinstall_observed") and plan.get("maint_provenance") == "official", "ef-plan-official")
+        start_end = int(plan["maint_start_ts"])
+        require(int(plan.get("maint_end_ts") or 0) == start_end + 21600, "ef-window-6h")
+        plans = maintenance.resolve_version_plans(games["endfield"], {}, [end_post, end_completion],
+                                                  {}, {}, start_end + 21600 + 1260)
+        require(next(iter(plans.values())).get("live_ts"), "ef-live-evidence")
+        extract = schedule.extract(games["nte"], nte_post)
+        require(extract is not None and extract.kind == "maintenance" and extract.version == VERSIONS["nte"]
+                and 0 < int(extract.fields["maint_end_ts"]) - int(extract.fields["maint_start_ts"]) <= 24 * 3600, "nte-extract")
     start_nte = int(extract.fields["maint_start_ts"])
     end_clock = start_end + 21600 + 1260       # Endfield promotion clock
     nte_clock = start_nte + 12 * 3600          # NTE promotion clock
@@ -332,9 +367,10 @@ async def sources(session):
     video_end = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
                     .get(END_NAME, {}).get("launch_video") or "")
     video_nte = str((overrides.get("nte") or {}).get(VERSIONS["nte"], {}).get("launch_video") or "")
-    require(video_end.startswith("https://") and video_nte.startswith("https://"))
-    require(await _verify_launch_video(fetcher, video_end, end_clock))
-    require(await _verify_launch_video(fetcher, video_nte, nte_clock))
+    require(video_end.startswith("https://") and video_nte.startswith("https://"), "reviewed-video-urls")
+    with stage("video-verify"):
+        require(await _verify_launch_video(fetcher, video_end, end_clock), "video-end-verify")
+        require(await _verify_launch_video(fetcher, video_nte, nte_clock), "video-nte-verify")
 
     banner = ""
     try:
@@ -346,25 +382,27 @@ async def sources(session):
     except Exception:  # noqa: BLE001 — the optional banner read must not stop the rehearsal
         banner = ""
 
-    end_images = {u for u in (end_post.images or []) if isinstance(u, str) and u.startswith("https://")
-                  and await _verify_launch_artwork(fetcher, u, end_clock)}
-    nte_images = {u for u in (nte_post.images or []) if isinstance(u, str) and u.startswith("https://")
-                  and await _verify_launch_artwork(fetcher, u, nte_clock)}
-    require(end_images and nte_images)
+    with stage("notice-images"):
+        end_images = {u for u in (end_post.images or []) if isinstance(u, str) and u.startswith("https://")
+                      and await _verify_launch_artwork(fetcher, u, end_clock)}
+        nte_images = {u for u in (nte_post.images or []) if isinstance(u, str) and u.startswith("https://")
+                      and await _verify_launch_artwork(fetcher, u, nte_clock)}
+        require(end_images and nte_images, "notice-images-verify")
     lower_end = end_images | ({banner} if banner else set())
 
     # The official NTE completion detail must still verify and bind to the
     # launch's publisher-local day through the strict detail gate.
     x = XClient(fetcher, load_settings({}))
     promotion_clock = nte_clock
-    x._timelines["NTE_GL"] = [{"id": NTE_COMPLETION_ID, "ts": start_nte + 11 * 3600, "text": "maintenance"}]
-    evidence_items = await x.official_code_items(
-        games["nte"], lambda text: bool(re.search(r"\bmaintenance\b", text, re.I)),
-        promotion_clock - 72 * 3600)
-    require(len(evidence_items) == 1)
-    expected_day = datetime.fromtimestamp(start_nte + 8 * 3600, timezone.utc).date().isoformat()
-    identity = nte_maintenance.completion_identity(evidence_items[0], promotion_clock)
-    require(identity is not None and identity[0] == expected_day and identity[2] == "complete")
+    with stage("completion-detail"):
+        x._timelines["NTE_GL"] = [{"id": NTE_COMPLETION_ID, "ts": start_nte + 11 * 3600, "text": "maintenance"}]
+        evidence_items = await x.official_code_items(
+            games["nte"], lambda text: bool(re.search(r"\bmaintenance\b", text, re.I)),
+            promotion_clock - 72 * 3600)
+        require(len(evidence_items) == 1, "x-completion-detail")
+        expected_day = datetime.fromtimestamp(start_nte + 8 * 3600, timezone.utc).date().isoformat()
+        identity = nte_maintenance.completion_identity(evidence_items[0], promotion_clock)
+        require(identity is not None and identity[0] == expected_day and identity[2] == "complete", "nte-completion-identity")
 
     print("::notice title=Milestone media preflight::Endfield launch+completion notices, both reviewed "
           "videos, notice images and the official NTE completion detail verified live", flush=True)
@@ -434,17 +472,26 @@ async def main(preview):
               "in-place TEST edits confirmed across both media scenarios; simulated clocks; replay none", flush=True)
 
 
+async def _guarded(coro):
+    try:
+        await coro
+    except Exception as exc:  # noqa: BLE001 - annotate even outside any stage
+        print(f"::error::milestones-fatal stage={_STAGE} {type(exc).__name__}: "
+              f"{str(exc)[:300]}", file=sys.stderr, flush=True)
+        raise
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--preview"]:
-        asyncio.run(main(True))
+        asyncio.run(_guarded(main(True)))
     elif sys.argv[1:] == ["--check-route"]:
         require(trusted_main(os.environ))
         async def check():
             async with aiohttp.ClientSession(trust_env=False) as session:
                 await verify_routes(session)
             print("::notice title=Dedicated routes::NTE and Endfield routes verified distinct")
-        asyncio.run(check())
+        asyncio.run(_guarded(check()))
     elif not sys.argv[1:]:
-        asyncio.run(main(False))
+        asyncio.run(_guarded(main(False)))
     else:
         raise SystemExit("usage: new_games_milestones_dedicated.py [--preview|--check-route]")
