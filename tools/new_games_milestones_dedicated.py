@@ -1115,7 +1115,11 @@ async def sources(session, *, preview=False):
         x_programs = XClient(fetcher, load_settings({}))
         programs = {}
         for key, (handle, tweet_id) in PROGRAM_IDS.items():
-            tweet = await x_programs.tweet(tweet_id, handle)
+            # No account: resolve the pinned announcement id deterministically
+            # (fxtwitter by id). A nitter timeline answer for a weeks-old tweet
+            # is not stable enough to rehearse against, and a degraded answer
+            # held the whole delivery on 2026-12-03.
+            tweet = await x_programs.tweet(tweet_id)
             require(isinstance(tweet, dict) and str(tweet.get("author") or "").lower() == handle.lower()
                     and type(tweet.get("ts")) is int and bool(tweet.get("text")), f"{key}-program-tweet")
             # The tweet is already a complete X item: _normalize rebuilds text
@@ -1151,7 +1155,10 @@ async def sources(session, *, preview=False):
         for nm, ver in (games["endfield"].reviewed_display_versions or {}).items():
             name_by_version.setdefault(str(ver), nm)
         for version, (handle, tid) in PROGRAM_HISTORY.items():
-            tweet = await x_programs.tweet(tid, handle)
+            # Deterministic by-id resolution, same rationale as the pinned
+            # current programs above: the author require below still proves
+            # the answer belongs to the publisher's account.
+            tweet = await x_programs.tweet(tid)
             require(isinstance(tweet, dict) and str(tweet.get("author") or "").lower() == handle.lower()
                     and type(tweet.get("ts")) is int and bool(tweet.get("text")), f"ef-{version}-program-tweet")
             post = Item("x", "endfield", tid, f"https://x.com/{handle}/status/{tid}", "",
