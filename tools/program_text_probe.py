@@ -1,0 +1,93 @@
+"""Read-only probe: dump the real Special Program tweets and their schedule extraction.
+
+Run from source_research_probe.yml scope=program-text-dump. Prints each publisher
+program tweet's full text line by line plus `schedule.extract`'s parse (kind,
+fields, banner five/four lists), so operator extraction (e.g. the 1.7 5-star) is
+fixed against the real publisher wording, never guessed. Sends nothing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import aiohttp  # noqa: E402
+
+from gamexpress import schedule  # noqa: E402
+from gamexpress.config import load_games, load_settings  # noqa: E402
+from gamexpress.http import Fetcher  # noqa: E402
+from gamexpress.models import Item  # noqa: E402
+from gamexpress.sources import twitter  # noqa: E402
+from tools.combined_schedule_delivery import PROGRAMS  # noqa: E402
+
+
+async def main() -> None:
+    async with aiohttp.ClientSession(trust_env=False, timeout=aiohttp.ClientTimeout(total=35)) as session:
+        fetcher = Fetcher(session)
+        x = twitter.XClient(fetcher, load_settings({}))
+        games = load_games()
+        for key, (account, tid) in PROGRAMS.items():
+            tweet = await x.tweet(tid, account)
+            if not isinstance(tweet, dict) or not tweet.get("text"):
+                print(f"::error::program-text-dump {key} tweet {tid} unavailable", flush=True)
+                continue
+            print(f"PROGTWEET {key} {tid} ts={tweet.get('ts')}", flush=True)
+            text = str(tweet.get("text")).replace("\r", " ")
+            print(f"::notice title=PROGTEXT {key}::{text[:1500].replace(chr(10), ' ⏎ ')}", flush=True)
+            if len(text) > 1500:
+                print(f"::notice title=PROGTEXT {key} part2::{text[1500:3000].replace(chr(10), ' ⏎ ')}", flush=True)
+            item = Item("x", key, tid, f"https://x.com/{account}/status/{tid}", "", tweet["text"],
+                        tweet["ts"], images=tweet.get("photos") or [], links=tweet.get("links") or [])
+            extract = schedule.extract(games[key], item)
+            fields = (extract.fields if extract else {}) or {}
+            print(f"::notice title=PROGPARSE {key}::kind={extract.kind if extract else None} "
+                  f"program_ts={fields.get('program_ts')} fields={json.dumps(fields, ensure_ascii=False)[:700]}",
+                  flush=True)
+            banner = schedule.extract_banner(item)
+            print(f"::notice title=PROGBANNER {key}::{json.dumps(banner, ensure_ascii=False, sort_keys=True)[:1200]}",
+                  flush=True)
+        # The banner operators come from the publisher notice articles, not the
+        # program tweets: dump the exact operator wording around every star
+        # mention plus the structured banner scan, so extraction gaps (the
+        # missed 1.7 5-star Mimino) are fixed against real publisher wording.
+        import re as _re
+
+        from gamexpress.sources import endfield, new_schedule
+        endrows = await endfield.snapshot(fetcher, games["endfield"])
+        by_id = {str(r.get("id") or ""): r for r in (endrows or []) if isinstance(r, dict)}
+        for wanted in ("3835", "0740"):
+            row = by_id.get(wanted)
+            if row is None:
+                print(f"::error::program-text-dump row {wanted} not listed", flush=True)
+                continue
+            try:
+                raw = await endfield.news_article(fetcher, games["endfield"], row)
+                post = new_schedule._normalize(raw) if raw else None
+                if not post:
+                    print(f"::error::program-text-dump row {wanted} article unavailable", flush=True)
+                    continue
+                text = post.text or ""
+                spot = text.find("operator [Mimino]")
+                if wanted == "0740" and spot >= 0:
+                    lo, hi = max(0, spot - 700), min(len(text), spot + 500)
+                    print(f"::notice title=EFCTX {wanted}::{text[lo:hi][:1400]}".replace(chr(10), " ⏎ "),
+                          flush=True)
+                hits = _re.findall(r"[^\n]{0,200}(?:★|⭐|[45]\s?[Ss]tar|Mimino)[^\n]{0,200}", text)
+                for hit in hits[:4]:
+                    print(f"::notice title=EFOPS {wanted}::{hit[:1000]}", flush=True)
+                if len(hits) > 4:
+                    print(f"::notice title=EFOPS {wanted} more::{len(hits)} star-line matches", flush=True)
+                banner = schedule.extract_banner(post)
+                print(f"::notice title=EFBANNER {wanted}::{json.dumps(banner, ensure_ascii=False, sort_keys=True)[:1000]}",
+                      flush=True)
+            except Exception as exc:  # noqa: BLE001 - probe must never mask the row that broke it
+                print(f"::error::program-text-dump row {wanted} {type(exc).__name__}: {str(exc)[:300]}", flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
