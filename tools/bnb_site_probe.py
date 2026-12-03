@@ -142,7 +142,7 @@ async def scan_route_chunks(session, texts: dict[str, str]) -> None:
             apis = re.findall(r"[\"'](/[A-Za-z0-9_/-]{2,80}api[A-Za-z0-9_/-]{0,80})[\"']", text, re.I)
             combined = sorted(set(paths) | set(apis))
             if combined:
-                notice(f"chunk-paths-{chunk[-16:]}", " ".join(combined[:20])[:2800])
+                notice("chunk-paths", f"{chunk[-20:]}: " + " ".join(combined[:24])[:2600])
 
 
 async def scan_bundles(session, bundle_urls: list[str]) -> None:
@@ -170,24 +170,39 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
         notice("bundle-markers", " ".join(f"{k}x{v}" for k, v in sorted(counts.items())) or "none")
         # The SPA builds its data URLs at runtime: dump the code around the
         # discovered API bases and around news/article path fragments.
-        for needle in ("BASE_API", "G291", "A1883", "operation-cms", "NewsDetailContent", "article/", ".json"):
-            found = []
+        blob: list[str] = []
+        for needle in ("api", "API"):
+            seen_spans: list[tuple[int, int]] = []
             for name, text in sorted(texts.items()):
-                for piece in contexts(text, needle, 200):
-                    found.append(f"{name[-20:]}: {piece[:460]}")
-            for idx in range(0, min(len(found), 4)):
-                notice(f"ctx-{needle.strip('/').replace('/', '-')[:24]}-{idx + 1}", found[idx])
+                for match in re.finditer(re.escape(needle), text):
+                    lo, hi = max(0, match.start() - 150), match.end() + 190
+                    if any(lo < b and a < hi for a, b in seen_spans):
+                        continue
+                    seen_spans.append((lo, hi))
+                    piece = re.sub(r"\s+", " ", text[lo:hi])
+                    blob.append(f"{name[-14:]}@{match.start()}: {piece[:330]}")
+                    if len(blob) >= 9:
+                        break
+                if len(blob) >= 9:
+                    break
+            if len(blob) >= 9:
+                break
+        for idx in range(0, len(blob), 2):
+            notice(f"api-ctx-{idx + 1}", " || ".join(blob[idx:idx + 2])[:2800])
 
 
 async def probe_candidates(session, urls: list[str]) -> None:
     with stage("candidates"):
         picks = [u for u in urls if re.search(r"news|article|menu|announcement|notice|api", u, re.I)][:14]
+        rows = []
         for url in picks:
             row = await fetch(session, url)
-            head = (row["text"] or (row["body"][:240].decode("utf-8", "replace") if row["body"] else ""))[:240]
+            head = (row["text"] or (row["body"][:160].decode("utf-8", "replace") if row["body"] else ""))[:160]
             head = head.replace("\n", " ")
-            spa = " spa-fallback" if "text/html" in row["type"] and "Pre-register" in head else ""
-            notice("probe", f"{row['status']} {row['type'][:40]}{spa} loc={row['location'][:60]} {url} :: {head}")
+            spa = "*" if "text/html" in row["type"] else ""
+            rows.append(f"{row['status']}{spa} {url.replace(SITE, '').replace('https://website-api.kurogames.net', 'API')} :: {head}")
+        for idx in range(0, len(rows), 3):
+            notice(f"probes-{idx + 1}", " \n".join(rows[idx:idx + 3])[:2800])
 
 
 async def scan_gid_family(session) -> None:
