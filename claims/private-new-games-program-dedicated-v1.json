@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-03T10:01:39.423085+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-new-games-program-dedicated-v1",
+  "nonce": "1b9bcd526075423bb383f5bf6dd6d041",
+  "run_id": "47081817212",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "6b17db41ae193d238217817ab9d49e414b926836",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
