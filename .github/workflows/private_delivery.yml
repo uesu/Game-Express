@@ -6,7 +6,7 @@ on:
       scope:
         description: One-shot private profile or no-Discord claim rehearsal
         type: choice
-        options: [new-games-polish-dedicated, new-games-refresh-dedicated, new-games-refined-dedicated, zzz34-program-dedicated, zzz-banner-history-dedicated, new-games-media-history-dedicated, new-games-milestones-dedicated, claims-rehearsal, zzz34-pair-dedicated, new-games-early-dedicated, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
+        options: [new-games-polish-dedicated, new-games-refresh-dedicated, new-games-refined-dedicated, zzz34-program-dedicated, zzz-banner-history-dedicated, new-games-media-history-dedicated, new-games-milestones-dedicated, new-games-program-dedicated, claims-rehearsal, zzz34-pair-dedicated, new-games-early-dedicated, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
         default: claims-rehearsal
 
 permissions:
