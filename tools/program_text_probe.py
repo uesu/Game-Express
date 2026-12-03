@@ -37,16 +37,20 @@ async def main() -> None:
                 print(f"::error::program-text-dump {key} tweet {tid} unavailable", flush=True)
                 continue
             print(f"PROGTWEET {key} {tid} ts={tweet.get('ts')}", flush=True)
-            for line in str(tweet.get("text")).splitlines():
-                print(f"PROGTEXT {key}| {line}", flush=True)
+            text = str(tweet.get("text")).replace("\r", " ")
+            print(f"::notice title=PROGTEXT {key}::{text[:1500].replace(chr(10), ' ⏎ ')}", flush=True)
+            if len(text) > 1500:
+                print(f"::notice title=PROGTEXT {key} part2::{text[1500:3000].replace(chr(10), ' ⏎ ')}", flush=True)
             item = Item("x", key, tid, f"https://x.com/{account}/status/{tid}", "", tweet["text"],
                         tweet["ts"], images=tweet.get("photos") or [], links=tweet.get("links") or [])
             extract = schedule.extract(games[key], item)
-            print(f"PROGKIND {key}: {extract.kind if extract else None}", flush=True)
             fields = (extract.fields if extract else {}) or {}
-            print(f"PROGTS {key}: {fields.get('program_ts')}", flush=True)
+            print(f"::notice title=PROGPARSE {key}::kind={extract.kind if extract else None} "
+                  f"program_ts={fields.get('program_ts')} fields={json.dumps(fields, ensure_ascii=False)[:700]}",
+                  flush=True)
             banner = schedule.extract_banner(item)
-            print(f"PROGBANNER {key}: {json.dumps(banner, ensure_ascii=False, sort_keys=True)[:900]}", flush=True)
+            print(f"::notice title=PROGBANNER {key}::{json.dumps(banner, ensure_ascii=False, sort_keys=True)[:1200]}",
+                  flush=True)
 
 
 if __name__ == "__main__":

@@ -665,8 +665,8 @@ async def main(preview):
 
         async def edit(game, message_id, payload):
             await asyncio.sleep(1.25)
-            async with session.patch(f"{hooks[game]}/messages/{message_id}", json=payload,
-                                     allow_redirects=False,
+            async with session.patch(f"{hooks[game]}/messages/{message_id}", json=payload, allow_redirects=False,
+                                     params={"with_components": "true"},
                                      timeout=aiohttp.ClientTimeout(total=30)) as response:
                 if response.status not in (200, 204):
                     return SendResult(False, response.status, ambiguous=True)
