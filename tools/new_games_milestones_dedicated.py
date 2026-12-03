@@ -1184,8 +1184,12 @@ async def sources(session, *, preview=False):
             # launch (the reviewed mapping knows every historical name) is a wrong
             # id and would deliver that other version's card under this number.
             # The identity layer, not extract(), names a program tweet at run time,
-            # so read the name exactly as assign_endfield_identities does.
+            # so read the name exactly as assign_endfield_identities does — the
+            # bracketed pattern, then the quoted fallback for an official X
+            # announcement ("Sanctuary of Ink" Special Program).
             match = schedule._ENDFIELD_NAME.search((post.full or "")[:800])
+            if not match:
+                match = schedule._ENDFIELD_QUOTED_PROGRAM.search((post.full or "")[:800])
             tweet_name = match.group(1).strip() if match else ""
             require(not tweet_name or tweet_name == name, f"ef-{version}-program-name")
             notices = []
