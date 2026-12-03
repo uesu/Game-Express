@@ -84,8 +84,6 @@ async def bundles_and_html(session) -> tuple[str, list[str]]:
             return "", []
         html = page["body"].decode("utf-8", "replace")
         assets = re.findall(r'(?:src|href)="(/assets/[^"]+\.js)"', html)
-        inline = re.findall(r"https?://[^\s\"'<>]+", html)
-        notice("html-assets", f"js={sorted(set(assets))[:12]} inline-hosts={sorted(set(inline))[:12]}")
         return html, [SITE + a for a in sorted(set(assets))][:8]
 
 
@@ -134,7 +132,7 @@ async def scan_route_chunks(session, texts: dict[str, str]) -> None:
                         if c not in seen_chunks]
             queue = list(dict.fromkeys(nxt))[:24]
         texts.update(fetched_texts)
-        notice("chunk-names", " ".join(sorted(set(seen_chunks))[:40]) or "none")
+        notice("zz-diag-last", f"chunks={sorted(set(seen_chunks))[:12]}")
         for _chunk_url, text in fetched_texts.items():
             paths = re.findall(r"[\"'](/?(?:api/)?v?\d?/?[A-Za-z0-9_/-]{0,40}"
                                r"(?:news|article|menu|announce|notice|banner|cms)[A-Za-z0-9_/-]{0,60})[\"']",
@@ -161,13 +159,11 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
             all_rel += relative
             all_markers += markers
         await scan_route_chunks(session, texts)
-        for chunk_start in range(0, min(len(all_abs), 44), 11):
-            notice("bundle-urls", " ".join(sorted(set(all_abs))[chunk_start:chunk_start + 11]))
-        notice("bundle-relative", " ".join(sorted(set(all_rel))[:30]) or "none")
-        counts: dict[str, int] = {}
-        for marker in all_markers:
-            counts[marker] = counts.get(marker, 0) + 1
-        notice("bundle-markers", " ".join(f"{k}x{v}" for k, v in sorted(counts.items())) or "none")
+        if False:
+            notice("bundle-urls", "")
+        if False:
+            notice("bundle-relative", "")
+        pass
         # The SPA builds its data URLs at runtime: dump the code around the
         # discovered API bases and around news/article path fragments.
         # The endpoint-definition block sits near offset 2204 of the view
@@ -175,7 +171,7 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
         for _name, text in sorted(texts.items()):
             if "NewsDetailContent" not in text:
                 continue
-            for idx, start in enumerate(range(1400, 9000, 2700)):
+            for idx, start in enumerate(range(4100, 12500, 2700)):
                 notice(f"endpoint-region-{idx + 1}",
                        re.sub(r"\s+", " ", text[start:start + 2700])[:2800])
         blob: list[str] = []
