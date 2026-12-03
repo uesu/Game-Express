@@ -1519,8 +1519,12 @@ therefore go straight from maintenance to live. Operator-directed final behavior
 **maintenance-only**. The Pre-Install line never renders on its cards (not even from legacy
 data), no pre-install timing is extracted from NTE posts or resurrected from legacy observed
 state, and the preload milestone is never seeded, posted, or reposted for NTE — an explicit
-`REPOST nte:<ver>:preload` target cannot produce a Pre-Load Started card. Maintenance,
-Scheduled Maintenance End, Servers Live, and schedule cards are unaffected. Reinstating a
+`REPOST nte:<ver>:preload` target cannot produce a Pre-Load Started card. Maintenance and
+Servers Live cards are unaffected. (The Scheduled Maintenance End card was removed entirely by
+operator direction: the Maintenance Started card already carries the scheduled end time, the
+milestone set is Pre-Load Started / Maintenance Started / Servers Live only, and Servers Live
+posts as its own message on the publisher's completion evidence. On Endfield the maintenance
+card's End Time is corrected in place to the actual reopening moment.) Reinstating a
 future NTE pre-install stage requires a code change by design.
 
 The third-party `ak-endfield-api-archive` (site and GitHub) live-mirrors the official

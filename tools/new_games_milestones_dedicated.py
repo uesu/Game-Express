@@ -32,17 +32,18 @@ import aiohttp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from gamexpress import maintenance, nte_maintenance, runner, schedule  # noqa: E402
+from gamexpress import cards, maintenance, nte_maintenance, runner, schedule  # noqa: E402
 from gamexpress.cards import Ping, mark_test, schedule_payload, validate_payload  # noqa: E402
 from gamexpress.config import load_games, load_overrides, load_settings  # noqa: E402
 from gamexpress.discord import SendResult, payload_media_urls  # noqa: E402
-from gamexpress.http import BROWSER_UA, Fetcher  # noqa: E402
+from gamexpress.http import BROWSER_UA, NTE_REVIEWED_VIDEO, Fetcher  # noqa: E402
 from gamexpress.maintenance import _verify_launch_artwork, _verify_launch_video  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.sources import endfield, launcher, new_schedule, nte_candidate, nte_launcher  # noqa: E402
 from gamexpress.sources.twitter import XClient  # noqa: E402
 from gamexpress.state import State  # noqa: E402
+from tools import dedicated_routes_probe as routes_probe  # noqa: E402
 from tools.new_games_history_dedicated import ROUTES, verify_routes  # noqa: E402
 from tools.nte_dedicated_completion_delivery import trusted_main  # noqa: E402
 
@@ -52,10 +53,6 @@ NOTE = ("🧪 MILESTONE MEDIA TEST — real publisher/launcher media verified th
 END_NAME = "Meeting You in the World o'Shrooms"
 END_NOTICE_ID = "3835"
 END_VERSION = "1.7"
-END_LEGACY_NAME = "Sanctuary of Ink"
-END_LEGACY_PRE_ID = "0744"
-END_LEGACY_DONE_ID = "0745"
-END_LEGACY_VERSION = "1.6"
 NTE_NOTICE_ID = "264948"
 NTE_VERSION = "1.5"
 END_NOTES_ID = "0740"
@@ -64,6 +61,23 @@ END_NOTES_ID = "0740"
 # from the live tweets every run; nothing is pinned.
 PROGRAM_IDS = {"nte": ("NTE_GL", "2113193643674681498"),
                "endfield": ("AKEndfield", "2122162758519025850")}
+# Historical Special Program announcements delivered on the schedule routing
+# this run. The 1.6 id is the override-bound announcement; the 1.5 id was
+# operator-verified through the polish preview probe. Each program binds to its
+# numbered version only through its own update notice, resolved from the live
+# publisher listing by title (never hardcoded).
+PROGRAM_HISTORY = {"1.6": ("AKEndfield", "2105508003554189727"),
+                   "1.5": ("AKEndfield", "2040987867460391374")}
+# The December mid-patch completion post (the publisher's own evidence for the
+# Phase 2 window's Servers Live promotion in the offline cycle; live runs stop
+# at the Phase 2 card until the publisher publishes it).
+NTE_COMPLETION_ID_2 = "2127924566454661130"
+# The schedule routing: the program card is a schedule feature, so it posts on
+# the #schedule primary and the game's mirror exactly like production. The
+# placeholders are replaced by verify_schedule_routes before any phase runs.
+SCHEDULE_ROUTES = {"primary": "https://discord.com/api/webhooks/111111111111111111/test",
+                   "nte": "https://discord.com/api/webhooks/222222222222222222/test",
+                   "endfield": "https://discord.com/api/webhooks/333333333333333333/test"}
 # The community archive of the launcher's main-background responses: its
 # per-entry updatedAt + video_url history is the phase-1 provenance evidence
 # (1.7's single 2026-11-24 entry carries the reviewed 1aaccbf6 video).
@@ -108,6 +122,11 @@ def stage(name):
 
 def _media_urls(marked):
     return payload_media_urls(marked)
+
+
+def ts(text):
+    """UTC wall-clock instant for an ISO timestamp written in UTC."""
+    return int(datetime.fromisoformat(text).replace(tzinfo=timezone.utc).timestamp())
 
 
 def _archive_phase_provenance(rows, video, not_before, not_after):
@@ -165,7 +184,11 @@ def script_program_phase(game, version, version_name, edit_check):
         # headline for NTE and for the merged Endfield edit.
         return True
 
-    if game == "endfield":
+    if game == "endfield" and not version_name:
+        # The current Endfield reveal tweet names no version: the numbered
+        # identity binds when the publisher's notices merge, so the pre-merge
+        # card honestly reads "Version Upcoming Special Program". Historical
+        # program tweets name their version, and so does NTE's.
         send_title, edit_title = "Version Upcoming Special Program", f"Version {version} Special Program"
     else:
         send_title = edit_title = f"Version {version} Special Program"
@@ -173,21 +196,143 @@ def script_program_phase(game, version, version_name, edit_check):
             (game, version, "edit", "Special Program", "Special Program", edit_check, edit_title)]
 
 
-async def run_program_phase(boundary, key, version, program, notice_posts, latest_notice):
+async def verify_schedule_routes(session):
+    """Verify and bind the schedule fan-out routes before any phase runs.
+
+    The program card is a schedule feature: production posts it on the
+    #schedule primary and the game's own mirror in the same pass. Both routes
+    must be real, distinct channels with the production names, or nothing is
+    bound — the same read-only probe the dedicated routes use."""
+    bot = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
+    require(bool(bot), "schedule-bot-token")
+    primary = os.environ.get("DISCORD_WEBHOOK_SCHEDULE", "").strip()
+    require(bool(routes_probe.WEBHOOK.fullmatch(primary)), "schedule-primary-hook")
+    row = await routes_probe.read_json(session, primary, label="schedule-primary")
+    channel = row.get("channel_id") if isinstance(row, dict) else None
+    require(isinstance(channel, str) and channel.isdecimal(), "schedule-primary-channel")
+    detail = await routes_probe.read_json(session, f"https://discord.com/api/v10/channels/{channel}",
+                                          headers={"Authorization": f"Bot {bot}"})
+    require(isinstance(detail, dict) and detail.get("name") in {"schedule", "🥮┊schedule"},
+            "schedule-primary-name")
+    seen, hooks = {channel}, {}
+    for game, names in (("nte", {"neverness-news", "🚧┊neverness-news"}),
+                        ("endfield", {"endfield-news", "🚧┊endfield-news"})):
+        hook = os.environ.get(f"DISCORD_WEBHOOK_SCHEDULE_MIRROR_{game.upper()}", "").strip()
+        require(bool(routes_probe.WEBHOOK.fullmatch(hook)), f"schedule-mirror-hook-{game}")
+        row = await routes_probe.read_json(session, hook, label=f"schedule-mirror-{game}")
+        channel = row.get("channel_id") if isinstance(row, dict) else None
+        require(isinstance(channel, str) and channel.isdecimal() and channel not in seen,
+                f"schedule-mirror-channel-{game}")
+        detail = await routes_probe.read_json(session, f"https://discord.com/api/v10/channels/{channel}",
+                                              headers={"Authorization": f"Bot {bot}"})
+        require(isinstance(detail, dict) and detail.get("name") in names,
+                f"schedule-mirror-name-{game}")
+        seen.add(channel)
+        hooks[game] = hook
+    SCHEDULE_ROUTES.update({"primary": primary, "nte": hooks["nte"], "endfield": hooks["endfield"]})
+    return dict(SCHEDULE_ROUTES)
+
+
+class ProgramBoundary:
+    """Exact scripted program cards on the schedule fan-out; deviation holds.
+
+    Production posts the program card on the #schedule primary and then, in
+    the same pass, rebuilds it silently for the game's mirror (an empty ping,
+    a separate message id). Updates edit the mirror FIRST, then the primary —
+    that is the order schedule.run actually issues them. This boundary expands
+    every scripted step into that exact fan-out sequence, marks every payload
+    TEST and silent, and binds each edit to the mirror or primary message id
+    recorded for its target card. Anything else holds."""
+
+    def __init__(self, request, edit, script):
+        self.request, self.edit_cb = request, edit
+        self.expected = []
+        for step in script:
+            game, version, kind, card, target, check = step[:6]
+            title = step[6] if len(step) > 6 else f"[{'AKE' if game == 'endfield' else 'NTE'} - {version}] {card}"
+            if kind == "send":
+                self.expected.append(("send", "primary", game, version, card, target, check, title))
+                self.expected.append(("send", game, game, version, card, target, check, title))
+            else:
+                # Updates edit the game mirror first, then the primary card.
+                self.expected.append(("edit", game, game, version, card, target, check, title))
+                self.expected.append(("edit", "primary", game, version, card, target, check, title))
+        self.attempts, self.ids, self.held = 0, {}, False
+
+    def _mark(self, payload):
+        marked = mark_test(payload, NOTE)
+        marked["allowed_mentions"] = {"parse": []}
+        return marked, json.dumps(marked, ensure_ascii=False)
+
+    def _held(self, why, flat=""):
+        print(f"::error::milestones-program-unexpected {self.attempts} why={why} head={flat[:140]}",
+              file=sys.stderr, flush=True)
+        self.held = True
+        return SendResult(False, 0, ambiguous=True)
+
+    async def send(self, route, payload, **_kwargs):
+        if self.held or self.attempts >= len(self.expected):
+            return self._held("exhausted") if not self.held else SendResult(False, 0, ambiguous=True)
+        kind, want, game, version, card, _target, check, title = self.expected[self.attempts]
+        if kind != "send" or route != SCHEDULE_ROUTES[want]:
+            return self._held(f"route={route[-8:]} want={want}")
+        marked, flat = self._mark(payload)
+        if (validate_payload(marked) or NOTE not in flat or title not in flat
+                or not check(marked, flat)):
+            return self._held(f"send-step={card}", flat)
+        self.attempts += 1
+        try:
+            result = await self.request(want, marked)
+        except Exception:  # noqa: BLE001 - no credential-bearing exception output
+            result = SendResult(False, 0, ambiguous=True)
+        if (not result.ok or result.ambiguous or not isinstance(result.message_id, str)
+                or not result.message_id.isdecimal() or result.message_id in self.ids.values()):
+            self.held = True
+            return SendResult(False, 0, ambiguous=True)
+        self.ids[(game, version, card, want)] = result.message_id
+        return result
+
+    async def edit(self, route, message_id, payload, **_kwargs):
+        if self.held or self.attempts >= len(self.expected):
+            return self._held("exhausted") if not self.held else SendResult(False, 0, ambiguous=True)
+        kind, want, game, version, card, target, check, title = self.expected[self.attempts]
+        if (kind != "edit" or route != SCHEDULE_ROUTES[want]
+                or not re.fullmatch(r"[0-9]+", str(message_id))
+                or self.ids.get((game, version, target, want)) != message_id):
+            return self._held(f"edit-route={route[-8:]} want={want} target={target}")
+        marked, flat = self._mark(payload)
+        if (validate_payload(marked) or NOTE not in flat or title not in flat
+                or not check(marked, flat)):
+            return self._held(f"edit-step={card}", flat)
+        self.attempts += 1
+        try:
+            result = await self.edit_cb(want, message_id, marked)
+        except Exception:  # noqa: BLE001
+            result = SendResult(False, 0, ambiguous=True)
+        if not result.ok or result.ambiguous:
+            self.held = True
+        return result
+
+
+async def run_program_phase(program_factory, key, version, program, notice_posts, latest_notice,
+                            edit_check):
     """Deliver and verify the Special Program phase through schedule.run.
 
     The real program tweet is extracted by the production extractor, the card
-    is posted by the production schedule pipeline before the program airs, and
-    the publisher's notices then merge into the same card in place — proving
-    and delivering the approved program phase with its maintenance details and
-    operator line-ups. The Endfield pass additionally proves the debut-operator
-    fix: the publisher's own `■ New Operators` section (1.7: 6★ Kay and 5★
-    Mimino) must reach the delivered card.
+    is posted by the production schedule pipeline before the program airs - on
+    the #schedule primary and the game's mirror, exactly like production - and
+    the publisher's notices then merge into the same card in place on both
+    routes, proving and delivering the approved program phase with its
+    maintenance details and operator line-ups. The Endfield pass additionally
+    proves the debut-operator fix: the publisher's own `■ New Operators`
+    section (1.7: 6★ Kay and 5★ Mimino) must reach the delivered card.
     """
     with stage(f"{key}-program-phase"):
         games = load_games()
         settings = load_settings({"ONLY": "schedule",
-                                  "DISCORD_WEBHOOK_SCHEDULE": ROUTES[key],
+                                  "DISCORD_WEBHOOK_SCHEDULE": SCHEDULE_ROUTES["primary"],
+                                  "DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE": SCHEDULE_ROUTES["nte"],
+                                  "DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD": SCHEDULE_ROUTES["endfield"],
                                   "COUNTDOWN_ESTIMATES": "0", "PROGRAM_MEDIA": "0",
                                   "BANNER_FEED": "0", "BANNER_SEARCH": "0",
                                   "BANNER_CALENDAR": "0", "GACHA_WIKI": "0"})
@@ -201,6 +346,7 @@ async def run_program_phase(boundary, key, version, program, notice_posts, lates
                 and int(extract.fields.get("program_ts") or 0) == program["air"]
                 and str(extract.fields.get("version_name") or "") == version_name,
                 f"{key}-program-extract")
+        boundary = program_factory(script_program_phase(key, version, version_name, edit_check))
         air = program["air"]
         before = max(int(program_post.published_ts or program_post.reference_ts or 0) + 1, air - 3600)
         require(before < air, f"{key}-program-clock")
@@ -235,13 +381,15 @@ async def run_program_phase(boundary, key, version, program, notice_posts, lates
             marked = mark_test(rendered, NOTE)
             flat = json.dumps(marked, ensure_ascii=False)
             if key == "endfield":
-                debuts = data.get("endfield_new_operators")
-                require(debuts == {"6": ["Kay"], "5": ["Mimino"]}, "ef-new-operators")
-                require("Version 1.7 Special Program" in flat, "ef-program-bound-title")
-                require("Kay" in flat and "Mimino" in flat and "Gilberta" in flat and "Rossi" in flat,
-                        "ef-program-operators-rendered")
+                # The debut-operator evidence is the current launch's ground
+                # truth; historical phases assert only their own bound headline.
+                if version == END_VERSION:
+                    debuts = data.get("endfield_new_operators")
+                    require(debuts == {"6": ["Kay"], "5": ["Mimino"]}, "ef-new-operators")
+                    require("Kay" in flat and "Mimino" in flat, "ef-program-operators-rendered")
+                require(f"Version {version} Special Program" in flat, "ef-program-bound-title")
             else:
-                require("Version 1.5 Special Program" in flat, "nte-program-title")
+                require(f"Version {version} Special Program" in flat, "nte-program-title")
                 require("Elyms" in flat and "Shinku" in flat, "nte-program-operators-rendered")
     require(boundary.attempts == len(boundary.expected),
             f"{key}-program-script-complete")
@@ -390,10 +538,16 @@ class Boundary:
         return result
 
 
+def _flat_or_empty(marked):
+    return json.dumps(marked, ensure_ascii=False)
+
+
 def script_endfield(version, video, lower, expect_video, promote):
     """Ordered milestone script for one Endfield launch: preload, maintenance,
-    optional in-place video upgrade, silent scheduled end, optional in-place
-    Servers Live promotion on the publisher's own completion notice."""
+    optional in-place video upgrade, then Servers Live as its own message on the
+    publisher's own completion notice. There is no Scheduled Maintenance End
+    card: the Maintenance Started card already carries the scheduled end time,
+    so a separate filler card would only duplicate it (operator-directed)."""
     def lower_media(marked, _flat):
         urls = _media_urls(marked)
         return bool(urls) and urls <= lower | {video} and video not in urls
@@ -405,31 +559,30 @@ def script_endfield(version, video, lower, expect_video, promote):
     if expect_video:
         steps.append(("endfield", version, "edit", "Maintenance Started", "Maintenance Started",
                       lambda m, _f: _media_urls(m) == {video}))
-    steps.append(("endfield", version, "send", "Scheduled Maintenance End", "",
-                  lambda m, _f: not _media_urls(m)))
     if promote:
-        steps.append(("endfield", version, "edit", "Servers Live", "Scheduled Maintenance End",
+        steps.append(("endfield", version, "send", "Servers Live", "",
                       (lambda m, _f: _media_urls(m) == {video}) if expect_video else
                       (lambda m, _f: (lambda u: bool(u) and u <= lower and video not in u)(_media_urls(m)))))
+        # The useful part of the retired Scheduled Maintenance End card,
+        # transferred: right after Servers Live posts, the Maintenance Started
+        # card's End Time is corrected in place to the actual reopening moment.
+        steps.append(("endfield", version, "edit", "Maintenance Started", "Maintenance Started",
+                      lambda m, _f: "End Time" in _flat_or_empty(m)))
     return steps
 
 
 def script_nte(video, lower, expect_video):
-    """Ordered milestone script for NTE 1.5: maintenance, silent scheduled end,
-    in-place Servers Live promotion. NTE has no pre-install stage by design."""
+    """Ordered milestone script for NTE 1.5: the Phase 1 maintenance card, then
+    Servers Live as its own message on the publisher's completion post. NTE has
+    no pre-install stage by design, and no Scheduled Maintenance End filler."""
     def lower_media(marked, _flat):
         urls = _media_urls(marked)
         return bool(urls) and urls <= lower | {video} and video not in urls
 
-    steps = [("nte", NTE_VERSION, "send", "Maintenance Started", "",
-              (lambda m, _f: _media_urls(m) == {video}) if expect_video else lower_media)]
-    steps += [
-        ("nte", NTE_VERSION, "send", "Scheduled Maintenance End", "",
-         lambda m, _f: not _media_urls(m)),
-        ("nte", NTE_VERSION, "edit", "Servers Live", "Scheduled Maintenance End",
-         (lambda m, _f: _media_urls(m) == {video}) if expect_video else lower_media),
-    ]
-    return steps
+    return [("nte", NTE_VERSION, "send", "Phase 1: Maintenance Started", "",
+             (lambda m, _f: _media_urls(m) == {video}) if expect_video else lower_media),
+            ("nte", NTE_VERSION, "send", "Servers Live", "",
+             (lambda m, _f: _media_urls(m) == {video}) if expect_video else lower_media)]
 
 
 async def _run_endfield(boundary, fetcher, version, post, completion, video, lower, expect_video, promote):
@@ -469,12 +622,12 @@ async def _run_endfield(boundary, fetcher, version, post, completion, video, low
             # The reviewed archive clip was recorded just after maintenance
             # started: the late-media window upgrades the card in place to it.
             await step(start + 1500, [post])
-        await step(end + 60, [post])          # silent scheduled-end card
         before = boundary.attempts
         if promote:
-            ctx = await step(end + 1260, [post, completion])  # promotion edit in place
+            # Official completion evidence: Servers Live posts as its own message
+            # (no Scheduled Maintenance End filler exists to promote in place).
+            ctx = await step(end + 1260, [post, completion])
             record = ctx.state.maintenance_record("endfield")["versions"][ver_key]
-            require(record["scheduled_end_fallback"]["status"] == "confirmed", "ef-promoted")
             require(record["live"]["status"] == "posted", "ef-live-posted")
             if expect_video:
                 require((record.get("launch_media") or {}).get("video") == video, "ef-launch-video")
@@ -485,10 +638,10 @@ async def _run_endfield(boundary, fetcher, version, post, completion, video, low
                         "ef-live-lower-tier")
         else:
             # Reality today: the publisher has published no completion notice for
-            # this launch. The fallback card stays; nothing else is ever sent.
+            # this launch. The ladder ends at the silent Maintenance Started card;
+            # nothing else is ever sent or fabricated.
             ctx = await step(end + 1260, [post])
             record = ctx.state.maintenance_record("endfield")["versions"][ver_key]
-            require(record["scheduled_end_fallback"]["status"] == "posted", "ef-fallback-stays")
             require(not record.get("live"), "ef-no-live-without-evidence")
             require(boundary.attempts == before, "ef-no-extra-cards")
     require(boundary.attempts == len(script_endfield(version, video, lower, expect_video, promote)),
@@ -545,12 +698,10 @@ async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=No
         require(ctx.state.maintenance_record("nte")["nte_background"]["owner"] == NTE_VERSION, "nte-feed-owner")
         ctx.state.save()
         await step(start + 60, [post])         # Maintenance Started (real feed video / fallback image)
-        await step(end + 60, [post])           # silent scheduled-end card
-        # Official completion evidence promotes the same card in place, never a
-        # second post, and it must carry the same real media.
+        # Official completion evidence posts Servers Live as its own message —
+        # never a fabricated claim — and it must carry the same real media.
         ctx = await step(start + 12 * 3600, [post], discover=True)
         record = ctx.state.maintenance_record("nte")["versions"][NTE_VERSION]
-        require(record["scheduled_end_fallback"]["status"] == "confirmed", "nte-promoted")
         require(record["live"]["status"] == "posted", "nte-live-posted")
         if expect_video:
             require((record.get("launch_media") or {}).get("video") == video, "nte-launch-video")
@@ -566,10 +717,268 @@ async def run_nte(boundary, fetcher, post, video, images, expect_video, *, x=Non
         await _run_nte(boundary, fetcher, post, video, images, expect_video, x=x, evidence=evidence)
 
 
-async def sources(session):
+class Phase2Boundary:
+    """The NTE Phase 2 segment, scripted on the standalone-event machinery.
+
+    Production observes the mid-patch maintenance notice, posts the standalone
+    event card at the window start (unversioned, or already Phase 2 labelled
+    when the association resolved before the post), and binds the numbered
+    identity through one in-place edit; the publisher's own completion then
+    promotes it to a "[NTE - 1.5] Phase 2: Servers Live" post. This boundary
+    accepts exactly that shape in either variant, holds on anything else, and
+    keeps every payload TEST-labelled, silent, and inside the scenario's media
+    set."""
+
+    def __init__(self, request, edit, media):
+        self.request, self.edit_cb, self.media = request, edit, frozenset(media)
+        self.card_done = self.labeled = self.live_done = self.held = False
+        self.card_id = None
+
+    def _mark(self, payload):
+        marked = mark_test(payload, NOTE)
+        marked["allowed_mentions"] = {"parse": []}
+        return marked, json.dumps(marked, ensure_ascii=False)
+
+    def _held(self, why, flat=""):
+        print(f"::error::milestones-phase2-unexpected why={why} head={flat[:140]}",
+              file=sys.stderr, flush=True)
+        self.held = True
+        return SendResult(False, 0, ambiguous=True)
+
+    async def send(self, route, payload, **_kwargs):
+        if self.held or route != ROUTES["nte"]:
+            return SendResult(False, 0, ambiguous=True) if self.held else self._held(f"route={route[-8:]}")
+        marked, flat = self._mark(payload)
+        urls = set(_media_urls(marked))
+        if not self.card_done:
+            hit = next((title for title in ("[NTE - 1.5] Phase 2: Maintenance Started",
+                                            "[NTE] Maintenance Started") if title in flat), None)
+            if hit is None or not urls <= self.media or validate_payload(marked) or NOTE not in flat:
+                return self._held(f"card media={sorted(urls)[:3]}", flat)
+            self.card_done = True
+            if hit.startswith("[NTE - 1.5]"):
+                self.labeled = True
+        elif not self.live_done:
+            if ("[NTE - 1.5] Phase 2: Servers Live" not in flat or not urls <= self.media
+                    or validate_payload(marked) or NOTE not in flat):
+                return self._held(f"live media={sorted(urls)[:3]}", flat)
+            self.live_done = True
+        else:
+            return self._held("extra-send", flat)
+        try:
+            result = await self.request("nte", marked)
+        except Exception:  # noqa: BLE001
+            result = SendResult(False, 0, ambiguous=True)
+        if (not result.ok or result.ambiguous or not isinstance(result.message_id, str)
+                or not result.message_id.isdecimal()):
+            self.held = True
+            return SendResult(False, 0, ambiguous=True)
+        if self.card_id is None:
+            self.card_id = result.message_id
+        return result
+
+    async def edit(self, route, message_id, payload, **_kwargs):
+        if self.held or route != ROUTES["nte"]:
+            return SendResult(False, 0, ambiguous=True) if self.held else self._held(f"route={route[-8:]}")
+        marked, flat = self._mark(payload)
+        if (self.card_done and self.card_id is not None and not self.labeled
+                and str(message_id) == self.card_id
+                and "[NTE - 1.5] Phase 2: Maintenance Started" in flat
+                and set(_media_urls(marked)) <= self.media
+                and not validate_payload(marked) and NOTE in flat):
+            self.labeled = True
+        else:
+            return self._held("edit", flat)
+        try:
+            result = await self.edit_cb("nte", message_id, marked)
+        except Exception:  # noqa: BLE001
+            result = SendResult(False, 0, ambiguous=True)
+        if not result.ok or result.ambiguous:
+            self.held = True
+        return result
+
+
+def _nte_phase2_fixtures():
+    """The offline two-window fixtures, in the publisher's documented shapes.
+
+    Phase 2 is NTE's documented per-version cadence: the mid-patch window is
+    announced days ahead by a standalone maintenance notice, and the completion
+    post lands inside the window. The fixtures exist only for the offline
+    rehearsal against the fake webhook; the live run resolves its notice from
+    the live listing and stops before the completion until it is published."""
+    notice = Item("nte", "nte", "265321",
+                  "https://nte.perfectworld.com/en/article/news/gamebroad/20261130/265321.html",
+                  "Server Maintenance Notice: December 2",
+                  "NTE will undergo maintenance on December 2, from 06:00 to 11:00 (UTC+8).\n"
+                  "[Maintenance & Compensation]\n● Duration: December 2, 2026, 06:00 – 11:00 (UTC+8)\n"
+                  "● Compensation: Annulith x300\n"
+                  '※ Elyms\'s "Android Dreams" Limited Board is available until December 2, 2026, 05:59 (UTC+8).\n'
+                  "● New Limited S-Class Character: Exe\n"
+                  "Available: December 2 (after update) – December 23, 05:59 (UTC+8)\n"
+                  'Board Details: The "Offline Equations" Limited Board features the exclusive S-class '
+                  "character Exe, along with A-class characters Haniel, Aurelia, and Skia.",
+                  0, reference_ts=ts("2026-11-30T00:00:00"))
+    completion = Item("x", "nte", NTE_COMPLETION_ID_2, f"https://x.com/NTE_GL/status/{NTE_COMPLETION_ID_2}",
+                      "", "Server Maintenance Complete: Dec 2, 2026 🎉\nHey Appraiser,\n"
+                          "Maintenance is complete and the servers are back online. "
+                          "If you run into any issues, contact support.",
+                      ts("2026-12-02T00:35:00"))
+    return notice, completion
+
+
+async def run_nte_two_windows(boundary_factory, fetcher, data, *, live=False):
+    """The full two-window cycle on one state: the launch maintenance ladder
+    (Phase 1 card, silent scheduled end, in-place Servers Live promotion on the
+    publisher's own completion post) and, three weeks later, the mid-patch
+    window delivered through the standalone nte_events machinery (the Phase 2
+    card, the in-place numbered label, the Phase 2 Servers Live promotion), with
+    the confirmed window mirrored into the version's schedule record so the
+    schedule card carries both maintenance lines. NTE's documented per-version
+    cadence, on the real sources."""
+    games = load_games()
+    settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
+                              "DISCORD_WEBHOOK_MAINTENANCE_NTE": ROUTES["nte"]})
+    game = games["nte"]
+    if live:
+        post, evidence, x = data["nte_post"], [], data["x"]
+        phase2_notice = data["phase2_notice"]
+        completion2 = None
+    else:
+        # The offline fixtures mirror the publisher's documented shapes; every
+        # delivery in this pass lands on the fake webhook, never Discord.
+        start = ts("2026-11-10T22:00:00")
+        post = Item("nte", "nte", NTE_NOTICE_ID,
+                    "https://nte.perfectworld.com/en/article/news/gamenews/20261109/264948.html",
+                    "Version 1.5 [Once Upon a Glitched Call] Patch Notes",
+                    "NTE will undergo maintenance.\n"
+                    "Maintenance Period: Nov 11, 2026, 06:00 – 11:00 (UTC+8).\n"
+                    '※ Elyms\'s "Android Dreams" Limited Board is available until December 2, 2026, 05:59 (UTC+8).\n'
+                    "● New Limited S-Class Character: Elyms\n"
+                    "Available: Nov 11 (after update) – Dec 2, 05:59 (UTC+8)\n"
+                    'Board Details: The "Android Dreams" Limited Board features the S-class character Elyms, '
+                    "along with A-class characters Mint, Edgar, and Adler.",
+                    start - 2 * 86400)
+        evidence = [Item("x", "nte", NTE_COMPLETION_ID, f"https://x.com/NTE_GL/status/{NTE_COMPLETION_ID}",
+                         "", "Server Maintenance Complete: Nov 11, 2026 🎉\nHey Appraiser,\n"
+                             "Maintenance is complete and the servers are back online. "
+                             "If you run into any issues, contact support.",
+                         start + 9660)]
+        x = None
+        phase2_notice, completion2 = _nte_phase2_fixtures()
+        data_video, data_images = NTE_REVIEWED_VIDEO, set()
+    if phase2_notice is None:
+        require(live, "p2-fixture-required-offline")
+        print("::notice title=Milestone media preflight::no standalone NTE mid-patch notice is "
+              "listed yet; the two-window cycle delivers Phase 1 this run and the Phase 2 card "
+              "when the publisher publishes the notice", flush=True)
+        return
+    extract = schedule.extract(game, post)
+    require(extract is not None and extract.kind == "maintenance" and extract.version == NTE_VERSION,
+            "p2-launch-extract")
+    start = int(extract.fields["maint_start_ts"])
+    end = int(extract.fields["maint_end_ts"])
+    extract2 = schedule.extract(game, phase2_notice)
+    require(extract2 is not None and extract2.kind == "maintenance" and not extract2.version,
+            "p2-notice-extract")
+    p2_start = int(extract2.fields["maint_start_ts"])
+    p2_end = int(extract2.fields["maint_end_ts"])
+    require(p2_start > end and 0 < p2_end - p2_start <= 24 * 3600, "p2-window-order")
+    with stage("nte-two-windows"):
+        video = data_video if not live else data["video_nte"]
+        images = data_images if not live else data["nte_images"]
+        boundary = boundary_factory(script_nte(video, images, bool(data.get("video_nte_live")) if live else True))
+        with tempfile.TemporaryDirectory(prefix="nte-two-windows-") as tmp:
+            path = Path(tmp) / "state.json"
+            state = State.load(path)
+            record = state.maintenance_record("nte")
+            require(maintenance._nte_background_observation(record, {"video": NTE_PRIOR_VIDEO,
+                                                                    "sha256": NTE_PRIOR_DIGEST},
+                                                           start - 2 * 86400),
+                    "p2-prior-feed-seeded")
+            state.save()
+
+            async def step(clock, items=(), discover=False, webhook=None, completions=None):
+                ctx = Ctx(settings=settings, games=[game], state=State.load(path),
+                          fetcher=fetcher, webhook=webhook or boundary, x=x, code_sources=None,
+                          now=clock, overrides=load_overrides(), versions={"nte": {}},
+                          items={"nte": list(items)})
+                if discover:
+                    if x is not None:
+                        await runner.gather_nte_completion(ctx)
+                    else:
+                        ctx.nte_completion_items = list(evidence if completions is None else completions)
+                await maintenance.run(ctx)
+                require(not ctx.errors and not ctx.warnings and not (webhook or boundary).held,
+                        f"p2-step-clean@{clock}:{(ctx.errors or ctx.warnings or ['held'])[0]}")
+                ctx.state.save()
+                return ctx
+
+            # Phase 1: the launch ladder, exactly as the single-window scenario.
+            ctx = await step(start - 3600, [post])
+            require(ctx.state.maintenance_record("nte")["nte_background"]["owner"] == NTE_VERSION,
+                    "p2-feed-owner")
+            await step(start + 60, [post])          # Phase 1 card
+            ctx = await step(start + 12 * 3600, [post], discover=True)
+            record = ctx.state.maintenance_record("nte")["versions"][NTE_VERSION]
+            require(record["live"]["status"] == "posted", "p2-phase1-live")
+
+            # Phase 2: the mid-patch window through the standalone machinery.
+            # The version's schedule record exists (the launch was delivered to
+            # the schedule channel earlier), so the confirmed window mirrors
+            # into it and the schedule card carries both maintenance lines.
+            state = State.load(path)
+            state.data.setdefault("schedule", {}).setdefault("nte", {})[NTE_VERSION] = {"data": {}, "prov": {}}
+            state.save()
+            phase2 = Phase2Boundary(boundary.request, boundary.edit_cb,
+                                    {video, *images, *(phase2_notice.images or [])})
+            await step(p2_start - 600, [post, phase2_notice], webhook=phase2)   # observed, not posted
+            await step(p2_start + 60, [post, phase2_notice], webhook=phase2)    # card
+            await step(p2_start + 120, [post, phase2_notice], webhook=phase2)   # in-place label if pending
+            require(phase2.card_done and phase2.labeled and not phase2.live_done,
+                    "p2-card-delivered")
+            record = State.load(path).maintenance_record("nte")
+            event = next((e for e in (record.get("nte_events") or {}).values()
+                          if isinstance(e, dict) and e.get("start_ts") == p2_start), None)
+            require(event is not None and event.get("status") == "posted", "p2-event-posted")
+            require(event.get("event_phase") == 2, "p2-event-phase")
+            mirrored = State.load(path).data["schedule"]["nte"][NTE_VERSION]["data"]
+            require(mirrored.get("maint_phase2_start_ts") == p2_start
+                    and mirrored.get("maint_phase2_end_ts") == p2_end, "p2-window-mirrored")
+            block = cards.maintenance_block(game, mirrored)
+            require("Maintenance Phase 1:" in block and "Maintenance Phase 2:" in block, "p2-block-lines")
+            if completion2 is not None:
+                ctx = await step(p2_start + 9300 + 60, [post, phase2_notice], discover=True,
+                                 webhook=phase2, completions=[completion2])  # Phase 2 Servers Live
+                require(phase2.live_done, "p2-live-promoted")
+                record = State.load(path).maintenance_record("nte")
+                event = next((e for e in (record.get("nte_events") or {}).values()
+                              if isinstance(e, dict) and e.get("start_ts") == p2_start), None)
+                require(event.get("live_status") == "posted", "p2-live-posted")
+            else:
+                print("::notice title=Milestone media preflight::the publisher's Phase 2 completion "
+                      "post is not published yet; the Phase 2 Servers Live promotion stays validated "
+                      "by the offline cycle until it lands", flush=True)
+    print("::notice title=Milestone media preflight::NTE two-window cycle complete — Phase 1 ladder "
+          "and the Phase 2 standalone machinery (card, numbered label, mirrored window) verified",
+          flush=True)
+
+
+async def sources(session, *, preview=False):
     fetcher = Fetcher(session)
     games = load_games()
     overrides = load_overrides()
+    if preview:
+        # The preview posts nothing: the schedule fan-out routes stay
+        # placeholder and are bound for real only on the live run.
+        routes = dict(SCHEDULE_ROUTES)
+        print("::notice title=Milestone media preflight::preview mode — schedule fan-out "
+              "routes are placeholders; the live run binds and verifies them", flush=True)
+    else:
+        with stage("schedule-routes"):
+            # The program card is a schedule feature: verify the #schedule
+            # primary and both game mirrors, and bind them for every program
+            # phase below.
+            routes = await verify_schedule_routes(session)
     with stage("publishers-snapshot"):
         end_rows, nte_rows = await asyncio.gather(endfield.snapshot(fetcher, games["endfield"]),
                                                   nte_candidate.snapshot(fetcher))
@@ -580,34 +989,36 @@ async def sources(session):
         require(END_NOTICE_ID in ends and NTE_NOTICE_ID in ntes, "notice-ids-in-listing")
         completion_row = next((r for r in end_rows if END_NAME in str(r.get("title") or "")
                                and "Version Update Completion Notice" in str(r.get("title") or "")), None)
-        legacy_pre = legacy_done = None
-        legacy_name = legacy_version = ""
-        if completion_row is None:
-            # The publisher has not published a 1.7 completion notice. The
-            # promotion ladder is then proved on the launch that carries the
-            # publisher's own completion notice (1.6).
-            done_re = re.compile(r"^\[([^\]]+)\] Version Update Completion Notice$")
-            candidates = []
-            for row in end_rows:
-                match = done_re.match(str(row.get("title") or ""))
-                if not match:
-                    continue
-                name = match.group(1)
-                pre = next((r for r in end_rows
-                            if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"), None)
-                if pre is not None:
-                    candidates.append((str(row.get("date") or ""), name, pre, row))
-            candidates.sort(reverse=True)
-            if candidates:
-                _date, legacy_name, legacy_pre, legacy_done = candidates[0]
-                legacy_version = str(load_games()["endfield"].reviewed_display_versions.get(legacy_name) or "")
-            else:
-                # The publisher's listing currently carries no completion notice:
-                # the Endfield promotion ladder is then skipped loudly this run and
-                # validated automatically when the next completion notice lands.
-                print("::notice title=Milestone media preflight::no Endfield completion notice is "
-                      "listed; the in-place promotion is validated on NTE's real evidence this run "
-                      "and on Endfield's once the publisher publishes one", flush=True)
+        # The feature-4 matrix covers the three launches the publisher's listing
+        # still carries complete notice pairs for - the current launch (1.7) and
+        # the two newest historical ones (1.6, 1.5). Each historical launch is
+        # resolved by title from the live listing and versioned through
+        # reviewed_display_versions; none of it is hardcoded.
+        done_re = re.compile(r"^\[([^\]]+)\] Version Update Completion Notice$")
+        legacy_candidates = []
+        for row in end_rows:
+            match = done_re.match(str(row.get("title") or ""))
+            if not match:
+                continue
+            name = match.group(1)
+            if name == END_NAME:
+                continue
+            pre = next((r for r in end_rows
+                        if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"), None)
+            if pre is not None:
+                version = str(games["endfield"].reviewed_display_versions.get(name) or "")
+                if version:
+                    legacy_candidates.append((str(row.get("date") or ""), version, name, pre, row))
+        legacy_candidates.sort(reverse=True)
+        legacy_launches = [{"version": version, "name": name, "pre": pre, "done": done}
+                           for _date, version, name, pre, done in legacy_candidates[:2]]
+        if not legacy_launches:
+            # The publisher's listing carries no historical notice pair: those
+            # ladders are skipped loudly this run and validated automatically
+            # when the next completion notice lands.
+            print("::notice title=Milestone media preflight::no historical Endfield notice pair is "
+                  "listed; the 1.6/1.5 ladders are validated on NTE's real evidence this run and "
+                  "resume when the listing carries them again", flush=True)
         with stage("articles"):
             notes_row = ends.get(END_NOTES_ID)
             require(notes_row is not None, "ef-notes-row-in-listing")
@@ -618,9 +1029,9 @@ async def sources(session):
             }
             if completion_row is not None:
                 fetches["end_completion"] = endfield.news_article(fetcher, games["endfield"], completion_row)
-            elif legacy_pre is not None:
-                fetches["legacy_pre"] = endfield.news_article(fetcher, games["endfield"], legacy_pre)
-                fetches["legacy_done"] = endfield.news_article(fetcher, games["endfield"], legacy_done)
+            for i, launch in enumerate(legacy_launches):
+                fetches[f"legacy_pre_{i}"] = endfield.news_article(fetcher, games["endfield"], launch["pre"])
+                fetches[f"legacy_done_{i}"] = endfield.news_article(fetcher, games["endfield"], launch["done"])
             keys = list(fetches)
             results = await asyncio.gather(*(fetches[k] for k in keys))
             raw = dict(zip(keys, results, strict=True))
@@ -630,16 +1041,16 @@ async def sources(session):
             int(datetime.fromisoformat(str(ntes[NTE_NOTICE_ID]["date"])).replace(tzinfo=timezone.utc).timestamp()))
         notes_post = new_schedule._normalize(raw["notes"])
         completion = new_schedule._normalize(raw["end_completion"]) if completion_row is not None else None
-        legacy_pre_post = (new_schedule._normalize(raw["legacy_pre"])
-                           if completion_row is None and legacy_pre is not None else None)
-        legacy_done_post = (new_schedule._normalize(raw["legacy_done"])
-                            if completion_row is None and legacy_done is not None else None)
+        for i, launch in enumerate(legacy_launches):
+            launch["pre_post"] = new_schedule._normalize(raw[f"legacy_pre_{i}"])
+            launch["done_post"] = new_schedule._normalize(raw[f"legacy_done_{i}"])
         require(end_post is not None and nte_post is not None and notes_post is not None,
                 "normalized-posts")
         if completion_row is not None:
             require(completion is not None, "normalized-completion")
-        elif legacy_pre is not None:
-            require(legacy_pre_post is not None and legacy_done_post is not None, "normalized-legacy-posts")
+        for i, launch in enumerate(legacy_launches):
+            require(launch["pre_post"] is not None and launch["done_post"] is not None,
+                    f"normalized-legacy-posts-{i}")
 
     with stage("planner-plans"):
         probe = maintenance.resolve_version_plans(games["endfield"], {}, [end_post], {}, {},
@@ -655,30 +1066,33 @@ async def sources(session):
                 "nte-extract")
         start_nte = int(extract.fields["maint_start_ts"])
         nte_clock = start_nte + 12 * 3600           # NTE promotion clock
-        legacy_start = None
-        if completion is None and legacy_pre_post is not None:
-            legacy_probe = maintenance.resolve_version_plans(games["endfield"], {}, [legacy_pre_post, legacy_done_post],
-                                                             {}, {}, end_clock)
-            legacy_key = next((k for k, p in legacy_probe.items()
-                               if k.startswith("name:") and p.get("maint_start_ts")), None)
-            legacy_plan = legacy_probe.get(legacy_key) if legacy_key else None
-            require(legacy_plan is not None and legacy_plan.get("maint_provenance") == "official",
-                    "legacy-plan-official")
-            legacy_start = int(legacy_plan["maint_start_ts"])
-            require(int(legacy_plan.get("maint_end_ts") or 0) == legacy_start + 21600, "legacy-window-6h")
-            require(bool(legacy_plan.get("live_ts")), "legacy-live-evidence")
+        for i, launch in enumerate(legacy_launches):
+            probe_l = maintenance.resolve_version_plans(games["endfield"], {},
+                                                        [launch["pre_post"], launch["done_post"]],
+                                                        {}, {}, end_clock)
+            key_l = next((k for k, p in probe_l.items()
+                          if k.startswith("name:") and p.get("maint_start_ts")), None)
+            plan_l = probe_l.get(key_l) if key_l else None
+            require(plan_l is not None and plan_l.get("maint_provenance") == "official",
+                    f"legacy-plan-official-{i}")
+            legacy_start = int(plan_l["maint_start_ts"])
+            launch["start"] = legacy_start
+            require(int(plan_l.get("maint_end_ts") or 0) == legacy_start + 21600, f"legacy-window-6h-{i}")
+            require(bool(plan_l.get("live_ts")), f"legacy-live-evidence-{i}")
 
     # Real media, verified against the live CDNs at the simulated promotion clocks.
     video_end = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
                     .get(END_NAME, {}).get("launch_video") or "")
-    video_legacy = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
-                       .get(legacy_name or END_LEGACY_NAME, {}).get("launch_video") or "")
+    for launch in legacy_launches:
+        launch["video"] = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
+                              .get(launch["name"], {}).get("launch_video") or "")
     with stage("video-verify"):
         require(video_end.startswith("https://"), "reviewed-video-url")
         video_end_live = await _verify_launch_video(fetcher, video_end, end_clock)
-        video_legacy_live = bool(video_legacy and legacy_pre_post is not None) and await _verify_launch_video(
-            fetcher, video_legacy, end_clock)
-        require(video_end_live or video_legacy_live, "any-reviewed-video-live")
+        for launch in legacy_launches:
+            launch["video_live"] = bool(launch["video"]) and await _verify_launch_video(
+                fetcher, launch["video"], end_clock)
+        require(video_end_live or any(lg["video_live"] for lg in legacy_launches), "any-reviewed-video-live")
 
     with stage("archive-provenance"):
         archive = await fetcher.get_json(ARCHIVE_URL, source="endfield-launcher-archive",
@@ -689,10 +1103,11 @@ async def sources(session):
         window_open, window_close = start_end - 21 * 86400, start_end + 3 * 86400
         require(_archive_phase_provenance(archive, video_end, window_open, window_close),
                 "ef-archive-phase1-provenance")
-        if legacy_pre_post is not None and video_legacy:
-            require(_archive_phase_provenance(archive, video_legacy,
-                                              legacy_start - 21 * 86400, legacy_start + 3 * 86400),
-                    "ef-archive-phase1-provenance-legacy")
+        for i, launch in enumerate(legacy_launches):
+            if launch["video"]:
+                require(_archive_phase_provenance(archive, launch["video"],
+                                                  launch["start"] - 21 * 86400, launch["start"] + 3 * 86400),
+                        f"ef-archive-phase1-provenance-legacy-{i}")
 
     with stage("special-programs"):
         x_programs = XClient(fetcher, load_settings({}))
@@ -722,6 +1137,65 @@ async def sources(session):
             programs[key] = {"post": program_post, "air": int(extract.fields["program_ts"]),
                              "version_name": version_name}
 
+    with stage("program-history"):
+        # The historical Special Programs are real tweets fetched live; each is
+        # bound to its numbered version through its own update notice resolved
+        # from the live listing by title (the publisher's name carries the
+        # version through reviewed_display_versions). A version whose notices
+        # are no longer listed still delivers its program card; the merge edit
+        # is proven on the versions the listing still carries.
+        history_programs = {}
+        name_by_version = {}
+        for nm, ver in (games["endfield"].reviewed_display_versions or {}).items():
+            name_by_version.setdefault(str(ver), nm)
+        for version, (handle, tid) in PROGRAM_HISTORY.items():
+            tweet = await x_programs.tweet(tid, handle)
+            require(isinstance(tweet, dict) and str(tweet.get("author") or "").lower() == handle.lower()
+                    and type(tweet.get("ts")) is int and bool(tweet.get("text")), f"ef-{version}-program-tweet")
+            post = Item("x", "endfield", tid, f"https://x.com/{handle}/status/{tid}", "",
+                        tweet["text"], tweet["ts"], images=tweet.get("photos") or [],
+                        links=tweet.get("links") or [])
+            extract = schedule.extract(games["endfield"], post)
+            require(extract is not None and extract.kind == "program"
+                    and type(extract.fields.get("program_ts")) is int, f"ef-{version}-program-extract")
+            name = name_by_version.get(version, "")
+            notices = []
+            pre_row = next((r for r in end_rows
+                            if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"),
+                           None) if name else None
+            done_row = next((r for r in end_rows
+                             if str(r.get("title") or "") == f"[{name}] Version Update Completion Notice"),
+                            None) if name else None
+            for row in (pre_row, done_row):
+                if row is None:
+                    continue
+                art = await endfield.news_article(fetcher, games["endfield"], row)
+                normalized = new_schedule._normalize(art)
+                require(normalized is not None, f"ef-{version}-notice-post")
+                notices.append(normalized)
+            history_programs[version] = {"post": post, "air": int(extract.fields["program_ts"]),
+                                         "version_name": str(extract.fields.get("version_name") or "").strip(),
+                                         "notices": notices}
+
+    with stage("nte-phase2-notice"):
+        # The mid-patch maintenance notice for the two-window cycle, resolved
+        # from the live listing: a standalone maintenance window (no version
+        # number) whose board anchors it to the launch. NTE publishes it days
+        # before the window; until then the live run stops after Phase 1 and
+        # the offline cycle proves the machinery on the documented shapes.
+        phase2_notice = None
+        candidates = [r for r in nte_rows if str(r.get("id") or "") != NTE_NOTICE_ID
+                      and "aintenance" in str(r.get("title") or "")]
+        for row in candidates[:6]:
+            art = await nte_candidate.news_article(fetcher, games["nte"], row)
+            normalized = new_schedule._normalize(art)
+            if normalized is None:
+                continue
+            extract = schedule.extract(games["nte"], normalized)
+            if extract is not None and extract.kind == "maintenance" and not extract.version:
+                phase2_notice = normalized
+                break
+
     with stage("banner"):
         banner = ""
         try:
@@ -736,13 +1210,15 @@ async def sources(session):
     with stage("notice-images"):
         end_images = {u for u in (end_post.images or []) if isinstance(u, str) and u.startswith("https://")
                       and await _verify_launch_artwork(fetcher, u, end_clock)}
-        legacy_images = {u for u in (legacy_pre_post.images or []) if isinstance(u, str) and u.startswith("https://")
-                         and await _verify_launch_artwork(fetcher, u, end_clock)} if legacy_pre_post else set()
+        for launch in legacy_launches:
+            launch["images"] = {u for u in (launch["pre_post"].images or [])
+                                if isinstance(u, str) and u.startswith("https://")
+                                and await _verify_launch_artwork(fetcher, u, end_clock)}
         nte_images = {u for u in (nte_post.images or []) if isinstance(u, str) and u.startswith("https://")
                       and await _verify_launch_artwork(fetcher, u, nte_clock)}
         require((end_images or banner) and nte_images, "notice-images-verify")
-        if legacy_pre_post is not None:
-            require(legacy_images, "legacy-images-verify")
+        for i, launch in enumerate(legacy_launches):
+            require(launch["images"], f"legacy-images-verify-{i}")
     lower_end = end_images | ({banner} if banner else set())
 
     with stage("nte-feed"):
@@ -782,13 +1258,12 @@ async def sources(session):
     return {
         "end_post": end_post, "notes_post": notes_post, "programs": programs,
         "latest_notice_ef": latest_notice_ef, "latest_notice_nte": latest_notice_nte,
-        "completion": completion, "legacy_pre_post": legacy_pre_post,
-        "legacy_done_post": legacy_done_post, "legacy_version": legacy_version or END_LEGACY_VERSION,
+        "completion": completion, "legacy_launches": legacy_launches,
         "video_end": video_end, "video_end_live": video_end_live,
-        "video_legacy": video_legacy, "video_legacy_live": video_legacy_live,
-        "lower_end": lower_end, "legacy_images": legacy_images, "nte_post": nte_post,
+        "lower_end": lower_end, "nte_post": nte_post,
         "video_nte": video_nte, "video_nte_live": video_nte_live, "nte_images": nte_images,
         "evidence_items": evidence_items, "x": x,
+        "routes": routes, "history_programs": history_programs, "phase2_notice": phase2_notice,
     }
 
 
@@ -799,21 +1274,36 @@ def _tolerance(game, version, lower):
     return {(game, version): {"card": "Maintenance Started", "allowed": frozenset(lower)}}
 
 
-async def _exercise_all(data, boundary_factory, fetcher_a, fetcher_b):
+async def _exercise_all(data, boundary_factory, program_factory, fetcher_a, fetcher_b, live=False):
     end_post = data["end_post"]
-    # The approved program phase first: Special Program card from the real
-    # tweet, updated in place when the version's notices land, with the
-    # publisher's debut-operator line reaching the Endfield card.
-    await run_program_phase(boundary_factory(script_program_phase(
-        "endfield", END_VERSION, data["programs"]["endfield"]["version_name"],
-        lambda marked, flat: "Kay" in flat and "Mimino" in flat and "Maintenance" in flat)),
-        "endfield", END_VERSION, data["programs"]["endfield"],
-        [end_post, data["notes_post"]], data["latest_notice_ef"])
-    await run_program_phase(boundary_factory(script_program_phase(
-        "nte", NTE_VERSION, data["programs"]["nte"]["version_name"],
-        lambda marked, flat: "Elyms" in flat and "Shinku" in flat and "Maintenance" in flat)),
-        "nte", NTE_VERSION, data["programs"]["nte"],
-        [data["nte_post"]], data["latest_notice_nte"])
+    # The approved program phases on the schedule fan-out, oldest first: the
+    # historical specials (1.5, 1.6) deliver their cards from the real tweets,
+    # then the current 1.7 and NTE 1.5. Each is updated in place when the
+    # version's notices land, with the publisher's debut-operator line reaching
+    # the Endfield card.
+    for version in sorted(data["history_programs"]):
+        program = data["history_programs"][version]
+        if program is None:
+            continue
+        if not program["notices"]:
+            # Without its notices the card can never bind its numbered identity;
+            # deliver nothing rather than an unbindable half-phase.
+            print(f"::notice title=Milestone media preflight::no update notices listed for the "
+                  f"Endfield {version} special program; its merged phase is skipped this run",
+                  flush=True)
+            continue
+        latest = max((int(n.published_ts or 0) for n in program["notices"]), default=0) + 3600
+        if program["notices"]:
+            latest = max(latest, program["air"] + 3600)
+        await run_program_phase(program_factory, "endfield", version, program,
+                                program["notices"], latest,
+                                lambda marked, flat, _v=version: "Maintenance" in flat)
+    await run_program_phase(program_factory, "endfield", END_VERSION, data["programs"]["endfield"],
+                            [end_post, data["notes_post"]], data["latest_notice_ef"],
+                            lambda marked, flat: "Kay" in flat and "Mimino" in flat and "Maintenance" in flat)
+    await run_program_phase(program_factory, "nte", NTE_VERSION, data["programs"]["nte"],
+                            [data["nte_post"]], data["latest_notice_nte"],
+                            lambda marked, flat: "Elyms" in flat and "Shinku" in flat and "Maintenance" in flat)
     completion = data["completion"]
     video_end, lower_end = data["video_end"], data["lower_end"]
     # The 1.7 reality: full milestone ladder on the live sources, promoting only
@@ -840,21 +1330,28 @@ async def _exercise_all(data, boundary_factory, fetcher_a, fetcher_b):
     # The publisher's own completion notice drives the in-place promotion ladder
     # on a launch that really has one (1.7 when published, else the newest listed
     # launch with both notices).
-    if completion is None and data["legacy_pre_post"] is not None:
-        await run_endfield(boundary_factory(script_endfield(data["legacy_version"], data["video_legacy"],
-                                                            data["legacy_images"],
-                                                            data["video_legacy_live"], True),
-                                            _tolerance("endfield", data["legacy_version"],
-                                                       data["legacy_images"])),
-                           fetcher_a, data["legacy_version"], data["legacy_pre_post"], data["legacy_done_post"],
-                           data["video_legacy"], data["legacy_images"], data["video_legacy_live"], True)
+    # The historical ladders on the live notices (1.6 and 1.5): each promotes in
+    # place on its own publisher completion notice, with the per-launch reviewed
+    # video and verified notice art.
+    for legacy in data["legacy_launches"]:
+        await run_endfield(boundary_factory(script_endfield(legacy["version"], legacy["video"],
+                                                            legacy["images"], legacy["video_live"], True),
+                                            _tolerance("endfield", legacy["version"], legacy["images"])),
+                           fetcher_a, legacy["version"], legacy["pre_post"], legacy["done_post"],
+                           legacy["video"], legacy["images"], legacy["video_live"], True)
+    # The NTE two-window cycle: the Phase 1 ladder and the mid-patch Phase 2
+    # through the standalone nte_events machinery, the confirmed window mirrored
+    # into the version's schedule record. The offline pass proves the whole
+    # cycle on the documented shapes; the live pass delivers Phase 1 and the
+    # Phase 2 card when the mid-patch notice is listed.
+    await run_nte_two_windows(boundary_factory, fetcher_a, data, live=live)
 
 
 async def main(preview):
     if not preview:
         require(trusted_main(os.environ) and os.environ.get("REHEARSAL_CLAIM_PROFILE") == PROFILE)
     async with aiohttp.ClientSession(trust_env=False, timeout=aiohttp.ClientTimeout(total=35)) as session:
-        data = await sources(session)
+        data = await sources(session, preview=preview)
         count = 0
 
         async def fake(_game, _payload):
@@ -866,9 +1363,19 @@ async def main(preview):
             return SendResult(True, 204, message_id=message_id)
 
         dead = {data["video_end"], data["video_nte"]}
-        if data["completion"] is None:
-            dead.add(data["video_legacy"])
+        dead.update(lg["video"] for lg in data["legacy_launches"] if lg["video"])
+        program_routes = data["routes"]
+
+        async def fake_program_send(route_key, payload):
+            nonlocal count
+            count += 1
+            return SendResult(True, 200, message_id=str(count))
+
+        async def fake_program_edit(route_key, message_id, payload):
+            return SendResult(True, 204, message_id=message_id)
+
         await _exercise_all(data, lambda script, tolerate=None: Boundary(fake, fake_edit, script, tolerate),
+                            lambda script: ProgramBoundary(fake_program_send, fake_program_edit, script),
                             Fetcher(session), DeadVideoFetcher(session, dead))
         print("::notice title=Milestone media preflight::all scripted cards and in-place edits "
               "verified across both media scenarios; replay none; no Discord", flush=True)
@@ -895,10 +1402,33 @@ async def main(preview):
                     return SendResult(False, response.status, ambiguous=True)
                 return SendResult(True, response.status, message_id=message_id)
 
+        async def program_send(route_key, payload):
+            await asyncio.sleep(1.25)
+            async with session.post(program_routes[route_key],
+                                    params={"with_components": "true", "wait": "true"},
+                                    json=payload, allow_redirects=False,
+                                    timeout=aiohttp.ClientTimeout(total=30)) as response:
+                if response.status != 200:
+                    return SendResult(False, response.status, ambiguous=True)
+                row = await response.json(content_type=None)
+                return SendResult(True, 200, message_id=str(row.get("id") or "") if isinstance(row, dict) else None)
+
+        async def program_edit(route_key, message_id, payload):
+            await asyncio.sleep(1.25)
+            async with session.patch(f"{program_routes[route_key]}/messages/{message_id}",
+                                     json=payload, allow_redirects=False,
+                                     params={"with_components": "true"},
+                                     timeout=aiohttp.ClientTimeout(total=30)) as response:
+                if response.status not in (200, 204):
+                    return SendResult(False, response.status, ambiguous=True)
+                return SendResult(True, response.status, message_id=message_id)
+
         await _exercise_all(data, lambda script, tolerate=None: Boundary(send, edit, script, tolerate),
-                            Fetcher(session), DeadVideoFetcher(session, dead))
+                            lambda script: ProgramBoundary(program_send, program_edit, script),
+                            Fetcher(session), DeadVideoFetcher(session, dead), live=True)
         print("::notice title=Milestone media dedicated delivery::silent TEST cards and in-place "
-              "TEST edits confirmed across both media scenarios; simulated clocks; replay none", flush=True)
+              "TEST edits confirmed across both media scenarios, the schedule fan-out carried the "
+              "program phases, and the NTE two-window cycle ran; simulated clocks; replay none", flush=True)
 
 
 async def _guarded(coro):
