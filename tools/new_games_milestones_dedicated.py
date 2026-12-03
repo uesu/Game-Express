@@ -48,11 +48,12 @@ from tools.new_games_history_dedicated import ROUTES, verify_routes  # noqa: E40
 from tools.nte_dedicated_completion_delivery import trusted_main  # noqa: E402
 
 PROFILE = "new-games-milestones-dedicated"
-# The corrected 3-card model delivers under its own fresh one-shot claim key
-# ("new-games-milestones-dedicated-2"); the original claim was consumed on
-# 2026-12-03 by the delivery of the pre-correction 4-card model. Both profile
-# names run this same tool; each claim key is single-use.
-CLAIM_PROFILES = (PROFILE, "new-games-milestones-dedicated-2")
+# The corrected 3-card model delivers under its own fresh one-shot claim key;
+# the original claim was consumed on 2026-12-03 by the delivery of the
+# pre-correction 4-card model, and the -2 claim was burned the same day by the
+# dateless-phase2-notice hold (a held claim blocks for ever, by design). Each
+# profile name runs this same tool; every claim key is single-use.
+CLAIM_PROFILES = (PROFILE, "new-games-milestones-dedicated-2", "new-games-milestones-dedicated-3")
 NOTE = ("🧪 MILESTONE MEDIA TEST — real publisher/launcher media verified this run; "
         "simulated observation/clock and isolated state")
 END_NAME = "Meeting You in the World o'Shrooms"
@@ -1226,7 +1227,19 @@ async def sources(session, *, preview=False):
                       and "aintenance" in str(r.get("title") or "")]
         for row in candidates[:6]:
             art = await nte_candidate.news_article(fetcher, games["nte"], row)
-            normalized = new_schedule._normalize(art)
+            # The listing supplies a calendar day; carry it into the item as the
+            # reference date exactly like the launch notice. Without it the
+            # normalized notice has no date identity: the standalone-event
+            # observer requires 0 < (published_ts or reference_ts) <= now and
+            # brackets the window by that day, so a dateless notice passes the
+            # extract checks but never creates the event and never posts.
+            try:
+                ref = int(datetime.fromisoformat(str(row.get("date") or "")).replace(tzinfo=timezone.utc).timestamp())
+            except ValueError:
+                continue
+            if ref <= 0:
+                continue
+            normalized = new_schedule._normalize(art, ref)
             if normalized is None:
                 continue
             extract = schedule.extract(games["nte"], normalized)
