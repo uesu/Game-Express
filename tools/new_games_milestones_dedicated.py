@@ -412,7 +412,7 @@ async def sources(session):
             }
             if completion_row is not None:
                 fetches["end_completion"] = endfield.news_article(fetcher, games["endfield"], completion_row)
-            else:
+            elif legacy_pre is not None:
                 fetches["legacy_pre"] = endfield.news_article(fetcher, games["endfield"], legacy_pre)
                 fetches["legacy_done"] = endfield.news_article(fetcher, games["endfield"], legacy_done)
             keys = list(fetches)
