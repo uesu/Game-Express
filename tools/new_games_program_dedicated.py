@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from pathlib import Path
 
-from tools import new_games_milestones_dedicated as milestones
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import new_games_milestones_dedicated as milestones  # noqa: E402
 
 PROFILE = "new-games-program-dedicated"
 milestones.PROFILE = PROFILE
