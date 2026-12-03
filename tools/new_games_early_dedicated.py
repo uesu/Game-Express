@@ -40,9 +40,8 @@ NTE_CASES = (("262479", "1.1", ts("2026-06-02T22:00:00")),
              ("264409", "1.4", ts("2026-09-29T22:00:00")),
              ("264948", "1.5", ts("2026-11-10T22:00:00")))
 EXPECTED = [("endfield", version, kind) for _, _, version, _ in END_CASES
-            for kind in ("Pre-Load Started", "Maintenance Started", "Scheduled Maintenance End")] + [
-               ("nte", version, stage) for _, version, _ in NTE_CASES
-               for stage in ("Phase 1: Maintenance Started", "Scheduled Maintenance End")]
+            for kind in ("Pre-Load Started", "Maintenance Started")] + [
+               ("nte", version, "Phase 1: Maintenance Started") for _, version, _ in NTE_CASES]
 
 
 def require(ok):
@@ -154,9 +153,9 @@ async def exercise(posts_end, posts_nte, boundary, *, fetcher=None):
                 require(boundary.attempts == expected)
                 await step(start + 120, [post])
                 # After the official window passes with no completion evidence,
-                # exactly one explicitly unconfirmed scheduled-end card follows
-                # (now for both games; a scheduled end never claims reopening).
-                expected += 1
+                # nothing posts: the Maintenance Started card already carries the
+                # scheduled end time (operator-directed: no Scheduled Maintenance
+                # End filler card), and a reopening claim is never fabricated.
                 await step(start + 21660, [post])
                 require(boundary.attempts == expected)
     require(boundary.attempts == len(EXPECTED) and not boundary.held)
