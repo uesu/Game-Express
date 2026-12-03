@@ -87,7 +87,7 @@ async def bundles_and_html(session) -> tuple[str, list[str]]:
         return html, [SITE + a for a in sorted(set(assets))][:8]
 
 
-def extract_endpoints(text: str) -> tuple[list[str], list[str]]:
+def extract_endpoints(text: str) -> tuple[list[str], list[str], list[str]]:
     absolute = [u for u in re.findall(r"https?://[^\s\"'`\\)<>]{8,220}", text)
                 if re.search("|".join(KNOWN_HOSTS), u, re.I)]
     relative = re.findall(r"[\"'](/(?:api|v\d|official|news|article|menu)[^\"'`]{2,140})[\"']", text, re.I)
