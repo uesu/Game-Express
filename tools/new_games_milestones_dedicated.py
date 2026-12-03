@@ -423,8 +423,10 @@ async def sources(session):
             raw["nte"],
             int(datetime.fromisoformat(str(ntes[NTE_NOTICE_ID]["date"])).replace(tzinfo=timezone.utc).timestamp()))
         completion = new_schedule._normalize(raw["end_completion"]) if completion_row is not None else None
-        legacy_pre_post = new_schedule._normalize(raw["legacy_pre"]) if completion_row is None else None
-        legacy_done_post = new_schedule._normalize(raw["legacy_done"]) if completion_row is None else None
+        legacy_pre_post = (new_schedule._normalize(raw["legacy_pre"])
+                           if completion_row is None and legacy_pre is not None else None)
+        legacy_done_post = (new_schedule._normalize(raw["legacy_done"])
+                            if completion_row is None and legacy_done is not None else None)
         require(end_post is not None and nte_post is not None, "normalized-posts")
         if completion_row is not None:
             require(completion is not None, "normalized-completion")
