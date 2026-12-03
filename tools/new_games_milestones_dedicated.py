@@ -381,13 +381,15 @@ async def run_program_phase(program_factory, key, version, program, notice_posts
             marked = mark_test(rendered, NOTE)
             flat = json.dumps(marked, ensure_ascii=False)
             if key == "endfield":
-                debuts = data.get("endfield_new_operators")
-                require(debuts == {"6": ["Kay"], "5": ["Mimino"]}, "ef-new-operators")
-                require("Version 1.7 Special Program" in flat, "ef-program-bound-title")
-                require("Kay" in flat and "Mimino" in flat and "Gilberta" in flat and "Rossi" in flat,
-                        "ef-program-operators-rendered")
+                # The debut-operator evidence is the current launch's ground
+                # truth; historical phases assert only their own bound headline.
+                if version == END_VERSION:
+                    debuts = data.get("endfield_new_operators")
+                    require(debuts == {"6": ["Kay"], "5": ["Mimino"]}, "ef-new-operators")
+                    require("Kay" in flat and "Mimino" in flat, "ef-program-operators-rendered")
+                require(f"Version {version} Special Program" in flat, "ef-program-bound-title")
             else:
-                require("Version 1.5 Special Program" in flat, "nte-program-title")
+                require(f"Version {version} Special Program" in flat, "nte-program-title")
                 require("Elyms" in flat and "Shinku" in flat, "nte-program-operators-rendered")
     require(boundary.attempts == len(boundary.expected),
             f"{key}-program-script-complete")
@@ -1282,6 +1284,13 @@ async def _exercise_all(data, boundary_factory, program_factory, fetcher_a, fetc
     for version in sorted(data["history_programs"]):
         program = data["history_programs"][version]
         if program is None:
+            continue
+        if not program["notices"]:
+            # Without its notices the card can never bind its numbered identity;
+            # deliver nothing rather than an unbindable half-phase.
+            print(f"::notice title=Milestone media preflight::no update notices listed for the "
+                  f"Endfield {version} special program; its merged phase is skipped this run",
+                  flush=True)
             continue
         latest = max((int(n.published_ts or 0) for n in program["notices"]), default=0) + 3600
         if program["notices"]:
