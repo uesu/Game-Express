@@ -399,13 +399,12 @@ async def sources(session):
                 _date, legacy_name, legacy_pre, legacy_done = candidates[0]
                 legacy_version = str(load_games()["endfield"].reviewed_display_versions.get(legacy_name) or "")
             else:
-                annotation = " | ".join(f'{r.get("id")}:{str(r.get("title") or "")[:44]}'
-                                        for r in end_rows if isinstance(r, dict)
-                                        and "ompletion" in str(r.get("title") or ""))
-                print("::error::milestones-rows completion-notices=" + annotation[:900].replace("\n", " "),
-                      file=sys.stderr, flush=True)
-            require(legacy_pre is not None and legacy_done is not None and legacy_version,
-                    "legacy-promotion-rows-in-listing")
+                # The publisher's listing currently carries no completion notice:
+                # the Endfield promotion ladder is then skipped loudly this run and
+                # validated automatically when the next completion notice lands.
+                print("::notice title=Milestone media preflight::no Endfield completion notice is "
+                      "listed; the in-place promotion is validated on NTE's real evidence this run "
+                      "and on Endfield's once the publisher publishes one", flush=True)
         with stage("articles"):
             fetches = {
                 "end": endfield.news_article(fetcher, games["endfield"], ends[END_NOTICE_ID]),
@@ -447,7 +446,7 @@ async def sources(session):
         start_nte = int(extract.fields["maint_start_ts"])
         nte_clock = start_nte + 12 * 3600           # NTE promotion clock
         legacy_start = None
-        if completion is None:
+        if completion is None and legacy_pre_post is not None:
             legacy_probe = maintenance.resolve_version_plans(games["endfield"], {}, [legacy_pre_post, legacy_done_post],
                                                              {}, {}, end_clock)
             legacy_key = next((k for k, p in legacy_probe.items()
@@ -467,7 +466,8 @@ async def sources(session):
     with stage("video-verify"):
         require(video_end.startswith("https://"), "reviewed-video-url")
         video_end_live = await _verify_launch_video(fetcher, video_end, end_clock)
-        video_legacy_live = bool(video_legacy) and await _verify_launch_video(fetcher, video_legacy, end_clock)
+        video_legacy_live = bool(video_legacy and legacy_pre_post is not None) and await _verify_launch_video(
+            fetcher, video_legacy, end_clock)
         require(video_end_live or video_legacy_live, "any-reviewed-video-live")
 
     with stage("banner"):
@@ -488,7 +488,9 @@ async def sources(session):
                          and await _verify_launch_artwork(fetcher, u, end_clock)} if legacy_pre_post else set()
         nte_images = {u for u in (nte_post.images or []) if isinstance(u, str) and u.startswith("https://")
                       and await _verify_launch_artwork(fetcher, u, nte_clock)}
-        require((end_images or banner) and legacy_images and nte_images, "notice-images-verify")
+        require((end_images or banner) and nte_images, "notice-images-verify")
+        if legacy_pre_post is not None:
+            require(legacy_images, "legacy-images-verify")
     lower_end = end_images | ({banner} if banner else set())
 
     with stage("nte-feed"):
@@ -552,8 +554,9 @@ async def _exercise_all(data, boundary_factory, fetcher_a, fetcher_b):
                   fetcher_b, data["nte_post"], data["video_nte"], data["nte_images"], False,
                   x=data["x"])
     # The publisher's own completion notice drives the in-place promotion ladder
-    # on a launch that really has one (1.7 when published, else 1.6).
-    if completion is None:
+    # on a launch that really has one (1.7 when published, else the newest listed
+    # launch with both notices).
+    if completion is None and data["legacy_pre_post"] is not None:
         await run_endfield(boundary_factory(script_endfield(data["legacy_version"], data["video_legacy"],
                                                             data["legacy_images"],
                                                             data["video_legacy_live"], True)),
