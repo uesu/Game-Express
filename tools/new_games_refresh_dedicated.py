@@ -44,8 +44,9 @@ class CurrentNTEBoundary:
         marked["allowed_mentions"] = {"parse": []}
         flat = json.dumps(marked, ensure_ascii=False)
         if (self.held or self.count or route != history.ROUTES["nte"] or history.validate_payload(marked)
-                or history.NOTE not in flat or "[NTE - 1.5] Maintenance Started" not in flat
-                or "Version inferred" not in flat or "Scheduled end" not in flat or "Servers Live" in flat):
+                or history.NOTE not in flat or "[NTE - 1.5] Phase 2: Maintenance Started" not in flat
+                or f"<t:{NTE_START}:f>" not in flat or f"<t:{NTE_START + 18000}:t>" not in flat
+                or "Servers Live" in flat):
             self.held = True
             return SendResult(False, 0, ambiguous=True)
         self.count += 1
@@ -77,7 +78,6 @@ class RefreshHistoryBoundary(history.Boundary):
         flat = json.dumps(marked, ensure_ascii=False)
         if (route != history.ROUTES["nte"] or history.validate_payload(marked) or history.NOTE not in flat
                 or f"[NTE - 1.3] {stage}" not in flat
-                or (stage == "Maintenance Started" and "Version inferred" not in flat)
                 or (stage == "Servers Live" and "exact reopening time is not established" not in flat)):
             self.held = True
             return SendResult(False, 0, ambiguous=True)
@@ -178,8 +178,8 @@ async def main(preview):
             count += 1
             return SendResult(True, 200, message_id=str(count))
         await exercise(session, data, fake_program, fake_maintenance)
-        programs.require(count == 26)
-        print("::notice title=Fresh new games preflight::26 simulated-clock TEST posts, four in-place edits; "
+        programs.require(count == 31)
+        print("::notice title=Fresh new games preflight::31 simulated-clock TEST posts, four in-place edits; "
               "replay none; fake transport only", flush=True)
         if preview:
             return

@@ -41,7 +41,8 @@ NTE_CASES = (("262479", "1.1", ts("2026-06-02T22:00:00")),
              ("264948", "1.5", ts("2026-11-10T22:00:00")))
 EXPECTED = [("endfield", version, kind) for _, _, version, _ in END_CASES
             for kind in ("Pre-Load Started", "Maintenance Started")] + [
-               ("nte", version, "Maintenance Started") for _, version, _ in NTE_CASES]
+               ("nte", version, stage) for _, version, _ in NTE_CASES
+               for stage in ("Maintenance Started", "Scheduled Maintenance End")]
 
 
 def require(ok):
@@ -152,6 +153,9 @@ async def exercise(posts_end, posts_nte, boundary, *, fetcher=None):
                 expected = before + (2 if gamekey == "endfield" else 1)
                 require(boundary.attempts == expected)
                 await step(start + 120, [post])
+                # After the official window passes with no completion evidence,
+                # exactly one explicitly unconfirmed scheduled-end card follows.
+                expected += 0 if gamekey == "endfield" else 1
                 await step(start + 21660, [post])
                 require(boundary.attempts == expected)
     require(boundary.attempts == len(EXPECTED) and not boundary.held)

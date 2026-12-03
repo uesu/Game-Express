@@ -192,7 +192,7 @@ async def exercise_codes(transport):
 async def exercise(transport, fetcher):
     schedule_boundary = ScheduleBoundary(transport)
     await schedule_test.exercise(schedule_boundary, report=False)
-    require(transport.posts == 9 and transport.patches == 6 and not transport.held)
+    require(transport.posts == 9 and transport.patches == 5 and not transport.held)
     await exercise_codes(transport)
     async def request_f4(payload):
         route = f4.EXPECTED[boundary.attempts - 1][0]
@@ -200,7 +200,7 @@ async def exercise(transport, fetcher):
         return await transport.call("POST", key, payload)
     boundary = f4.PrivateBoundary(request_f4)
     await f4.exercise(boundary, fetcher, report=False)
-    require(transport.posts == 14 and transport.patches == 6 and not transport.held)
+    require(transport.posts == 13 and transport.patches == 5 and not transport.held)
 
     # Exercise the newly inferred mid-update path with verified clips and synthetic clock/state.
     games = load_games()
@@ -224,8 +224,8 @@ async def exercise(transport, fetcher):
                                                         ephemeral=False, verified_cache={})
             await maintenance._send_observed_background(ctx, games[game], rec, plans, hook,
                                                         ephemeral=False, verified_cache={})
-        require(transport.posts == 15 and transport.patches == 6 and not transport.held)
-    print("::notice title=Dedicated rehearsal::15 synthetic posts, 6 edits; replay sends none; "
+        require(transport.posts == 14 and transport.patches == 5 and not transport.held)
+    print("::notice title=Dedicated rehearsal::14 synthetic posts, 5 edits; replay sends none; "
           "separate disposable state; inspect channels for display/playback")
 
 
@@ -266,7 +266,7 @@ async def self_test():
         return SendResult(True, 200, message_id=mid)
     hooks = {name: name for name in probe.NAMES if name != "FEATURE3_TEST_WEBHOOK"}
     await exercise(Transport(hooks, request), f4.FixtureFetcher())
-    require(count == 15)
+    require(count == 14)
     t = Transport(hooks, request)
     assert not (await t.call("PATCH", "DISCORD_WEBHOOK_SCHEDULE", {}, "1")).ok and t.held
     calls = []

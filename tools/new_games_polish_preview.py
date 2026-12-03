@@ -17,8 +17,8 @@ from gamexpress import maintenance, schedule  # noqa: E402
 from gamexpress.config import load_games, load_overrides, load_settings  # noqa: E402
 from gamexpress.http import Fetcher  # noqa: E402
 from gamexpress.models import Item  # noqa: E402
-from gamexpress.sources import endfield, new_schedule, nte_candidate  # noqa: E402
-from gamexpress.sources.twitter import XClient  # noqa: E402
+from gamexpress.sources import endfield, endfield_launcher_mirror, new_schedule, nte_candidate  # noqa: E402
+from gamexpress.sources.twitter import FX_SOURCES, XClient, item_from_fx_json  # noqa: E402
 
 
 def emit(title, value):
@@ -58,6 +58,79 @@ async def main():
         nrows, erows = await asyncio.gather(nte_candidate.snapshot(fetcher), endfield.snapshot(fetcher, games["endfield"]))
         if not isinstance(nrows, list) or not isinstance(erows, list):
             raise ValueError("publisher listing unavailable")
+        # Real current source data, isolated event and no Discord/state writes.
+        from gamexpress import nte_maintenance
+        start = 1796162400
+        mid_row = next(r for r in nrows if r["id"] == "265321")
+        mid_raw = await nte_candidate.news_article(fetcher, games["nte"], mid_row)
+        mid_ref = int(datetime.combine(date.fromisoformat(mid_row["date"]), datetime.min.time(),
+                                       timezone.utc).timestamp())
+        mid = new_schedule._normalize(mid_raw, mid_ref) if mid_raw else None
+        sim_now = start + 60
+        history = await new_schedule.fetch_nte_launch_history(fetcher, games["nte"], sim_now)
+        ledger = {}
+        if mid:
+            nte_maintenance.observe(ledger, [mid], sim_now)
+        event = (ledger.get("nte_events") or {}).get("2026-12-02") or {}
+        version = maintenance._nte_phase2_from_sources(games["nte"], event, [mid] if mid else [], {}, history, sim_now)
+        emit("NTE official transition, fake only", {"start": event.get("start_ts"), "version": version,
+             "history_count": len(history) if isinstance(history, list) else None})
+        if version != "1.5":
+            raise ValueError("real-source NTE phase association failed")
+        completion = await x.official_code_items(games["nte"], lambda text: bool(re.search(r"\bmaintenance\b", text, re.I)),
+                                                 int(time.time()) - 48 * 3600)
+        expected = [it for it in completion if it.id == "2127924566454661130"]
+        emit("NTE completion live source audit", {"matched_detail_count": len(expected),
+             "identity": nte_maintenance.completion_identity(expected[0], int(time.time())) if expected else None})
+        ids = ("2127924566454661130", "2120313364949995882", "2112706952543580393",
+               "2100053273499885887", "2105094231308345770", "2097482582846017857")
+        historical = []
+        for tid in ids:
+            detail = None
+            for source, template in FX_SOURCES:
+                data = await fetcher.get_json(template.format(id=tid), source=source, retries=0)
+                tweet = data.get("tweet") if isinstance(data, dict) else None
+                if (isinstance(tweet, dict) and str(tweet.get("id") or "") == tid
+                        and str((tweet.get("author") or {}).get("screen_name") or "").lower() == "nte_gl"):
+                    detail = item_from_fx_json("nte", data)
+                    break
+            historical.append({"id": tid, "identity": nte_maintenance.completion_identity(detail, int(time.time()))
+                               if detail else None, "verified_detail": bool(detail)})
+        emit("NTE screenshot completion detail audit", historical)
+        # Record exact surrounding publisher wording without making a rate-up claim.
+        endrows = [r for r in erows if r.get("id") == "3835" or (
+            "shrooms" in (r.get("title") or "").lower() and "update notes" in (r.get("title") or "").lower())]
+        scanned = []
+        for row in endrows[:4]:
+            raw = await endfield.news_article(fetcher, games["endfield"], row)
+            post = new_schedule._normalize(raw) if raw else None
+            mentions = [m.group(0) for m in re.finditer(r".{0,160}Mimino.{0,160}", post.text or "", re.I)] if post else []
+            rewards = schedule._endfield_event_operator_rewards(post) if post else []
+            scanned.append({"id": row.get("id"), "title": row.get("title"), "found": bool(post),
+                            "mentions": mentions[:6], "event_rewards": [e.fields for e in rewards]})
+        emit("Endfield official notice Mimino wording", scanned)
+        mirror = await fetcher.get_json(
+            "https://peebify.net/launcher/wallpaper/arknights-endfield/wallpapers-slogan.json",
+            source="endfield-peebify-audit", retries=0, timeout=12, allow_redirects=False)
+        rows = mirror.get("backgrounds") if isinstance(mirror, dict) else None
+        parsed_mirror = endfield_launcher_mirror.parse_feed(mirror)
+        verified_mirror = (await fetcher.verify_endfield_feed_video(parsed_mirror["video"], parsed_mirror["sha256"])
+                           if parsed_mirror else False)
+        emit("Endfield third-party wallpaper schema audit", {
+            "top": {k: v for k, v in mirror.items() if k != "backgrounds"} if isinstance(mirror, dict) else None,
+            "backgrounds": rows if isinstance(rows, list) else None,
+            "parsed": bool(parsed_mirror), "full_video_hash_verified": verified_mirror})
+        # Audit available discovery, not evidence that an unlisted notice never existed.
+        end_completion_rows = [{"id": r.get("id"), "title": r.get("title")} for r in erows
+                               if re.search(r"maintenan|complet|servers?", r.get("title") or "", re.I)]
+        end_social = await x.official_code_items(
+            games["endfield"], lambda text: bool(re.search(r"\b(?:maintenance|servers?|online)\b", text, re.I)),
+            int(time.time()) - 14 * 86400)
+        emit("Endfield completion discovery audit", {
+            "listing_candidates": end_completion_rows[:20],
+            "official_social": [{"id": it.id, "text": (it.text or "")[:600],
+                                 "completed": bool(schedule.maintenance_completed(it))} for it in end_social[:20]],
+        })
         interesting = []
         for row in nrows:
             if row["id"] in ("264409", "265321") or ("2026-10-" in row["date"] and "maintenance" in row["title"].lower()):
