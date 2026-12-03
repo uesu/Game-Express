@@ -238,13 +238,20 @@ async def scan_gid_family(session) -> None:
     with stage("article-menu-family"):
         hits = []
         langs = ("en", "zh", "ja", "ko", "zh-tw")
-        for lang in langs:
-            row = await fetch(session, CDN_MENU.format(gid=291).replace("/en/", f"/{lang}/"))
-            if row["status"] == 200 and "json" in row["type"]:
-                head = (row["body"][:600].decode("utf-8", "replace")).replace("\n", " ")
-                hits.append(f"G291/{lang} OK :: {head[:420]}")
-            elif row["status"] not in (0, 403, 404):
-                hits.append(f"G291/{lang} status={row['status']}")
+        for host in ("official.nami-game.com", "official.nami-game.net"):
+            for lang in langs:
+                url = (f"https://{host}/prod/web/nami/json/G291/{lang}/ArticleMenu.json")
+                row = await fetch(session, url)
+                if row["status"] == 200 and "json" in row["type"]:
+                    head = (row["body"][:700].decode("utf-8", "replace")).replace("\n", " ")
+                    hits.append(f"{host}/G291/{lang} OK :: {head[:400]}")
+                    main = await fetch(session, f"https://{host}/prod/web/nami/json/G291/{lang}/MainMenu.json")
+                    if main["status"] == 200:
+                        hits.append(f"{host}/G291/{lang} MainMenu OK :: "
+                                    + (main['body'][:500].decode('utf-8', 'replace')).replace('\n', ' ')[:320])
+                elif row["status"] not in (0, 403, 404):
+                    hits.append(f"{host}/G291/{lang} status={row['status']} type={row['type'][:30]}")
+        notice("nami-g291", f"hits=[{'; '.join(hits) or 'none'}]")
         for gid in GID_RANGE:
             row = await fetch(session, CDN_MENU.format(gid=gid))
             if row["status"] == 200 and "json" in row["type"]:
@@ -257,6 +264,12 @@ async def scan_gid_family(session) -> None:
 
 async def main() -> None:
     async with aiohttp.ClientSession(trust_env=False, headers={"User-Agent": UA}) as session:
+        with stage("nami-first"):
+            hits = []
+            for lang in ("en", "zh", "ja", "ko"):
+                row = await fetch(session, f"https://official.nami-game.com/prod/web/nami/json/G291/{lang}/ArticleMenu.json")
+                hits.append(f"{lang}={row['status']}/{row['type'][:20]}")
+            notice("nami-first", " ".join(hits))
         html, bundle_urls = await bundles_and_html(session)
         await scan_bundles(session, bundle_urls)
         absolute, relative, _markers = extract_endpoints(html)
