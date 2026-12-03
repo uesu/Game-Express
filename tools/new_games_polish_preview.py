@@ -44,7 +44,7 @@ async def main():
         for key, account, tid in (("nte", "NTE_GL", "2097973367202791467"),
                                   ("endfield", "AKEndfield", "2105508003554189727"),
                                   ("endfield", "AKEndfield", "2089547840687427988")):
-            row = await x.tweet(tid, account)
+            row = await x.tweet(tid)
             if not isinstance(row, dict) or str(row.get("author") or "").lower() != account.lower():
                 raise ValueError("official program post unavailable or mismatched")
             item = Item("x", key, tid, f"https://x.com/{account}/status/{tid}", "", row.get("text") or "",
