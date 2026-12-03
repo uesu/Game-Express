@@ -3,6 +3,11 @@
     {
       "at": "2026-12-03T10:01:39.423085+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-03T10:02:35.380348+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-new-games-program-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "6b17db41ae193d238217817ab9d49e414b926836",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
