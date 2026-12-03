@@ -430,7 +430,7 @@ async def sources(session):
         require(end_post is not None and nte_post is not None, "normalized-posts")
         if completion_row is not None:
             require(completion is not None, "normalized-completion")
-        else:
+        elif legacy_pre is not None:
             require(legacy_pre_post is not None and legacy_done_post is not None, "normalized-legacy-posts")
 
     with stage("planner-plans"):
