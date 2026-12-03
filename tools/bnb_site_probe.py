@@ -151,9 +151,13 @@ async def scan_route_chunks(session, texts: dict[str, str]) -> None:
         for _chunk_url, chunk_text in sorted(fetched_texts.items()):
             if "ArticleMenu" not in chunk_text:
                 continue
-            for idx, match in enumerate(list(re.finditer(r"ArticleMenu", chunk_text))[:3]):
+            for idx, match in enumerate(list(re.finditer(r"ArticleMenu", chunk_text))[:2]):
                 lo, hi = max(0, match.start() - 420), match.end() + 420
                 notice(f"menu-ctx-{idx + 1}", re.sub(r"\s+", " ", chunk_text[lo:hi])[:2800])
+            for needle in ("const zi", "const wi", "zi=", "wi=", "G291", "akiwebsite", "mingchao"):
+                for match in list(re.finditer(re.escape(needle), chunk_text))[:2]:
+                    lo, hi = max(0, match.start() - 200), match.end() + 320
+                    notice(f"base-{needle[:14]}-{idx + 1}", re.sub(r"\s+", " ", chunk_text[lo:hi])[:2700])
         for _chunk_url, text in fetched_texts.items():
             paths = re.findall(r"[\"'](/?(?:api/)?v?\d?/?[A-Za-z0-9_/-]{0,40}"
                                r"(?:news|article|menu|announce|notice|banner|cms)[A-Za-z0-9_/-]{0,60})[\"']",
@@ -233,6 +237,14 @@ async def probe_candidates(session, urls: list[str]) -> None:
 async def scan_gid_family(session) -> None:
     with stage("article-menu-family"):
         hits = []
+        langs = ("en", "zh", "ja", "ko", "zh-tw")
+        for lang in langs:
+            row = await fetch(session, CDN_MENU.format(gid=291).replace("/en/", f"/{lang}/"))
+            if row["status"] == 200 and "json" in row["type"]:
+                head = (row["body"][:600].decode("utf-8", "replace")).replace("\n", " ")
+                hits.append(f"G291/{lang} OK :: {head[:420]}")
+            elif row["status"] not in (0, 403, 404):
+                hits.append(f"G291/{lang} status={row['status']}")
         for gid in GID_RANGE:
             row = await fetch(session, CDN_MENU.format(gid=gid))
             if row["status"] == 200 and "json" in row["type"]:
@@ -240,7 +252,7 @@ async def scan_gid_family(session) -> None:
                 hits.append(f"G{gid} menu-ok main={main['status']}")
             elif row["status"] not in (0, 403, 404):
                 hits.append(f"G{gid} status={row['status']} type={row['type'][:30]}")
-        notice("gid-scan", f"scanned G151..G176 hits=[{'; '.join(hits) or 'none'}]")
+        notice("gid-scan", f"G291 langs + G151..G176 hits=[{'; '.join(hits) or 'none'}]")
 
 
 async def main() -> None:
