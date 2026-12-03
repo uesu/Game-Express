@@ -45,7 +45,7 @@ NTE_ID = "2097482582846017857"
 NTE_ROW = {"id": "263947", "title": "Server Maintenance Notice: 2026-09-09", "date": "2026-09-08",
            "url": "https://nte.perfectworld.com/en/article/news/gamenews/20260908/263947.html"}
 EXPECTED = [("endfield", ver, stage) for _, _, ver, _ in END_CASES
-            for stage in ("Pre-Load Started", "Maintenance Started")] + [
+            for stage in ("Pre-Load Started", "Maintenance Started", "Scheduled Maintenance End")] + [
                ("nte", "", "Maintenance Started"),
                ("nte", "", "Servers Live")]
 
@@ -154,8 +154,10 @@ async def exercise(posts, nte_post, x, nte_fetcher, boundary):
             await step(start + 60, [post])
             require(boundary.attempts == before + 2)
             await step(start + 120, [post])
+            # The official window closes with no completion evidence: the new
+            # silent scheduled-end card posts exactly once (never a reopening).
             await step(start + 21660, [post])
-            require(boundary.attempts == before + 2)
+            require(boundary.attempts == before + 3)
     settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
                               "DISCORD_WEBHOOK_MAINTENANCE_NTE": ROUTES["nte"]})
     with tempfile.TemporaryDirectory(prefix="nte-history-") as tmp:
