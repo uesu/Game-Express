@@ -48,6 +48,11 @@ from tools.new_games_history_dedicated import ROUTES, verify_routes  # noqa: E40
 from tools.nte_dedicated_completion_delivery import trusted_main  # noqa: E402
 
 PROFILE = "new-games-milestones-dedicated"
+# The corrected 3-card model delivers under its own fresh one-shot claim key
+# ("new-games-milestones-dedicated-2"); the original claim was consumed on
+# 2026-12-03 by the delivery of the pre-correction 4-card model. Both profile
+# names run this same tool; each claim key is single-use.
+CLAIM_PROFILES = (PROFILE, "new-games-milestones-dedicated-2")
 NOTE = ("🧪 MILESTONE MEDIA TEST — real publisher/launcher media verified this run; "
         "simulated observation/clock and isolated state")
 END_NAME = "Meeting You in the World o'Shrooms"
@@ -1382,7 +1387,8 @@ async def _exercise_all(data, boundary_factory, program_factory, fetcher_a, fetc
 
 async def main(preview):
     if not preview:
-        require(trusted_main(os.environ) and os.environ.get("REHEARSAL_CLAIM_PROFILE") == PROFILE)
+        require(trusted_main(os.environ)
+                and os.environ.get("REHEARSAL_CLAIM_PROFILE") in CLAIM_PROFILES)
     async with aiohttp.ClientSession(trust_env=False, timeout=aiohttp.ClientTimeout(total=35)) as session:
         data = await sources(session, preview=preview)
         count = 0
