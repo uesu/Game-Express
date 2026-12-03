@@ -333,9 +333,13 @@ async def sources(session):
         completion_row = next((r for r in end_rows if END_NAME in str(r.get("title") or "")
                                and "Completion" in str(r.get("title") or "")), None)
         if completion_row is None:
-            recent = " | ".join(f'{r.get("id")}:{str(r.get("title") or "")[:44]}'
-                                for r in end_rows[:10] if isinstance(r, dict))
-            print(f"::error::milestones-rows {recent[:950]}".replace("\n", " "), file=sys.stderr, flush=True)
+            newest = " | ".join(f'{r.get("id")}:{str(r.get("title") or "")[:40]}'
+                                for r in end_rows[-8:] if isinstance(r, dict))
+            relevant = " | ".join(f'{r.get("id")}:{str(r.get("title") or "")[:40]}'
+                                  for r in end_rows if isinstance(r, dict)
+                                  and re.search(r"complet|maintenance", str(r.get("title") or ""), re.I))
+            print(f"::error::milestones-rows total={len(end_rows)} newest={newest[:400]} "
+                  f"match={relevant[:500]}".replace("\n", " "), file=sys.stderr, flush=True)
         require(completion_row is not None, "ef-completion-row-in-listing")
     with stage("articles"):
         end_raw, end_completion_raw, nte_raw = await asyncio.gather(
