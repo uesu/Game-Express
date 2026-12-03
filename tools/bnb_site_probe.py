@@ -113,6 +113,9 @@ async def scan_route_chunks(session, texts: dict[str, str]) -> None:
             chunks += re.findall(r"[\"']([A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js)[\"']", text)
         seen_chunks: list[str] = []
         queue = list(dict.fromkeys(chunks))[:24]
+        for text in texts.values():
+            queue += re.findall(r"[\"']\.?/?([A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js)[\"']", text)
+        queue = [c for c in dict.fromkeys(queue) if c not in seen_chunks][:24]
         fetched_texts: dict[str, str] = {}
         for _round in range(2):
             if not queue:
@@ -166,14 +169,14 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
         pass
         # The SPA builds its data URLs at runtime: dump the code around the
         # discovered API bases and around news/article path fragments.
-        # The endpoint-definition block sits near offset 2204 of the view
-        # chunk (probe v5): dump the whole region before anything else.
-        for _name, text in sorted(texts.items()):
-            if "NewsDetailContent" not in text:
-                continue
-            for idx, start in enumerate(range(4100, 12500, 2700)):
-                notice(f"endpoint-region-{idx + 1}",
-                       re.sub(r"\s+", " ", text[start:start + 2700])[:2800])
+        for needle in ("operation-cms", "cms", "getArticle", "articleList", "getNews"):
+            found = []
+            for name, text in sorted(texts.items()):
+                for piece in contexts(text, needle, 200):
+                    found.append(f"{name[-16:]}: {piece[:430]}")
+            if found:
+                notice(f"ctx-{needle[:20]}", (" \n".join(found[:3]))[:2800])
+        pass
         blob: list[str] = []
         for needle in ("api", "API"):
             seen_spans: list[tuple[int, int]] = []
