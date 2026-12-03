@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-03T00:47:53.067700+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-new-games-refined-dedicated-v1",
+  "nonce": "a667548144f24c478555454343412837",
+  "run_id": "47006090894",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "ff64e33cbbbb690e4c4679410b3ba88528869b74",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
