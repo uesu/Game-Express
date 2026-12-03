@@ -105,6 +105,31 @@ def contexts(text: str, needle: str, span: int = 130) -> list[str]:
     return out[:8]
 
 
+async def scan_route_chunks(session, texts: dict[str, str]) -> None:
+    """The news page is a lazily imported route chunk: pull every hashed chunk
+    name out of the entry bundle, fetch them, and dump API path fragments."""
+    with stage("route-chunks"):
+        chunks: list[str] = []
+        for text in texts.values():
+            chunks += re.findall(r"assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js", text)
+            chunks += re.findall(r"[\"']([A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.js)[\"']", text)
+        chunks = list(dict.fromkeys(chunks))[:24]
+        notice("chunk-names", " ".join(sorted(set(chunks))[:24]) or "none")
+        for chunk in sorted(set(chunks))[:24]:
+            url = chunk if chunk.startswith("assets/") else "assets/" + chunk
+            row = await fetch(session, f"{SITE}/{url}", binary_ok=True)
+            if row["status"] != 200 or not row["text"]:
+                continue
+            text = row["text"]
+            paths = re.findall(r"[\"'](/?(?:api/)?v?\d?/?[A-Za-z0-9_/-]{0,40}"
+                               r"(?:news|article|menu|announce|notice|banner|cms)[A-Za-z0-9_/-]{0,60})[\"']",
+                               text, re.I)
+            apis = re.findall(r"[\"'](/[A-Za-z0-9_/-]{2,80}api[A-Za-z0-9_/-]{0,80})[\"']", text, re.I)
+            combined = sorted(set(paths) | set(apis))
+            if combined:
+                notice(f"chunk-paths-{chunk[-16:]}", " ".join(combined[:20])[:2800])
+
+
 async def scan_bundles(session, bundle_urls: list[str]) -> None:
     with stage("bundles"):
         all_abs: list[str] = []
@@ -120,6 +145,7 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
             all_abs += absolute
             all_rel += relative
             all_markers += markers
+        await scan_route_chunks(session, texts)
         for chunk_start in range(0, min(len(all_abs), 44), 11):
             notice("bundle-urls", " ".join(sorted(set(all_abs))[chunk_start:chunk_start + 11]))
         notice("bundle-relative", " ".join(sorted(set(all_rel))[:30]) or "none")
@@ -168,6 +194,10 @@ async def main() -> None:
         await scan_bundles(session, bundle_urls)
         absolute, relative, _markers = extract_endpoints(html)
         candidates = list(dict.fromkeys(absolute + [SITE + r for r in sorted(set(relative))]))[:16]
+        api = "https://website-api.kurogames.net"
+        candidates += [api + p for p in ("/", "/api/v1/news", "/api/v1/news/list", "/api/v1/article/menu",
+                                         "/api/v1/website/news", "/api/v1/cms/news", "/api/v1/home",
+                                         "/api/v1/article/list", "/news/list", "/article/menu")]
         await probe_candidates(session, candidates)
         await scan_gid_family(session)
         notice("done", "read-only research complete; nothing posted")
