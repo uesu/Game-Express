@@ -51,6 +51,27 @@ async def main() -> None:
             banner = schedule.extract_banner(item)
             print(f"::notice title=PROGBANNER {key}::{json.dumps(banner, ensure_ascii=False, sort_keys=True)[:1200]}",
                   flush=True)
+        # The banner operators come from the publisher notice articles, not the
+        # program tweets: dump the exact operator wording around every star
+        # mention plus the structured rewards scan, so extraction gaps (the
+        # missed 1.7 5-star Mimino) are fixed against real publisher wording.
+        from gamexpress.sources import endfield, new_schedule
+        endrows = await endfield.snapshot(fetcher, games["endfield"])
+        for row in (endrows or []):
+            title = str(row.get("title") or "")
+            if "Pre-Download" in title or "Update Notes" in title:
+                raw = await endfield.news_article(fetcher, games["endfield"], row)
+                post = new_schedule._normalize(raw) if raw else None
+                if not post:
+                    continue
+                import re as _re
+                for hit in _re.findall(r".{0,200}(?:★|[Ss]tar|[Mm]imino|[Kk]ay|Gilberta|Rossi).{0,200}",
+                                       post.text or ""):
+                    snippet = hit.replace("\n", " ⏎ ")
+                    print(f"::notice title=EFOPS {row.get('id')}::{snippet[:1000]}", flush=True)
+                rewards = schedule._endfield_event_operator_rewards(post)
+                print(f"::notice title=EFREWARDS {row.get('id')}::{json.dumps(rewards, ensure_ascii=False)[:800]}",
+                      flush=True)
 
 
 if __name__ == "__main__":
