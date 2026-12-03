@@ -168,18 +168,20 @@ def _archive_phase_provenance(rows, video, not_before, not_after):
                    if url != video and moment > hits[0][0])
 
 
-def script_program_phase(game, version, version_name, edit_check):
-    """The approved program phase: the Special Program card posts from the
-    real program tweet, then the same card is edited in place when the
-    version's official notices land (the combined-schedule approved pattern).
+def script_program_phase(game, version, version_name, edit_check, noun="Special Program"):
+    """The approved program phase: the program card posts from the real
+    program tweet, then the same card is edited in place when the version's
+    official notices land (the combined-schedule approved pattern).
 
     The schedule card's headline is the publisher-facing "{game} Version {v}
-    Special Program" (verified offline on the merged-record render): the
-    Endfield card reads "Version Upcoming" until the notices merge and bind
-    the numbered identity, so the edit step checks the bound headline while
-    the send checks the honest pre-merge one. A tweet-carried version name is
-    asserted on the record, not the render: NTE stores "Once Upon a Glitched
-    Call" without printing it."""
+    {noun}" where `noun` is the publisher's own word for the stream
+    ("Special Program" for the 1.6/1.7-era and NTE tweets, "Preview Program"
+    for the Endfield 1.5 announcement): the Endfield card reads "Version
+    Upcoming" until the notices merge and bind the numbered identity, so the
+    edit step checks the bound headline while the send checks the honest
+    pre-merge one. A tweet-carried version name is asserted on the record,
+    not the render: NTE stores "Once Upon a Glitched Call" without printing
+    it."""
     def program_check(_marked, flat):
         # The per-step title fragment carries the real headline check: honest
         # "Version Upcoming" before the Endfield notices bind, the numbered
@@ -191,9 +193,9 @@ def script_program_phase(game, version, version_name, edit_check):
         # identity binds when the publisher's notices merge, so the pre-merge
         # card honestly reads "Version Upcoming Special Program". Historical
         # program tweets name their version, and so does NTE's.
-        send_title, edit_title = "Version Upcoming Special Program", f"Version {version} Special Program"
+        send_title, edit_title = "Version Upcoming Special Program", f"Version {version} {noun}"
     else:
-        send_title = edit_title = f"Version {version} Special Program"
+        send_title = edit_title = f"Version {version} {noun}"
     return [(game, version, "send", "Special Program", "", program_check, send_title),
             (game, version, "edit", "Special Program", "Special Program", edit_check, edit_title)]
 
@@ -344,11 +346,21 @@ async def run_program_phase(program_factory, key, version, program, notice_posts
         if key == "nte":
             require(bool(version_name), f"{key}-program-version-name")
         extract = schedule.extract(game, program_post)
+        # A mismatch holds only when both sides name a version. The extract
+        # layer never names an Endfield program tweet — the identity layer
+        # does that at run time — so a history program carrying the mapped
+        # name compares against an empty extract name by design; the merged
+        # record assert below proves the real binding.
+        extract_name = str(extract.fields.get("version_name") or "") if extract else ""
         require(extract is not None and extract.kind == "program"
                 and int(extract.fields.get("program_ts") or 0) == program["air"]
-                and str(extract.fields.get("version_name") or "") == version_name,
+                and (not extract_name or not version_name or extract_name == version_name),
                 f"{key}-program-extract")
-        boundary = program_factory(script_program_phase(key, version, version_name, edit_check))
+        # The card renders the publisher's own noun for the stream; the script
+        # and the bound-title assert read it from the same extract, so the
+        # rehearsal checks exactly what production delivers.
+        noun = str((extract.fields.get("program_name") if extract else "") or "Special Program")
+        boundary = program_factory(script_program_phase(key, version, version_name, edit_check, noun))
         air = program["air"]
         before = max(int(program_post.published_ts or program_post.reference_ts or 0) + 1, air - 3600)
         require(before < air, f"{key}-program-clock")
@@ -389,9 +401,9 @@ async def run_program_phase(program_factory, key, version, program, notice_posts
                     debuts = data.get("endfield_new_operators")
                     require(debuts == {"6": ["Kay"], "5": ["Mimino"]}, "ef-new-operators")
                     require("Kay" in flat and "Mimino" in flat, "ef-program-operators-rendered")
-                require(f"Version {version} Special Program" in flat, "ef-program-bound-title")
+                require(f"Version {version} {noun}" in flat, "ef-program-bound-title")
             else:
-                require(f"Version {version} Special Program" in flat, "nte-program-title")
+                require(f"Version {version} {noun}" in flat, "nte-program-title")
                 require("Elyms" in flat and "Shinku" in flat, "nte-program-operators-rendered")
     require(boundary.attempts == len(boundary.expected),
             f"{key}-program-script-complete")
