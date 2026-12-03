@@ -136,11 +136,17 @@ async def scan_route_chunks(session, texts: dict[str, str]) -> None:
             queue = list(dict.fromkeys(nxt))[:24]
         texts.update(fetched_texts)
         endpoints: list[str] = []
+        data_refs: list[str] = []
         for _chunk_url, chunk_text in sorted(fetched_texts.items()):
             endpoints += re.findall(r'"/api/v1/[A-Za-z0-9_/{}.$-]{2,60}"', chunk_text)
+            data_refs += re.findall(r'[A-Za-z0-9_/.-]{0,50}[.]json', chunk_text)
+            data_refs += re.findall(r'fetch\(([^)]{2,120})\)', chunk_text)
         unique = sorted(dict.fromkeys(endpoints))[:32]
         for idx in range(0, len(unique), 8):
             notice(f"api-endpoints-{idx + 1}", " ".join(unique[idx:idx + 8]))
+        refs = sorted(dict.fromkeys(data_refs))[:26]
+        for idx in range(0, len(refs), 6):
+            notice(f"data-refs-{idx + 1}", " ".join(refs[idx:idx + 6])[:2800])
         notice("zz-diag-last", f"chunks={sorted(set(seen_chunks))[:12]}")
         for _chunk_url, text in fetched_texts.items():
             paths = re.findall(r"[\"'](/?(?:api/)?v?\d?/?[A-Za-z0-9_/-]{0,40}"
