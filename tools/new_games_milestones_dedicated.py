@@ -62,12 +62,14 @@ END_NOTES_ID = "0740"
 PROGRAM_IDS = {"nte": ("NTE_GL", "2113193643674681498"),
                "endfield": ("AKEndfield", "2122162758519025850")}
 # Historical Special Program announcements delivered on the schedule routing
-# this run. The 1.6 id is the override-bound announcement; the 1.5 id was
-# operator-verified through the polish preview probe. Each program binds to its
+# this run. The 1.6 id is the override-bound announcement; the 1.5 id is the
+# real August 18 announcement of the [Dreamscape of Wind and Snow] preview
+# program (aired Aug 21), operator-verified through api.fxtwitter.com on
+# 2026-12-03 (author, air time and key art). Each program binds to its
 # numbered version only through its own update notice, resolved from the live
 # publisher listing by title (never hardcoded).
 PROGRAM_HISTORY = {"1.6": ("AKEndfield", "2105508003554189727"),
-                   "1.5": ("AKEndfield", "2040987867460391374")}
+                   "1.5": ("AKEndfield", "2089547840687427988")}
 # The December mid-patch completion post (the publisher's own evidence for the
 # Phase 2 window's Servers Live promotion in the offline cycle; live runs stop
 # at the Phase 2 card until the publisher publishes it).
@@ -1159,6 +1161,14 @@ async def sources(session, *, preview=False):
             require(extract is not None and extract.kind == "program"
                     and type(extract.fields.get("program_ts")) is int, f"ef-{version}-program-extract")
             name = name_by_version.get(version, "")
+            # The cached id must announce THIS version: a tweet that names another
+            # launch (the reviewed mapping knows every historical name) is a wrong
+            # id and would deliver that other version's card under this number.
+            # The identity layer, not extract(), names a program tweet at run time,
+            # so read the name exactly as assign_endfield_identities does.
+            match = schedule._ENDFIELD_NAME.search((post.full or "")[:800])
+            tweet_name = match.group(1).strip() if match else ""
+            require(not tweet_name or tweet_name == name, f"ef-{version}-program-name")
             notices = []
             pre_row = next((r for r in end_rows
                             if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"),
@@ -1174,7 +1184,7 @@ async def sources(session, *, preview=False):
                 require(normalized is not None, f"ef-{version}-notice-post")
                 notices.append(normalized)
             history_programs[version] = {"post": post, "air": int(extract.fields["program_ts"]),
-                                         "version_name": str(extract.fields.get("version_name") or "").strip(),
+                                         "version_name": name if tweet_name else "",
                                          "notices": notices}
 
     with stage("nte-phase2-notice"):

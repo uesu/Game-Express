@@ -43,7 +43,7 @@ async def main():
         emit("Reviewed video preflight, not playback", videos)
         for key, account, tid in (("nte", "NTE_GL", "2097973367202791467"),
                                   ("endfield", "AKEndfield", "2105508003554189727"),
-                                  ("endfield", "AKEndfield", "2040987867460391374")):
+                                  ("endfield", "AKEndfield", "2089547840687427988")):
             row = await x.tweet(tid, account)
             if not isinstance(row, dict) or str(row.get("author") or "").lower() != account.lower():
                 raise ValueError("official program post unavailable or mismatched")
