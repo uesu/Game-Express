@@ -688,11 +688,14 @@ async def sources(session):
             tweet = await x_programs.tweet(tweet_id, handle)
             require(isinstance(tweet, dict) and str(tweet.get("author") or "").lower() == handle.lower()
                     and type(tweet.get("ts")) is int and bool(tweet.get("text")), f"{key}-program-tweet")
-            program_post = new_schedule._normalize(Item(
+            # The tweet is already a complete X item: _normalize rebuilds text
+            # from news article_blocks and would drop tweet text entirely.
+            program_post = Item(
                 "x", key, tweet_id, f"https://x.com/{handle}/status/{tweet_id}", "",
                 tweet["text"], tweet["ts"], images=tweet.get("photos") or [],
-                links=tweet.get("links") or []))
-            require(program_post is not None, f"{key}-program-post")
+                links=tweet.get("links") or [])
+            require(program_post.text == tweet["text"]
+                    and program_post.published_ts == tweet["ts"], f"{key}-program-post")
             extract = schedule.extract(games[key], program_post)
             require(extract is not None and extract.kind == "program"
                     and type(extract.fields.get("program_ts")) is int, f"{key}-program-extract")
