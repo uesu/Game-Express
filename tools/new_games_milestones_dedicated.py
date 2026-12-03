@@ -156,9 +156,11 @@ def script_program_phase(game, version, version_name, edit_check):
     Special Program" (verified offline on the merged-record render): the
     Endfield card reads "Version Upcoming" until the notices merge and bind
     the numbered identity, so the edit step checks the bound headline while
-    the send checks the honest pre-merge one."""
+    the send checks the honest pre-merge one. A tweet-carried version name is
+    asserted on the record, not the render: NTE stores "Once Upon a Glitched
+    Call" without printing it."""
     def program_check(_marked, flat):
-        return version_name in flat
+        return f"Version {version} Special Program" in flat
 
     if game == "endfield":
         send_title, edit_title = "Version Upcoming Special Program", f"Version {version} Special Program"
@@ -224,6 +226,8 @@ async def run_program_phase(boundary, key, version, program, notice_posts, lates
             data = next(iter(records.values())).get("data") or {}
             require(data.get("program_ts") == air and type(data.get("maint_start_ts")) is int,
                     f"{key}-program-merged")
+            require(not version_name or data.get("version_name") == version_name,
+                    f"{key}-program-name-in-record")
             rendered = schedule_payload(game, data, settings, Ping())
             marked = mark_test(rendered, NOTE)
             flat = json.dumps(marked, ensure_ascii=False)
