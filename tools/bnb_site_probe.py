@@ -266,10 +266,14 @@ async def main() -> None:
     async with aiohttp.ClientSession(trust_env=False, headers={"User-Agent": UA}) as session:
         with stage("nami-first"):
             hits = []
-            for lang in ("en", "zh", "ja", "ko"):
-                row = await fetch(session, f"https://official.nami-game.com/prod/web/nami/json/G291/{lang}/ArticleMenu.json")
-                hits.append(f"{lang}={row['status']}/{row['type'][:20]}")
-            notice("nami-first", " ".join(hits))
+            for key in ("G291", "291", "G152"):
+                for lang in ("en", "zh"):
+                    row = await fetch(session, f"https://official.nami-game.com/prod/web/nami/json/{key}/{lang}/ArticleMenu.json")
+                    head = (row["body"][:400].decode("utf-8", "replace")).replace("\n", " ") if row["status"] == 200 else ""
+                    hits.append(f"{key}/{lang}={row['status']}/{row['type'][:16]}{head}")
+                main = await fetch(session, f"https://official.nami-game.com/prod/web/nami/json/{key}/en/MainMenu.json")
+                hits.append(f"{key}/MainMenu={main['status']}/{main['type'][:16]}")
+            notice("nami-first", " | ".join(hits)[:2800])
         html, bundle_urls = await bundles_and_html(session)
         await scan_bundles(session, bundle_urls)
         absolute, relative, _markers = extract_endpoints(html)
