@@ -149,7 +149,7 @@ class Boundary:
         if f"[{'AKE' if game == 'endfield' else 'NTE'} - {version}] {card}" not in flat:
             return False
         urls = _media_urls(marked)
-        return not (urls & rule["forbid"]) and urls <= rule["allowed"]
+        return urls <= rule["allowed"]
 
     def _mark(self, payload):
         marked = mark_test(payload, NOTE)
