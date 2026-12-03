@@ -53,25 +53,35 @@ async def main() -> None:
                   flush=True)
         # The banner operators come from the publisher notice articles, not the
         # program tweets: dump the exact operator wording around every star
-        # mention plus the structured rewards scan, so extraction gaps (the
+        # mention plus the structured banner scan, so extraction gaps (the
         # missed 1.7 5-star Mimino) are fixed against real publisher wording.
+        import re as _re
+
         from gamexpress.sources import endfield, new_schedule
         endrows = await endfield.snapshot(fetcher, games["endfield"])
-        for row in (endrows or []):
-            title = str(row.get("title") or "")
-            if "Pre-Download" in title or "Update Notes" in title:
+        by_id = {str(r.get("id") or ""): r for r in (endrows or []) if isinstance(r, dict)}
+        for wanted in ("3835", "0740"):
+            row = by_id.get(wanted)
+            if row is None:
+                print(f"::error::program-text-dump row {wanted} not listed", flush=True)
+                continue
+            try:
                 raw = await endfield.news_article(fetcher, games["endfield"], row)
                 post = new_schedule._normalize(raw) if raw else None
                 if not post:
+                    print(f"::error::program-text-dump row {wanted} article unavailable", flush=True)
                     continue
-                import re as _re
-                for hit in _re.findall(r".{0,200}(?:★|[Ss]tar|[Mm]imino|[Kk]ay|Gilberta|Rossi).{0,200}",
-                                       post.text or ""):
-                    snippet = hit.replace("\n", " ⏎ ")
-                    print(f"::notice title=EFOPS {row.get('id')}::{snippet[:1000]}", flush=True)
-                rewards = schedule._endfield_event_operator_rewards(post)
-                print(f"::notice title=EFREWARDS {row.get('id')}::{json.dumps(rewards, ensure_ascii=False)[:800]}",
+                hits = _re.findall(r"[^\n]{0,200}(?:★|⭐|[45]\s?[Ss]tar|[Mm]imino|[Kk]ay|Gilberta|Rossi)[^\n]{0,200}",
+                                   post.text or "")
+                for hit in hits[:6]:
+                    print(f"::notice title=EFOPS {wanted}::{hit[:1000]}", flush=True)
+                if len(hits) > 6:
+                    print(f"::notice title=EFOPS {wanted} more::{len(hits)} star-line matches", flush=True)
+                banner = schedule.extract_banner(post)
+                print(f"::notice title=EFBANNER {wanted}::{json.dumps(banner, ensure_ascii=False, sort_keys=True)[:1000]}",
                       flush=True)
+            except Exception as exc:  # noqa: BLE001 - probe must never mask the row that broke it
+                print(f"::error::program-text-dump row {wanted} {type(exc).__name__}: {str(exc)[:300]}", flush=True)
 
 
 if __name__ == "__main__":
