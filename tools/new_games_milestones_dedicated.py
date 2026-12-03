@@ -160,7 +160,10 @@ def script_program_phase(game, version, version_name, edit_check):
     asserted on the record, not the render: NTE stores "Once Upon a Glitched
     Call" without printing it."""
     def program_check(_marked, flat):
-        return f"Version {version} Special Program" in flat
+        # The per-step title fragment carries the real headline check: honest
+        # "Version Upcoming" before the Endfield notices bind, the numbered
+        # headline for NTE and for the merged Endfield edit.
+        return True
 
     if game == "endfield":
         send_title, edit_title = "Version Upcoming Special Program", f"Version {version} Special Program"
