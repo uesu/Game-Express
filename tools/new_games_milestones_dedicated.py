@@ -332,6 +332,10 @@ async def sources(session):
         require(END_NOTICE_ID in ends and NTE_NOTICE_ID in ntes, "notice-ids-in-listing")
         completion_row = next((r for r in end_rows if END_NAME in str(r.get("title") or "")
                                and "Completion" in str(r.get("title") or "")), None)
+        if completion_row is None:
+            recent = " | ".join(f'{r.get("id")}:{str(r.get("title") or "")[:44]}'
+                                for r in end_rows[:10] if isinstance(r, dict))
+            print(f"::error::milestones-rows {recent[:950]}".replace("\n", " "), file=sys.stderr, flush=True)
         require(completion_row is not None, "ef-completion-row-in-listing")
     with stage("articles"):
         end_raw, end_completion_raw, nte_raw = await asyncio.gather(
