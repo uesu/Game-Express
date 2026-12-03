@@ -23,7 +23,6 @@ import os
 import re
 import sys
 import tempfile
-import time
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -39,6 +38,7 @@ from gamexpress.config import load_games, load_overrides, load_settings  # noqa:
 from gamexpress.discord import SendResult, payload_media_urls  # noqa: E402
 from gamexpress.http import BROWSER_UA, Fetcher  # noqa: E402
 from gamexpress.maintenance import _verify_launch_artwork, _verify_launch_video  # noqa: E402
+from gamexpress.models import Item  # noqa: E402
 from gamexpress.runner import Ctx  # noqa: E402
 from gamexpress.sources import endfield, launcher, new_schedule, nte_candidate, nte_launcher  # noqa: E402
 from gamexpress.sources.twitter import XClient  # noqa: E402
@@ -684,12 +684,14 @@ async def sources(session):
     with stage("special-programs"):
         x_programs = XClient(fetcher, load_settings({}))
         programs = {}
-        now = int(time.time())
         for key, (handle, tweet_id) in PROGRAM_IDS.items():
-            x_programs._timelines[handle] = [{"id": tweet_id, "ts": now, "text": ""}]
-            items = await x_programs.official_code_items(games[key], lambda _text: True, 0)
-            require(len(items) == 1, f"{key}-program-item")
-            program_post = new_schedule._normalize(items[0])
+            tweet = await x_programs.tweet(tweet_id, handle)
+            require(isinstance(tweet, dict) and str(tweet.get("author") or "").lower() == handle.lower()
+                    and type(tweet.get("ts")) is int and bool(tweet.get("text")), f"{key}-program-tweet")
+            program_post = new_schedule._normalize(Item(
+                "x", key, tweet_id, f"https://x.com/{handle}/status/{tweet_id}", "",
+                tweet["text"], tweet["ts"], images=tweet.get("photos") or [],
+                links=tweet.get("links") or []))
             require(program_post is not None, f"{key}-program-post")
             extract = schedule.extract(games[key], program_post)
             require(extract is not None and extract.kind == "program"
