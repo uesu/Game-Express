@@ -1529,3 +1529,42 @@ packed and unpacked sizes), per-platform game-resource versions (Windows/Android
 PlayStation) with observation timestamps, and the launcher web endpoints (main_bg_image,
 banner, announcement per channel). It corroborates version lifecycle and background history
 but states no phase or version binding, so it stays corroboration — never a phase statement.
+
+### Peebify endpoint-origin breakthrough (read-only, evidence-bound)
+
+Peebify's own [api.json](https://peebify.net/launcher/api.json) now answers where the feeds
+come from. Per client it names the upstream its server reads: WuWa's entry is marked
+"fallback only — the server reads `functionCode.background` from the Kuro launcher index and
+builds this URL itself, so it follows Kuro's rotations"; ZZZ and HSR list the official
+HoYoPlay `sg-hyp-api.hoyoverse.com` hyp-connect APIs (`getAllGameBasicInfo` described as the
+background/wallpaper/video source) with `wallpapers-slogan` described as the official
+payload. The `nte` and `endfield` entries, however, contain **only** the Peebify-hosted
+`wallpapers-slogan.json` — no official API is recorded for them. The [launcher-lite
+client](https://github.com/Peebify-Launcher/peebify-launcher-lite/blob/6052988b2ea449ebc3e48e9e27ba10e9a2a5d0f7/launcher/src/backend/system/wallpaper_cache.rs)
+proves the desktop app is a consumer only: it downloads `backgroundFile`/`staticFile`,
+verifies the server's SHA-256 hashes, and caches under the game id — it contains no
+official-endpoint logic. The conclusion, evidence-bound: where an official launcher API
+exists, Peebify's server consumes it server-side and republishes a normalized payload;
+Endfield's official upstream is independently established (GRYPHLINE launcher API, assets on
+`gl-utils-public.hg-cdn.com`, mirrored by the archive — Peebify's `wallpaper_0.mp4` naming
+mirrors the official background structure). For NTE no official launcher wallpaper API is
+publicly exposed anywhere in this ecosystem: Peebify's config names none, the client holds
+none, and the `-custom` asset suffixes (`wallpaper-custom.mp4`, `static-custom.webp`)
+indicate Peebify-built payloads. Perfect World publishes no documented public launcher
+wallpaper API for NTE, so Game-Express keeps the hash-verified Peebify feed as NTE's bounded
+third-party mirror with the tier fallback for outages — the same publisher-first shape
+Peebify itself documents for Kuro. If Perfect World ever exposes an official endpoint, the
+existing tier ladder accepts it above the mirror without further design.
+
+### awesome-arknights-endfield check (read-only)
+
+[palmcivet/awesome-arknights-endfield](https://github.com/palmcivet/awesome-arknights-endfield)
+with its generated [LIST.md](https://github.com/palmcivet/awesome-arknights-endfield/blob/main/LIST.md)
+was walked end to end. It catalogues production/factory calculators, maps, fan creations,
+themes, gacha tools, game utilities (including `Variante/endfield_research_kit` for local
+client asset export, `rmxlinux/EndfieldData` game-data backups, `AugustLigh/LLauncher` as a
+native Linux launcher that must call the same GRYPHLINE APIs, and `zigotan/endfield-schedule`
+event calendar), and games & mods. **No additional official launcher or wallpaper endpoint is
+listed beyond the sources already wired** (official GRYPHLINE APIs, the daydreamer archive
+mirror, and the Peebify feeds). The list is useful future reference but changes nothing in
+the current media tier wiring.
