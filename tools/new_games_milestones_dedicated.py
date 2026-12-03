@@ -152,14 +152,20 @@ def script_program_phase(game, version, version_name, edit_check):
     real program tweet, then the same card is edited in place when the
     version's official notices land (the combined-schedule approved pattern).
 
-    The title fragments are the program label: the Endfield card binds to the
-    numbered version only when the notices merge, so the pre-merge send cannot
-    be pinned to `[AKE - 1.7]`; the edit check carries the merged content."""
+    The schedule card's headline is the publisher-facing "{game} Version {v}
+    Special Program" (verified offline on the merged-record render): the
+    Endfield card reads "Version Upcoming" until the notices merge and bind
+    the numbered identity, so the edit step checks the bound headline while
+    the send checks the honest pre-merge one."""
     def program_check(_marked, flat):
         return version_name in flat
 
-    return [(game, version, "send", "Special Program", "", program_check, "Special Program"),
-            (game, version, "edit", "Special Program", "Special Program", edit_check, "Special Program")]
+    if game == "endfield":
+        send_title, edit_title = "Version Upcoming Special Program", f"Version {version} Special Program"
+    else:
+        send_title = edit_title = f"Version {version} Special Program"
+    return [(game, version, "send", "Special Program", "", program_check, send_title),
+            (game, version, "edit", "Special Program", "Special Program", edit_check, edit_title)]
 
 
 async def run_program_phase(boundary, key, version, program, notice_posts, latest_notice):
@@ -224,11 +230,11 @@ async def run_program_phase(boundary, key, version, program, notice_posts, lates
             if key == "endfield":
                 debuts = data.get("endfield_new_operators")
                 require(debuts == {"6": ["Kay"], "5": ["Mimino"]}, "ef-new-operators")
-                require("[AKE - 1.7] Special Program" in flat, "ef-program-bound-title")
+                require("Version 1.7 Special Program" in flat, "ef-program-bound-title")
                 require("Kay" in flat and "Mimino" in flat and "Gilberta" in flat and "Rossi" in flat,
                         "ef-program-operators-rendered")
             else:
-                require("[NTE - 1.5] Special Program" in flat, "nte-program-title")
+                require("Version 1.5 Special Program" in flat, "nte-program-title")
                 require("Elyms" in flat and "Shinku" in flat, "nte-program-operators-rendered")
     require(boundary.attempts == len(boundary.expected),
             f"{key}-program-script-complete")
@@ -700,7 +706,12 @@ async def sources(session):
             require(extract is not None and extract.kind == "program"
                     and type(extract.fields.get("program_ts")) is int, f"{key}-program-extract")
             version_name = str(extract.fields.get("version_name") or "").strip()
-            require(bool(version_name), f"{key}-program-version-name")
+            if key == "nte":
+                # The Endfield tweet names no version ("New Version & 2.0 Reveal
+                # Special Program"): the numbered identity binds when the
+                # publisher's notices merge, and the pre-merge card honestly
+                # reads "Version Upcoming Special Program".
+                require(bool(version_name), f"{key}-program-version-name")
             programs[key] = {"post": program_post, "air": int(extract.fields["program_ts"]),
                              "version_name": version_name}
 
