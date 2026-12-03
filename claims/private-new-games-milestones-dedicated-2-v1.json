@@ -3,6 +3,11 @@
     {
       "at": "2026-12-03T22:41:38.078394+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-03T22:42:59.987156+00:00",
+      "note": "transport outcome uncertain",
+      "status": "held"
     }
   ],
   "key": "private-new-games-milestones-dedicated-2-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "c0d5f0e00a655554cb79746d2d5139778c726d1c",
-  "status": "claimed",
+  "status": "held",
   "workflow": "Private rehearsal and delivery (manual)"
 }
