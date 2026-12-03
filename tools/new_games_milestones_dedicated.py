@@ -376,16 +376,36 @@ async def sources(session):
     with stage("notice-rows"):
         require(END_NOTICE_ID in ends and NTE_NOTICE_ID in ntes, "notice-ids-in-listing")
         completion_row = next((r for r in end_rows if END_NAME in str(r.get("title") or "")
-                               and "Completion" in str(r.get("title") or "")), None)
-        legacy_pre = ends.get(END_LEGACY_PRE_ID)
-        legacy_done = ends.get(END_LEGACY_DONE_ID)
+                               and "Version Update Completion Notice" in str(r.get("title") or "")), None)
+        legacy_pre = legacy_done = None
+        legacy_name = legacy_version = ""
         if completion_row is None:
             # The publisher has not published a 1.7 completion notice. The
             # promotion ladder is then proved on the launch that carries the
             # publisher's own completion notice (1.6).
-            require(legacy_pre is not None and legacy_done is not None, "legacy-promotion-rows-in-listing")
-            require(END_LEGACY_NAME in str(legacy_done.get("title") or "")
-                    and "Completion" in str(legacy_done.get("title") or ""), "legacy-completion-title")
+            done_re = re.compile(r"^\[([^\]]+)\] Version Update Completion Notice$")
+            candidates = []
+            for row in end_rows:
+                match = done_re.match(str(row.get("title") or ""))
+                if not match:
+                    continue
+                name = match.group(1)
+                pre = next((r for r in end_rows
+                            if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"), None)
+                if pre is not None:
+                    candidates.append((str(row.get("date") or ""), name, pre, row))
+            candidates.sort(reverse=True)
+            if candidates:
+                _date, legacy_name, legacy_pre, legacy_done = candidates[0]
+                legacy_version = str(load_games()["endfield"].reviewed_display_versions.get(legacy_name) or "")
+            else:
+                annotation = " | ".join(f'{r.get("id")}:{str(r.get("title") or "")[:44]}'
+                                        for r in end_rows if isinstance(r, dict)
+                                        and "ompletion" in str(r.get("title") or ""))
+                print("::error::milestones-rows completion-notices=" + annotation[:900].replace("\n", " "),
+                      file=sys.stderr, flush=True)
+            require(legacy_pre is not None and legacy_done is not None and legacy_version,
+                    "legacy-promotion-rows-in-listing")
         with stage("articles"):
             fetches = {
                 "end": endfield.news_article(fetcher, games["endfield"], ends[END_NOTICE_ID]),
@@ -443,7 +463,7 @@ async def sources(session):
     video_end = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
                     .get(END_NAME, {}).get("launch_video") or "")
     video_legacy = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
-                       .get(END_LEGACY_NAME, {}).get("launch_video") or "")
+                       .get(legacy_name or END_LEGACY_NAME, {}).get("launch_video") or "")
     with stage("video-verify"):
         require(video_end.startswith("https://"), "reviewed-video-url")
         video_end_live = await _verify_launch_video(fetcher, video_end, end_clock)
@@ -501,7 +521,8 @@ async def sources(session):
           flush=True)
     return {
         "end_post": end_post, "completion": completion, "legacy_pre_post": legacy_pre_post,
-        "legacy_done_post": legacy_done_post, "video_end": video_end, "video_end_live": video_end_live,
+        "legacy_done_post": legacy_done_post, "legacy_version": legacy_version or END_LEGACY_VERSION,
+        "video_end": video_end, "video_end_live": video_end_live,
         "video_legacy": video_legacy, "video_legacy_live": video_legacy_live,
         "lower_end": lower_end, "legacy_images": legacy_images, "nte_post": nte_post,
         "video_nte": video_nte, "video_nte_live": video_nte_live, "nte_images": nte_images,
@@ -533,10 +554,10 @@ async def _exercise_all(data, boundary_factory, fetcher_a, fetcher_b):
     # The publisher's own completion notice drives the in-place promotion ladder
     # on a launch that really has one (1.7 when published, else 1.6).
     if completion is None:
-        await run_endfield(boundary_factory(script_endfield(END_LEGACY_VERSION, data["video_legacy"],
+        await run_endfield(boundary_factory(script_endfield(data["legacy_version"], data["video_legacy"],
                                                             data["legacy_images"],
                                                             data["video_legacy_live"], True)),
-                           fetcher_a, END_LEGACY_VERSION, data["legacy_pre_post"], data["legacy_done_post"],
+                           fetcher_a, data["legacy_version"], data["legacy_pre_post"], data["legacy_done_post"],
                            data["video_legacy"], data["legacy_images"], data["video_legacy_live"], True)
 
 
