@@ -56,7 +56,11 @@ END_LEGACY_DONE_ID = "0745"
 END_LEGACY_VERSION = "1.6"
 NTE_NOTICE_ID = "264948"
 NTE_VERSION = "1.5"
-NTE_COMPLETION_ID = "2127924566454661130"
+# The official completion post whose verified detail drove the production
+# Servers Live card for this launch ("Server Maintenance Complete: Nov 11, 2026");
+# the live detail fetch must still parse as completion evidence for this exact
+# publisher-local day. 2127924566454661130 is the later December completion.
+NTE_COMPLETION_ID = "2120313364949995882"
 # Simulated earlier feed state: a well-formed predecessor wallpaper that is only
 # the "previous" observation which lets the real, live-verified current feed
 # wallpaper be associated with the launch window. Its bytes are never fetched.
@@ -510,7 +514,8 @@ async def sources(session):
     with stage("completion-detail"):
         x = XClient(fetcher, load_settings({}))
         promotion_clock = nte_clock
-        x._timelines["NTE_GL"] = [{"id": NTE_COMPLETION_ID, "ts": start_nte + 11 * 3600, "text": "maintenance"}]
+        x._timelines["NTE_GL"] = [{"id": NTE_COMPLETION_ID, "ts": start_nte + 2 * 3600 + 1800,
+                                   "text": "maintenance"}]
         evidence_items = await x.official_code_items(
             games["nte"], lambda text: bool(re.search(r"\bmaintenance\b", text, re.I)),
             promotion_clock - 72 * 3600)
