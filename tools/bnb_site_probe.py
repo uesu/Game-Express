@@ -1,0 +1,158 @@
+"""Read-only Burn Nor Blaze website research; endpoints only, prose-free.
+
+The official site (https://burnnorblaze.kurogames.com/en/news) is a built
+single-page app whose article data is fetched client side, and every unknown
+path renders the same SPA shell, so neither the sandbox nor a rendered fetch
+can reveal the data endpoints. This probe runs on a GitHub runner, extracts
+the shipped bundle URLs from the raw HTML, greps the bundles for endpoint
+strings, probes the discovered news candidates, and scans the Kuro
+website2.0 CDN ArticleMenu family for the site's game id. Every finding is
+emitted as a `::notice` annotation; nothing is posted anywhere.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import sys
+from collections import OrderedDict
+
+import aiohttp
+
+SITE = "https://burnnorblaze.kurogames.com"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+CDN_MENU = ("https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/"
+            "website2.0/json/G{gid}/en/ArticleMenu.json")
+CDN_MAIN = ("https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/"
+            "website2.0/json/G{gid}/en/MainMenu.json")
+GID_RANGE = range(151, 177)
+KNOWN_HOSTS = (r"([a-z0-9.-]*kurogame[a-z.]*)", r"([a-z0-9.-]*hg-cdn[^\s\"'\"']*?)",
+               r"([a-z0-9.-]*alicdn-gamestarter[^\s\"'\"']*?)", r"([a-z0-9.-]*sdk-global[^\s\"'\"']*?)")
+
+_STAGE = "init"
+
+
+def notice(title: str, body: str) -> None:
+    body = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", body)[:2800]
+    print(f"::notice title=BNB {title}::{body}", flush=True)
+
+
+class stage:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        global _STAGE
+        self.previous, _STAGE = _STAGE, self.name
+        print(f"[bnb] stage={self.name}", file=sys.stderr, flush=True)
+
+    def __exit__(self, kind, value, tb):
+        global _STAGE
+        _STAGE = self.previous
+        if kind is not None:
+            print(f"::error::bnb-fatal stage={self.name} {type(value).__name__}: "
+                  f"{str(value)[:200]}", file=sys.stderr, flush=True)
+        return False
+
+
+def collect(urls: list[str]) -> OrderedDict:
+    seen: OrderedDict = OrderedDict()
+    for url in urls:
+        if url and url not in seen and len(seen) < 60:
+            seen[url] = True
+    return seen
+
+
+async def fetch(session: aiohttp.ClientSession, url: str, *, binary_ok: bool = False):
+    try:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=20),
+                               allow_redirects=False) as response:
+            body = await response.read()
+            text = body[:4_000_000].decode("utf-8", "replace") if binary_ok else None
+            return {"status": response.status, "type": response.headers.get("Content-Type", ""),
+                    "location": response.headers.get("Location", ""), "body": body, "text": text}
+    except Exception as exc:  # noqa: BLE001 - the probe reports, never raises past a fetch
+        return {"status": 0, "type": "", "location": "", "body": b"",
+                "text": f"{type(exc).__name__}: {str(exc)[:120]}"}
+
+
+async def bundles_and_html(session) -> tuple[str, list[str]]:
+    with stage("html"):
+        page = await fetch(session, SITE + "/en/news")
+        if page["status"] != 200 or not page["body"]:
+            notice("html-status", f"status={page['status']} type={page['type']}")
+            return "", []
+        html = page["body"].decode("utf-8", "replace")
+        assets = re.findall(r'(?:src|href)="(/assets/[^"]+\.js)"', html)
+        inline = re.findall(r"https?://[^\s\"'<>]+", html)
+        notice("html-assets", f"js={sorted(set(assets))[:12]} inline-hosts={sorted(set(inline))[:12]}")
+        return html, [SITE + a for a in sorted(set(assets))][:8]
+
+
+def extract_endpoints(text: str) -> tuple[list[str], list[str]]:
+    absolute = [u for u in re.findall(r"https?://[^\s\"'`\\)<>]{8,220}", text)
+                if re.search("|".join(KNOWN_HOSTS), u, re.I)]
+    relative = re.findall(r"[\"'](/(?:api|v\d|official|news|article|menu)[^\"'`]{2,140})[\"']", text, re.I)
+    markers = re.findall(r"ArticleMenu|MainMenu|website2\.0|G1[0-9]{2}|articleId|categoryId", text)
+    return absolute, relative, markers
+
+
+async def scan_bundles(session, bundle_urls: list[str]) -> None:
+    with stage("bundles"):
+        all_abs: list[str] = []
+        all_rel: list[str] = []
+        all_markers: list[str] = []
+        for url in bundle_urls:
+            row = await fetch(session, url, binary_ok=True)
+            if row["status"] != 200 or not row["text"]:
+                continue
+            absolute, relative, markers = extract_endpoints(row["text"])
+            all_abs += absolute
+            all_rel += relative
+            all_markers += markers
+        for chunk_start in range(0, min(len(all_abs), 44), 11):
+            notice("bundle-urls", " ".join(sorted(set(all_abs))[chunk_start:chunk_start + 11]))
+        notice("bundle-relative", " ".join(sorted(set(all_rel))[:30]) or "none")
+        counts: dict[str, int] = {}
+        for marker in all_markers:
+            counts[marker] = counts.get(marker, 0) + 1
+        notice("bundle-markers", " ".join(f"{k}x{v}" for k, v in sorted(counts.items())) or "none")
+
+
+async def probe_candidates(session, urls: list[str]) -> None:
+    with stage("candidates"):
+        picks = [u for u in urls if re.search(r"news|article|menu|announcement|notice|api", u, re.I)][:14]
+        for url in picks:
+            row = await fetch(session, url)
+            head = (row["text"] or (row["body"][:240].decode("utf-8", "replace") if row["body"] else ""))[:240]
+            head = head.replace("\n", " ")
+            spa = " spa-fallback" if "text/html" in row["type"] and "Pre-register" in head else ""
+            notice("probe", f"{row['status']} {row['type'][:40]}{spa} loc={row['location'][:60]} {url} :: {head}")
+
+
+async def scan_gid_family(session) -> None:
+    with stage("article-menu-family"):
+        hits = []
+        for gid in GID_RANGE:
+            row = await fetch(session, CDN_MENU.format(gid=gid))
+            if row["status"] == 200 and "json" in row["type"]:
+                main = await fetch(session, CDN_MAIN.format(gid=gid))
+                hits.append(f"G{gid} menu-ok main={main['status']}")
+            elif row["status"] not in (0, 403, 404):
+                hits.append(f"G{gid} status={row['status']} type={row['type'][:30]}")
+        notice("gid-scan", f"scanned G151..G176 hits=[{'; '.join(hits) or 'none'}]")
+
+
+async def main() -> None:
+    async with aiohttp.ClientSession(trust_env=False, headers={"User-Agent": UA}) as session:
+        html, bundle_urls = await bundles_and_html(session)
+        await scan_bundles(session, bundle_urls)
+        absolute, relative, _markers = extract_endpoints(html)
+        candidates = list(dict.fromkeys(absolute + [SITE + r for r in sorted(set(relative))]))[:16]
+        await probe_candidates(session, candidates)
+        await scan_gid_family(session)
+        notice("done", "read-only research complete; nothing posted")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
