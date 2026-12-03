@@ -3,6 +3,11 @@
     {
       "at": "2026-12-03T04:45:57.562898+00:00",
       "status": "claimed"
+    },
+    {
+      "at": "2026-12-03T04:46:45.834276+00:00",
+      "note": "",
+      "status": "sent"
     }
   ],
   "key": "private-new-games-milestones-dedicated-v1",
@@ -11,6 +16,6 @@
   "schema": 1,
   "source_ref": "refs/heads/main",
   "source_sha": "a5cee3a8d81d8e6b834daa5c3db9511ece29fdab",
-  "status": "claimed",
+  "status": "sent",
   "workflow": "Private rehearsal and delivery (manual)"
 }
