@@ -170,6 +170,14 @@ async def scan_bundles(session, bundle_urls: list[str]) -> None:
         notice("bundle-markers", " ".join(f"{k}x{v}" for k, v in sorted(counts.items())) or "none")
         # The SPA builds its data URLs at runtime: dump the code around the
         # discovered API bases and around news/article path fragments.
+        # The endpoint-definition block sits near offset 2204 of the view
+        # chunk (probe v5): dump the whole region before anything else.
+        for _name, text in sorted(texts.items()):
+            if "NewsDetailContent" not in text:
+                continue
+            for idx, start in enumerate(range(1400, 9000, 2700)):
+                notice(f"endpoint-region-{idx + 1}",
+                       re.sub(r"\s+", " ", text[start:start + 2700])[:2800])
         blob: list[str] = []
         for needle in ("api", "API"):
             seen_spans: list[tuple[int, int]] = []
