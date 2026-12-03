@@ -128,12 +128,28 @@ class Boundary:
 
     Edit entries target the message recorded for `target` — the late-media
     upgrade edits the Maintenance Started card, the Servers Live promotion
-    edits the Scheduled Maintenance End card in place.
+    edits the Scheduled Maintenance End card in place. One documented exception
+    is tolerated per scenario: the late-media heal edit that swaps or drops a
+    milestone card's media after the machinery re-verified that source
+    unreachable. A tolerated edit must keep the same card heading, never carry
+    a forbidden (dead) video, never carry media outside the scenario's verified
+    set, never ping, and count against no script step.
     """
 
-    def __init__(self, request, edit, expected):
+    def __init__(self, request, edit, expected, tolerate=None):
         self.request, self.edit_cb, self.expected = request, edit, expected
+        self.tolerate = tolerate or {}
+        self.heals = {}
         self.attempts, self.ids, self.held = 0, {}, False
+
+    def _tolerated(self, game, version, card, marked, flat):
+        rule = self.tolerate.get((game, version))
+        if rule is None or card != rule["card"] or self.heals.get((game, version)):
+            return False
+        if f"[{'AKE' if game == 'endfield' else 'NTE'} - {version}] {card}" not in flat:
+            return False
+        urls = _media_urls(marked)
+        return not (urls & rule["forbid"]) and urls <= rule["allowed"]
 
     def _mark(self, payload):
         marked = mark_test(payload, NOTE)
@@ -167,11 +183,38 @@ class Boundary:
         return result
 
     async def edit(self, route, message_id, payload, **_kwargs):
-        if self.held or self.attempts >= len(self.expected):
-            self.held = True
+        if self.held:
             return SendResult(False, 0, ambiguous=True)
-        game, version, kind, card, target, check = self.expected[self.attempts]
-        if kind != "edit" or message_id != self.ids.get((game, version, target)):
+        flat = json.dumps(payload, ensure_ascii=False)
+        if self.attempts < len(self.expected):
+            game, version, kind, card, target, check = self.expected[self.attempts]
+        else:
+            game, version, kind, card, target, check = "", "", "", "", "", None
+        scripted = (kind == "edit" and re.fullmatch(r"[0-9]+", str(message_id))
+                    and self.ids.get((game, version, target)) == message_id)
+        if not scripted:
+            # The only accepted out-of-script edit is the documented late-media
+            # heal of an already-posted milestone card.
+            guessed = next(((g, v) for (g, v), rule in self.tolerate.items()
+                            if f"[{'AKE' if g == 'endfield' else 'NTE'} - {v}] {rule['card']}" in flat), None)
+            marked, marked_flat = self._mark(payload)
+            if (guessed is None or validate_payload(marked) or NOTE not in marked_flat
+                    or not self._tolerated(guessed[0], guessed[1],
+                                           self.tolerate[guessed]["card"], marked, marked_flat)):
+                print(f"::error::milestones-unexpected-edit attempts={self.attempts} "
+                      f"media={sorted(_media_urls(payload))[:3]} "
+                      f"head={flat[:140]}", file=sys.stderr, flush=True)
+                self.held = True
+                return SendResult(False, 0, ambiguous=True)
+            self.heals[guessed] = self.heals.get(guessed, 0) + 1
+            try:
+                result = await self.edit_cb(guessed[0], message_id, marked)
+            except Exception:  # noqa: BLE001
+                result = SendResult(False, 0, ambiguous=True)
+            if not result.ok or result.ambiguous:
+                self.held = True
+            return result
+        if message_id != self.ids.get((game, version, target)):
             self.held = True
             return SendResult(False, 0, ambiguous=True)
         marked, flat = self._mark(payload)
@@ -539,6 +582,13 @@ async def sources(session):
     }
 
 
+def _tolerance(game, version, lower):
+    """One documented late-media heal edit may swap or drop a posted milestone
+    card's media when the machinery re-verifies that source unreachable; it must
+    keep the same heading and never introduce media outside the verified set."""
+    return {(game, version): {"card": "Maintenance Started", "allowed": frozenset(lower)}}
+
+
 async def _exercise_all(data, boundary_factory, fetcher_a, fetcher_b):
     end_post = data["end_post"]
     completion = data["completion"]
@@ -547,17 +597,21 @@ async def _exercise_all(data, boundary_factory, fetcher_a, fetcher_b):
     # if the publisher has actually published a completion notice.
     promote_17 = completion is not None
     await run_endfield(boundary_factory(script_endfield(END_VERSION, video_end, lower_end,
-                                                        data["video_end_live"], promote_17)),
+                                                        data["video_end_live"], promote_17),
+                                        _tolerance("endfield", END_VERSION, lower_end)),
                        fetcher_a, END_VERSION, end_post, completion, video_end, lower_end,
                        data["video_end_live"], promote_17)
     # The deliberate dead-video fallback: both games still carry real lower-tier
     # assets on every milestone card, and never the dead video.
-    await run_endfield(boundary_factory(script_endfield(END_VERSION, video_end, lower_end, False, False)),
+    await run_endfield(boundary_factory(script_endfield(END_VERSION, video_end, lower_end, False, False),
+                                        _tolerance("endfield", END_VERSION, lower_end)),
                        fetcher_b, END_VERSION, end_post, None, video_end, lower_end, False, False)
-    await run_nte(boundary_factory(script_nte(data["video_nte"], data["nte_images"], data["video_nte_live"])),
+    await run_nte(boundary_factory(script_nte(data["video_nte"], data["nte_images"], data["video_nte_live"]),
+                                   _tolerance("nte", NTE_VERSION, data["nte_images"])),
                   fetcher_a, data["nte_post"], data["video_nte"], data["nte_images"], data["video_nte_live"],
                   x=data["x"])
-    await run_nte(boundary_factory(script_nte(data["video_nte"], data["nte_images"], False)),
+    await run_nte(boundary_factory(script_nte(data["video_nte"], data["nte_images"], False),
+                                   _tolerance("nte", NTE_VERSION, data["nte_images"])),
                   fetcher_b, data["nte_post"], data["video_nte"], data["nte_images"], False,
                   x=data["x"])
     # The publisher's own completion notice drives the in-place promotion ladder
@@ -566,7 +620,9 @@ async def _exercise_all(data, boundary_factory, fetcher_a, fetcher_b):
     if completion is None and data["legacy_pre_post"] is not None:
         await run_endfield(boundary_factory(script_endfield(data["legacy_version"], data["video_legacy"],
                                                             data["legacy_images"],
-                                                            data["video_legacy_live"], True)),
+                                                            data["video_legacy_live"], True),
+                                            _tolerance("endfield", data["legacy_version"],
+                                                       data["legacy_images"])),
                            fetcher_a, data["legacy_version"], data["legacy_pre_post"], data["legacy_done_post"],
                            data["video_legacy"], data["legacy_images"], data["video_legacy_live"], True)
 
@@ -589,7 +645,7 @@ async def main(preview):
         dead = {data["video_end"], data["video_nte"]}
         if data["completion"] is None:
             dead.add(data["video_legacy"])
-        await _exercise_all(data, lambda script: Boundary(fake, fake_edit, script),
+        await _exercise_all(data, lambda script, tolerate=None: Boundary(fake, fake_edit, script, tolerate),
                             Fetcher(session), DeadVideoFetcher(session, dead))
         print("::notice title=Milestone media preflight::all scripted cards and in-place edits "
               "verified across both media scenarios; replay none; no Discord", flush=True)
@@ -616,7 +672,7 @@ async def main(preview):
                     return SendResult(False, response.status, ambiguous=True)
                 return SendResult(True, response.status, message_id=message_id)
 
-        await _exercise_all(data, lambda script: Boundary(send, edit, script),
+        await _exercise_all(data, lambda script, tolerate=None: Boundary(send, edit, script, tolerate),
                             Fetcher(session), DeadVideoFetcher(session, dead))
         print("::notice title=Milestone media dedicated delivery::silent TEST cards and in-place "
               "TEST edits confirmed across both media scenarios; simulated clocks; replay none", flush=True)
