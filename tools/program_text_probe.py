@@ -71,11 +71,16 @@ async def main() -> None:
                 if not post:
                     print(f"::error::program-text-dump row {wanted} article unavailable", flush=True)
                     continue
-                hits = _re.findall(r"[^\n]{0,200}(?:★|⭐|[45]\s?[Ss]tar|[Mm]imino|[Kk]ay|Gilberta|Rossi)[^\n]{0,200}",
-                                   post.text or "")
-                for hit in hits[:6]:
+                text = post.text or ""
+                spot = text.find("operator [Mimino]")
+                if wanted == "0740" and spot >= 0:
+                    lo, hi = max(0, spot - 700), min(len(text), spot + 500)
+                    print(f"::notice title=EFCTX {wanted}::{text[lo:hi][:1400]}".replace(chr(10), " ⏎ "),
+                          flush=True)
+                hits = _re.findall(r"[^\n]{0,200}(?:★|⭐|[45]\s?[Ss]tar|Mimino)[^\n]{0,200}", text)
+                for hit in hits[:4]:
                     print(f"::notice title=EFOPS {wanted}::{hit[:1000]}", flush=True)
-                if len(hits) > 6:
+                if len(hits) > 4:
                     print(f"::notice title=EFOPS {wanted} more::{len(hits)} star-line matches", flush=True)
                 banner = schedule.extract_banner(post)
                 print(f"::notice title=EFBANNER {wanted}::{json.dumps(banner, ensure_ascii=False, sort_keys=True)[:1000]}",
