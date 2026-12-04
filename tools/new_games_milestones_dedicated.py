@@ -1022,8 +1022,11 @@ async def run_nte_two_windows(boundary_factory, fetcher, data, *, live=False):
     with stage("nte-two-windows"):
         video = data_video if not live else data["video_nte"]
         images = set(data_images if not live else data["nte_images"])
-        program_art = data.get("program_art_nte") if live else None
-        kv = data.get("kv_nte") if live else None
+        # Even the fixture-clock preview uses the real fetcher. Carry its
+        # verified feed pair into the boundary: production now correctly pairs
+        # the video with this KV instead of the old notice cover (#226).
+        program_art = data.get("program_art_nte")
+        kv = data.get("kv_nte")
         expect_video = bool(data.get("video_nte_live")) if live else True
         media_pool = {u for u in (video, kv, program_art, *images) if u}
         boundary = boundary_factory(script_nte(video, images, expect_video,
