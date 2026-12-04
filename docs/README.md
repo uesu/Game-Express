@@ -14,8 +14,8 @@ are ignored except the tracked template. Never copy live state back over product
 | **[CONFIGURATION.md](CONFIGURATION.md)** | every secret/variable and game/override field; full official-news setup and behavior |
 | **[SCHEDULER.md](SCHEDULER.md)** | the cron-job.org job that triggers the monitor, the classic token, poll-rate reasoning, private-repo limits |
 | **[ROLLOUT.md](ROLLOUT.md)** | switching on the per-game schedule copies safely, one game at a time |
-| **[TESTING.md](TESTING.md)** | the manual test bench, what you should see in Discord, the local commands |
-| **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** | symptom → fix |
+| **[TESTING.md](TESTING.md)** | the manual test bench, local commands and shared-monitor outage regression verification |
+| **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** | symptom → fix; shared-state discovery warnings vs delivery holds and attended restart |
 
 Character-reveal mention configuration and limitations are in [CONFIGURATION.md](CONFIGURATION.md#official-news-on-by-default);
 local verification and benchmark results are in [TESTING.md](TESTING.md#2026-10-29-update-verification).

@@ -555,7 +555,11 @@ to synchronize the runtime subset (`gamexpress/`, `tests/`, `.github/scripts/`, 
   has reduced-detail records, rollback uses separate schema 2; older readers cannot run this format.
   Do not downgrade the runtime or resume any old writer. The draft retains exact article and message
   IDs, but removes older completed payload signatures after the 20,000-record threshold. Its
-  50,000-ID/source and independent byte bounds do not promise unlimited capacity. Shared-mode persistence failure
+  50,000-ID/source and independent byte bounds do not promise unlimited capacity. Audited read-only
+  source failures and safe budget deferrals warn and retry on the next tick without a permanent
+  global hold, across source adapters rather than a game allowlist; delivery/unknown warnings
+  remain fail-closed. A confirmed publication that retains a failed run's hold reports `result=held`,
+  not an unconfirmed save. Shared-mode persistence failure or a confirmed retained hold
   attempts to upload the locally saved state, announcement seed and checkout base as a GitHub
   Actions artifact retained for seven days; its access follows repository Actions permissions.
   It is evidence, not an automatic restoration.

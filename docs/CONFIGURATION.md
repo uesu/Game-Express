@@ -655,8 +655,28 @@ An unavailable or stale ledger is reported as held with unknown counts, not as c
 The shared implementation also uses a durable per-run shared monitor hold. It is written and verified
 before the live monitor, and successful publication removes it together with the ordinary snapshot.
 A failed or interrupted run, unconfirmed ordinary POST, or an ambiguous Git result can leave the
-hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings also conservatively
-hold the run, even when they do not prove a delivery failure. Preserve the remote head, local evidence
+hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings conservatively
+hold the run **except** explicitly classified read-only source availability failures and safe
+budget deferrals. The generic policy applies to every standard HoYoLAB/Kuro reader and all three
+candidate adapters, not a GI/ZZZ allowlist: unavailable/invalid listings, unavailable article/media
+before delivery, unavailable announcement/maintenance scans, audited beta manifest/kit fallbacks,
+and a candidate run's normal best-effort deadline. Those warnings remain visible; the affected
+ordinary-news baseline is not created or advanced, and candidate queues already checkpointed
+remain intact. Healthy features can finish, and verified publication releases the current run
+hold so the next scheduled tick can retry. Empty candidate snapshots remain unavailable, never
+a caught-up claim; malformed discovery is isolated from ledger/route/capacity checks. Unknown
+source exceptions remain blocking rather than automatically being dismissed as network errors.
+Unresolved candidate in-flight pages are checked before discovery/deadline deferrals; ordinary
+ambiguous/inconsistent partials are checked before attempting another full-article read. This does not
+extend the existing source/lookback windows or certify full source health. Unclassified warnings,
+route/state mismatches, delivery exceptions and unconfirmed POSTs still hold, including when a
+read-only source warning occurs in the same run. Never infer safety from warning text alone.
+
+Persistence and live outcome are separate: `result=held` means the publisher verified the saved
+state against the remote but retained the failed/cancelled run's hold. The live step still fails;
+the workflow reports **state persistence confirmed; monitor hold retained** and still captures
+held evidence. An actual failed/ambiguous publication remains a persistence failure. Neither result
+authorizes a retry or automatically releases a previous hold. Preserve the remote head, local evidence
 artifact if available, logs, and Discord messages for attended review; do not clear the hold or
 resume based only on a successful dispatch. Keep every writer and scheduler paused, including
 standbys and older runtimes. Independently compare all ordinary feature deliveries and message IDs
@@ -675,6 +695,47 @@ removes only the matching hold and rejects stale heads, missing attestations and
 pages. A failed or ambiguous push requires checking the remote before any retry. Verify the resulting
 remote state before any separately authorized restart. The tool cannot independently verify Discord,
 external writers, or an operator's attestation, and does not reconstruct missing ordinary state.
+
+#### Operational checklist: release a reviewed hold before deployment
+
+1. Pause the single cron-job.org dispatcher and every other live writer. Check for running,
+   queued or waiting monitor/catch-up/recovery jobs; a workflow appearing in Actions is not
+   itself an active writer. CI and dependency-update jobs do not send Discord messages, but
+   re-read the production head if any update lands during recovery.
+2. Preserve the failed run logs and held artifact. Compare its state and announcement seed
+   with the latest remote; reconcile ordinary and candidate delivery records with Discord.
+   No recorded send is not by itself proof of no send. Obtain the operator's destination
+   verification. Stop on any uncertain outcome; resolve in-flight candidate pages first.
+3. In the **production repository**, open **Candidate news recovery (attended)**, select
+   branch `main`, and enter these inputs (never reuse historical head/token values):
+
+   | Input | Value |
+   | --- | --- |
+   | `mode` | `release-monitor-hold` |
+   | `source` | `nte` (required by the form, ignored in this mode) |
+   | `article_id` | Exact current `candidate_news_monitor_hold` token |
+   | `signature` | Full current production `main` commit SHA |
+   | `writers_paused` | `true`, only after step 1 |
+   | `evidence_verified` | `true`, only after step 2 |
+   | `initialization_confirmation` | `RELEASE_SHARED_MONITOR_HOLD` |
+   | Other inputs | Leave defaults (`resolution=none`; page/message ID empty) |
+
+4. Wait for completion, then read the remote again. Confirm the release commit changes only
+   `state/state.json` and removes only the reviewed hold: preserve every other state field and
+   the announcement seed. A timeout/failure is not permission to dispatch again; inspect first.
+5. Merge the reviewed development fix only with passing exact-head CI. Verify **Sync to
+   Production** actually succeeds (not just dispatches), inspect the resulting production
+   commit and runtime/workflow protocol, and confirm state and seed were preserved. A held
+   state intentionally blocks sync; never bypass its guard. No-send recovery uses the installed
+   production runtime before sync; do not copy new recovery code into a held checkout piecemeal.
+6. Keep cron paused until separately authorizing one **new** monitor run (not a rerun of the
+   failed attempt). Verify its actual live step, remote state persistence, absence of a new hold,
+   and Discord outcomes. Then enable only the existing cron job and verify a scheduled completion.
+   A successful sync is deployment evidence, not live-delivery evidence.
+
+This is an attended exception procedure, not routine maintenance. Typed read-only source outages
+retry automatically with the generic availability fix; uncertain sends/saves and unknown failures
+must still stop. No permanent fix can safely guarantee that every future failure avoids a hold.
 
 The shared-file implementation includes monitor, catch-up and recovery integration. The compatible
 code is deployed, production state was migrated, and one live shared-mode monitor run completed

@@ -155,6 +155,8 @@ async def main():
 
 
 def self_test():
+    import contextlib
+    import io
     from types import SimpleNamespace
 
     from gamexpress.config import load_games, load_settings
@@ -175,8 +177,19 @@ def self_test():
         for key, ver in (("nte", "1.5"), ("endfield", "name:Meeting You in the World o'Shrooms")):
             state.schedule_records(key)[ver] = {"data": {"version": ver, "maint_start_ts": 1800000000}}
         ctx = SimpleNamespace(state=state, x=X(), code_sources=Source(), fetcher=Fetcher(), now=1800000000)
-        cards = asyncio.run(prepare(ctx, games, load_settings({}), {}))
+        # Missing fixture data must warn in a real preview, but those expected
+        # diagnostics are assertions here, not live CI source-health annotations.
+        with contextlib.redirect_stdout(io.StringIO()) as diagnostics:
+            cards = asyncio.run(prepare(ctx, games, load_settings({}), {}))
         assert len(cards) == 6 and all(not validate_payload(p) for _, p in cards)
+        warnings = [line for line in diagnostics.getvalue().splitlines() if line.startswith("::warning")]
+        assert warnings == [
+            f"::{kind}::{key}: {message}; omitted"
+            for key in ("nte", "endfield")
+            for kind, message in (("warning title=Live-source test", "no readable tracker examples"),
+                                  ("warning title=Program source", "fixed official-account post unavailable"))
+        ]
+        assert "::error::" not in diagnostics.getvalue()
     print("PASS read-only live-source preview missing-data boundary")
 
 
