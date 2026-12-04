@@ -6,7 +6,7 @@ on:
       scope:
         description: Research scope
         type: choice
-        options: [all, maintenance-history-research, new-games-polish-delivery-preview, new-games-polish-preview, new-games-refresh-preview, new-games-refined-preview, previous-program-preview, zzz34-wiki-live, nte-version-history-preview, zzz34-program-preflight, zzz-banner-delivery-preflight, new-games-media-delivery-preflight, new-games-media-history-preview, new-games-milestones-dedicated-preview, zzz-banner-history-preview, zzz34-pair-preview, new-games-early-dedicated-preview, zzz-schedule-history-preview, new-games-history-dedicated-preview, zzz-latest-dedicated-preview, nte-standalone-historical-preview, nte-standalone-live-preview, official-codes-live-preview, zzz34-live-preview, codes-research, codes-runtime, live-data-preview, live-games-discovery, phase-media-readonly, new-games-runtime, zzz-older-source-preview, combined-schedule-preview, zzz-historical-preview, endfield-card, feature3-prepare, video-research, video-followup, feature3-expanded-prepare, candidate-pipeline, silver-image-research, feature3-hold-diagnostic, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, silver-media-headers, program-text-dump, bnb-site-research, kuro-kv-probe, f4-stage-trace]
+        options: [all, maintenance-history-research, new-games-polish-delivery-preview, new-games-polish-preview, new-games-refresh-preview, new-games-refined-preview, previous-program-preview, zzz34-wiki-live, nte-version-history-preview, zzz34-program-preflight, zzz-banner-delivery-preflight, new-games-media-delivery-preflight, new-games-media-history-preview, new-games-milestones-dedicated-preview, zzz-banner-history-preview, zzz34-pair-preview, new-games-early-dedicated-preview, zzz-schedule-history-preview, new-games-history-dedicated-preview, zzz-latest-dedicated-preview, nte-standalone-historical-preview, nte-standalone-live-preview, official-codes-live-preview, zzz34-live-preview, codes-research, codes-runtime, live-data-preview, live-games-discovery, phase-media-readonly, new-games-runtime, zzz-older-source-preview, combined-schedule-preview, zzz-historical-preview, endfield-card, feature3-prepare, video-research, video-followup, feature3-expanded-prepare, candidate-pipeline, silver-image-research, feature3-hold-diagnostic, feature3-fidelity-audit, skport-public-research, hoyo-thumbnail-audit, nte-account-audit, silver-media-headers, program-text-dump, program-polish-audit, bnb-site-research, kuro-kv-probe, f4-stage-trace]
         default: all
 
 permissions:
@@ -925,6 +925,21 @@ jobs:
   program-text-dump:
     if: ${{ inputs.scope == 'program-text-dump' }}
     name: Real Special Program tweets and extraction (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Dump program tweet text and schedule extraction
+        run: python tools/program_text_probe.py
+  program-polish-audit:
+    if: ${{ inputs.scope == 'program-polish-audit' }}
+    name: Current missing-field evidence audit (read-only)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

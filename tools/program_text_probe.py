@@ -105,9 +105,8 @@ async def polish_audit():
         x = twitter.XClient(fetcher, load_settings({}))
         account, tid = "NTE_GL", "2127924566454661130"
         raw = await x.tweet(tid, account)
-        # Seed discovery only; completion must still pass the strict author/ID detail gate.
-        x._timelines[account] = [{"id": tid, "ts": (raw or {}).get("ts", 0), "text": "maintenance"}]
-        items = await x.official_code_items(games["nte"], lambda text: "maintenance" in text.lower(), now - 60 * 86400)
+        checked = await x.official_post(games["nte"], account, tid, now - 60 * 86400)
+        items = [checked] if checked is not None else []
         print("::notice title=POLISH completion::" + json.dumps({
             "now": now, "raw_available": bool(raw), "verified": [
                 {"id": it.id, "ts": it.published_ts, "text": it.text,
@@ -125,7 +124,7 @@ async def polish_audit():
                 and (key == "nte" or row.get("ts", 0) >= now - 110 * 86400)
             ], ensure_ascii=False)[:6000], flush=True)
             picked = [row for row in rows if (str(row["id"]) in ("265298", "265321", "264948")
-                      if key == "nte" else re.search(r"chartered", row["title"], re.I))]
+                      if key == "nte" else re.search(r"chartered|version update notes", row["title"], re.I))]
             details = []
             for row in sorted(picked, key=lambda r: r.get("ts", 0), reverse=True)[:8]:
                 raw = await reader.news_article(fetcher, game, row)

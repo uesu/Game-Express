@@ -53,6 +53,17 @@ Continue the specified existing PR with concise diffs and no extra standalone au
 - Separate editing, committing/pushing, PR updates, merging, deployment, workflow dispatch, live API writes, state resets and production switch changes. Obtain the required authorization for each.
 - Update the PR title, PR body, and benchmarks **only** when those specific items actually changed; if nothing changed, keep them as-is so full prior details remain completely visible. Always publish session comments, verification results, and findings directly in the PR thread as well so every change preserves complete details for future reference.
 
+## NTE / Endfield missing-field evidence
+
+NTE historical completion `2127924566454661130` is available and strictly verified; do not repeat
+an old rehearsal's unconditional "not published yet" claim. Runtime completion uses discovered
+timelines plus strict details; the private rehearsal may read a known historical ID through the
+same gate. Never replace it with its offline fixture. Phase-two roster/window enrichment requires
+the officially locked outgoing board and preserves the launch window. Future program-only notices
+may legitimately retain TBA fields. Verify both exact no-send preview and live-shaped trace before
+any new one-shot milestone claim. Do not reset sent/held claims or treat rehearsal as production
+catch-up. See existing testing/configuration docs; evidence and exact-head verdict go in the PR.
+
 ## Operational summary output
 
 Use the existing `runner.py::write_summary`; do not introduce a second reporting

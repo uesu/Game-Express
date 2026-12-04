@@ -1118,6 +1118,21 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   re-ping). The same moment rewrites the `Maintenance Started` card's `End Time` to the actual
   reopening (`end_actual`, silent `PATCH`, `timing_edit_*` budget) and the scheduled end is never
   restored afterwards. `REPOST=<game>:<version>:live` re-sends a single card on demand.
+- **Evidence completeness is not a clock deadline:** NTE mid-version notices can add the
+  second roster and maintenance window to an existing officially anchored program card. The
+  outgoing board must match that card's official phase-one roster; the separate window never
+  overwrites the launch window. This schedule enrichment does not depend on Feature 4 posting
+  an event first. Endfield's explicit mid-version Chartered availability uses its server-local
+  date only to associate a banner/phase, never to claim a global maintenance instant.
+  A future program announcement that contains only an air time and artwork retains TBA banners
+  and maintenance until verified notices arrive. Do not fill another version's missing fields
+  from the currently live version, a date assumption, or an operator-pool list.
+  NTE reopening still requires strict detail ID/author verification and a dated, global
+  completion statement. Normal discovery uses timelines, not a registry of historical post IDs;
+  the attended rehearsal can verify known historical IDs with the same detail gate. Normal
+  delivery keeps its 12-hour freshness and 24-hour completion-evidence bounds. Missed historical
+  alerts do not automatically backfill after an outage; a labelled private historical rehearsal
+  is not a repair of production state or authorization to resend old announcements.
 - **Silent baseline on first enable:** on first activation (or re-enable after pause),
   already-passed milestones and live/settled versions are marked `seeded` silently
   without posting historical announcements.
