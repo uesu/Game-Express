@@ -1396,10 +1396,10 @@ async def sources(session, *, preview=False):
             tweet = await x_programs.tweet(tid)
             require(isinstance(tweet, dict) and str(tweet.get("author") or "").lower() == handle.lower()
                     and type(tweet.get("ts")) is int and bool(tweet.get("text")), f"ef-{version}-program-tweet")
-            post = Item("x", "endfield", tid, f"https://x.com/{handle}/status/{tid}", "",
-                        tweet["text"], tweet["ts"], images=tweet.get("photos") or [],
-                        links=tweet.get("links") or [])
-            extract = schedule.extract(games["endfield"], post)
+            program_post = Item("x", "endfield", tid, f"https://x.com/{handle}/status/{tid}", "",
+                                tweet["text"], tweet["ts"], images=tweet.get("photos") or [],
+                                links=tweet.get("links") or [])
+            extract = schedule.extract(games["endfield"], program_post)
             require(extract is not None and extract.kind == "program"
                     and type(extract.fields.get("program_ts")) is int, f"ef-{version}-program-extract")
             name = name_by_version.get(version, "")
@@ -1410,9 +1410,9 @@ async def sources(session, *, preview=False):
             # so read the name exactly as assign_endfield_identities does — the
             # bracketed pattern, then the quoted fallback for an official X
             # announcement ("Sanctuary of Ink" Special Program).
-            match = schedule._ENDFIELD_NAME.search((post.full or "")[:800])
+            match = schedule._ENDFIELD_NAME.search((program_post.full or "")[:800])
             if not match:
-                match = schedule._ENDFIELD_QUOTED_PROGRAM.search((post.full or "")[:800])
+                match = schedule._ENDFIELD_QUOTED_PROGRAM.search((program_post.full or "")[:800])
             tweet_name = match.group(1).strip() if match else ""
             require(not tweet_name or tweet_name == name, f"ef-{version}-program-name")
             notices = []
@@ -1422,12 +1422,16 @@ async def sources(session, *, preview=False):
             # second phase included). No completion notice exists any more.
             launch = next((lg for lg in legacy_launches if lg["version"] == version), None)
             if launch is not None:
-                for post in (launch["pre_post"], launch["notes_post"],
-                             launch.get("chartered_post_0"), launch.get("chartered_post_1")):
-                    if post is not None:
-                        notices.append(post)
+                for notice in (launch["pre_post"], launch["notes_post"],
+                               launch.get("chartered_post_0"), launch.get("chartered_post_1")):
+                    if notice is not None:
+                        notices.append(notice)
             require(bool(notices), f"ef-{version}-notice-post")
-            history_programs[version] = {"post": post, "air": int(extract.fields["program_ts"]),
+            # The card's announcement post is the program TWEET itself — never a
+            # notice from the merge list (claim -5 held on 2026-12-04 when the
+            # notices loop's variable shadowed the tweet item: the live listing
+            # carries no second Chartered notice, so the card's post became None).
+            history_programs[version] = {"post": program_post, "air": int(extract.fields["program_ts"]),
                                          "version_name": name if tweet_name else "",
                                          "notices": notices}
 
