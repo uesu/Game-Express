@@ -936,7 +936,7 @@ jobs:
           python-version: '3.15.2'
       - run: python -m pip install -q -r requirements.txt
       - name: Dump program tweet text and schedule extraction
-        run: python tools/program_text_probe.py
+        run: python tools/program_text_probe.py --polish-audit
 
   kuro-kv-probe:
     if: ${{ inputs.scope == 'kuro-kv-probe' }}
