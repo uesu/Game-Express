@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -29,9 +30,16 @@ async def main() -> None:
                                      timeout=aiohttp.ClientTimeout(total=35)) as session:
         fetcher = Fetcher(session)
         versions = await kuro.launcher_versions(fetcher)
-        print("VERSIONS:", json.dumps(versions, ensure_ascii=False))
         media = await kuro.launcher_media(fetcher, versions)
-        print("KV:", json.dumps(media, ensure_ascii=False, indent=1))
+        report = ("VERSIONS: " + json.dumps(versions, ensure_ascii=False) + "\n"
+                  "KV: " + json.dumps(media, ensure_ascii=False, indent=1) + "\n")
+        print(report, flush=True)
+        # Job logs are not always downloadable; mirror the report into the step
+        # summary so the check-runs API always carries the resolved KV.
+        summary = Path(os.environ.get("GITHUB_STEP_SUMMARY", ""))
+        if summary.name:
+            with summary.open("a", encoding="utf-8") as handle:
+                handle.write("```json\n" + report + "```\n")
 
 
 if __name__ == "__main__":
