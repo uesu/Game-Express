@@ -1841,7 +1841,8 @@ def test_endfield_time_collision_does_not_join_conflicting_names():
 def test_endfield_reviewed_numeric_labels_are_display_only_and_exact():
     game = GAMES["endfield"]
     assert game.short == "ENDFIELD" and game.enabled and game.codes["ready"]
-    for name, number in (("Old Deep Water Dies, by Rising Tide It is Denied", "1.1"),
+    for name, number in (("Global Launch", "1.0"),
+                         ("Old Deep Water Dies, by Rising Tide It is Denied", "1.1"),
                          ("At the Wake of Spring", "1.2"), ("Sketches of Lost Heirlooms", "1.3"),
                          ("Homecoming", "1.4"), ("Dreamscape of Wind and Snow", "1.5"),
                          ("Sanctuary of Ink", "1.6"), ("Meeting You in the World o'Shrooms", "1.7")):

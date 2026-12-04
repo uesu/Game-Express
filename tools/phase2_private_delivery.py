@@ -41,7 +41,7 @@ END2 = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5
 NTE1 = "https://peebify.net/launcher/wallpaper/neverness-to-everness/wallpaper-custom.mp4?v=eb075979"
 EXPECTED = ((ZZZ_ROUTE, {ZZZ1, ZZZ2}, "Pre-Load Started"),
             (END_ROUTE, {END1}, "Pre-Load Started"),
-            (END_ROUTE, {END2}, "Phase 2 Dynamic Background"),
+            (END_ROUTE, {END2}, "Phase 2: Dynamic Background"),
             (NTE_ROUTE, {NTE1}, "Pre-Load Started"))
 
 

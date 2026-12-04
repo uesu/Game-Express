@@ -36,7 +36,7 @@ END_ROUTE = "https://discord.com/api/webhooks/222222222222222222/test"
 END1 = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/96/b5/96b543cae04aaf6fe69e795c86602536.mp4"
 END2 = "https://gl-utils-public.hg-cdn.com/hg-utils/prod/eppcsuwqpaueijqk/YDUTE5gscDZ229CW/3e/78/3e785e7fd09b13750d20b4c2e2f1fda0.mp4"
 EXPECTED = ((END_ROUTE, {END1}, "Pre-Load Started"),
-            (END_ROUTE, {END2}, "Phase 2 Dynamic Background"))
+            (END_ROUTE, {END2}, "Phase 2: Dynamic Background"))
 
 
 def require(condition):
