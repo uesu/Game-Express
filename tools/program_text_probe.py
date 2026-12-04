@@ -122,11 +122,12 @@ async def polish_audit():
             print(f"::notice title=POLISH {key} listing::" + json.dumps([
                 {k: row.get(k) for k in ("id", "title", "date", "ts")}
                 for row in rows if re.search(r"maintenance|patch notes|update notes|chartered", row["title"], re.I)
+                and (key == "nte" or row.get("ts", 0) >= now - 110 * 86400)
             ], ensure_ascii=False)[:6000], flush=True)
             picked = [row for row in rows if (str(row["id"]) in ("265298", "265321", "264948")
                       if key == "nte" else re.search(r"chartered", row["title"], re.I))]
             details = []
-            for row in picked[:12]:
+            for row in sorted(picked, key=lambda r: r.get("ts", 0), reverse=True)[:8]:
                 raw = await reader.news_article(fetcher, game, row)
                 ref = (int(datetime.fromisoformat(row["date"]).replace(tzinfo=timezone.utc).timestamp())
                        if key == "nte" else 0)
@@ -135,9 +136,11 @@ async def polish_audit():
                     details.append({"id": row["id"], "unavailable": True})
                     continue
                 extracts = schedule.extract_all(game, item)
-                details.append({"id": item.id, "title": item.title, "text": item.text[:24000],
+                details.append({"id": item.id, "title": item.title,
                                 "extracts": [{"kind": e.kind, "version": e.version, "fields": e.fields}
-                                             for e in extracts]})
+                                             for e in extracts],
+                                "wording": [line for line in item.text.splitlines() if re.search(
+                                    r"Availability|Available:|Server:|Rate.UP|Limited Board|Board Details|before.*version", line, re.I)][:12]})
             # One annotation per item; enough context for exact parser fixes.
             for item in details:
                 print(f"::notice title=POLISH {key} detail {item['id']}::" +
