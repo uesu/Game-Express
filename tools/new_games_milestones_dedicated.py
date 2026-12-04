@@ -636,8 +636,12 @@ def script_nte(video, lower, expect_video, *, program_art=None, kv=None, late_up
     if late_upgrade:
         steps.append(("nte", NTE_VERSION, "edit", "Phase 1: Maintenance Started", "Phase 1: Maintenance Started",
                       video_media))
+    # When the late upgrade ran, the feed video is bound before the completion
+    # arrives, so the Servers Live card carries the tier-1 feed media exactly
+    # like the expect_video scenarios (claim -5 trace: the fallback check
+    # forbade the video and held the live send).
     steps.append(("nte", NTE_VERSION, "send", "Phase 1: Servers Live", "",
-                  video_media if expect_video else fallback_media))
+                  video_media if (expect_video or late_upgrade) else fallback_media))
     return steps
 
 
@@ -830,7 +834,13 @@ async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=No
             require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video, "nte-live-media-tier1")
         else:
             require(not (record.get("launch_media") or {}).get("video"), "nte-no-video-in-fallback")
-            require(record["live"]["media_url"] in images and record["live"]["media_tier"] == 4, "nte-live-lower-tier")
+            # The documented lower tier is the official program art as the
+            # card's primary with the notice's article cover as its second
+            # gallery; without a live pin the cover is the primary. (Claim -5's
+            # trace: the live run has the pin, the offline fixtures did not.)
+            lower_ok = (record["live"]["media_url"] == program_art if program_art
+                        else record["live"]["media_url"] in images)
+            require(lower_ok and record["live"]["media_tier"] == 4, "nte-live-lower-tier")
     require(boundary.attempts == len(script_nte(video, images, expect_video,
                                                 program_art=program_art, kv=kv, late_upgrade=late_upgrade)),
             "nte-script-complete")
@@ -1124,14 +1134,15 @@ async def run_nte_feature4(boundary_factory, fetcher, data):
         boundary = boundary_factory(script_nte(video, images, False, program_art=program_art, kv=kv))
         deferred = DeferredSourceFetcher(fetcher.session)
         await _run_nte(boundary, fetcher, post, video, images, False,
-                       program_art=program_art, kv=kv, pre_change_fetcher=deferred)
+                       program_art=program_art, kv=kv, pre_change_fetcher=deferred,
+                       x=data["x"])
     with stage("nte-feature4-late-feed-change"):
         boundary = boundary_factory(script_nte(video, images, False, program_art=program_art, kv=kv,
                                                late_upgrade=True))
         deferred = DeferredSourceFetcher(fetcher.session)
         await _run_nte(boundary, fetcher, post, video, images, False,
                        program_art=program_art, kv=kv, pre_change_fetcher=deferred,
-                       late_upgrade=True)
+                       late_upgrade=True, x=data["x"])
     print("::notice title=Milestone media preflight::NTE feature-4 scenarios complete — the "
           "no-feed-change fallback card and the in-place late upgrade verified", flush=True)
 
@@ -1396,10 +1407,10 @@ async def sources(session, *, preview=False):
             tweet = await x_programs.tweet(tid)
             require(isinstance(tweet, dict) and str(tweet.get("author") or "").lower() == handle.lower()
                     and type(tweet.get("ts")) is int and bool(tweet.get("text")), f"ef-{version}-program-tweet")
-            post = Item("x", "endfield", tid, f"https://x.com/{handle}/status/{tid}", "",
-                        tweet["text"], tweet["ts"], images=tweet.get("photos") or [],
-                        links=tweet.get("links") or [])
-            extract = schedule.extract(games["endfield"], post)
+            program_post = Item("x", "endfield", tid, f"https://x.com/{handle}/status/{tid}", "",
+                                tweet["text"], tweet["ts"], images=tweet.get("photos") or [],
+                                links=tweet.get("links") or [])
+            extract = schedule.extract(games["endfield"], program_post)
             require(extract is not None and extract.kind == "program"
                     and type(extract.fields.get("program_ts")) is int, f"ef-{version}-program-extract")
             name = name_by_version.get(version, "")
@@ -1410,9 +1421,9 @@ async def sources(session, *, preview=False):
             # so read the name exactly as assign_endfield_identities does — the
             # bracketed pattern, then the quoted fallback for an official X
             # announcement ("Sanctuary of Ink" Special Program).
-            match = schedule._ENDFIELD_NAME.search((post.full or "")[:800])
+            match = schedule._ENDFIELD_NAME.search((program_post.full or "")[:800])
             if not match:
-                match = schedule._ENDFIELD_QUOTED_PROGRAM.search((post.full or "")[:800])
+                match = schedule._ENDFIELD_QUOTED_PROGRAM.search((program_post.full or "")[:800])
             tweet_name = match.group(1).strip() if match else ""
             require(not tweet_name or tweet_name == name, f"ef-{version}-program-name")
             notices = []
@@ -1422,12 +1433,16 @@ async def sources(session, *, preview=False):
             # second phase included). No completion notice exists any more.
             launch = next((lg for lg in legacy_launches if lg["version"] == version), None)
             if launch is not None:
-                for post in (launch["pre_post"], launch["notes_post"],
-                             launch.get("chartered_post_0"), launch.get("chartered_post_1")):
-                    if post is not None:
-                        notices.append(post)
+                for notice in (launch["pre_post"], launch["notes_post"],
+                               launch.get("chartered_post_0"), launch.get("chartered_post_1")):
+                    if notice is not None:
+                        notices.append(notice)
             require(bool(notices), f"ef-{version}-notice-post")
-            history_programs[version] = {"post": post, "air": int(extract.fields["program_ts"]),
+            # The card's announcement post is the program TWEET itself — never a
+            # notice from the merge list (claim -5 held on 2026-12-04 when the
+            # notices loop's variable shadowed the tweet item: the live listing
+            # carries no second Chartered notice, so the card's post became None).
+            history_programs[version] = {"post": program_post, "air": int(extract.fields["program_ts"]),
                                          "version_name": name if tweet_name else "",
                                          "notices": notices}
 
