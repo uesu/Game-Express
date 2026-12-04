@@ -696,6 +696,47 @@ pages. A failed or ambiguous push requires checking the remote before any retry.
 remote state before any separately authorized restart. The tool cannot independently verify Discord,
 external writers, or an operator's attestation, and does not reconstruct missing ordinary state.
 
+#### Operational checklist: release a reviewed hold before deployment
+
+1. Pause the single cron-job.org dispatcher and every other live writer. Check for running,
+   queued or waiting monitor/catch-up/recovery jobs; a workflow appearing in Actions is not
+   itself an active writer. CI and dependency-update jobs do not send Discord messages, but
+   re-read the production head if any update lands during recovery.
+2. Preserve the failed run logs and held artifact. Compare its state and announcement seed
+   with the latest remote; reconcile ordinary and candidate delivery records with Discord.
+   No recorded send is not by itself proof of no send. Obtain the operator's destination
+   verification. Stop on any uncertain outcome; resolve in-flight candidate pages first.
+3. In the **production repository**, open **Candidate news recovery (attended)**, select
+   branch `main`, and enter these inputs (never reuse historical head/token values):
+
+   | Input | Value |
+   | --- | --- |
+   | `mode` | `release-monitor-hold` |
+   | `source` | `nte` (required by the form, ignored in this mode) |
+   | `article_id` | Exact current `candidate_news_monitor_hold` token |
+   | `signature` | Full current production `main` commit SHA |
+   | `writers_paused` | `true`, only after step 1 |
+   | `evidence_verified` | `true`, only after step 2 |
+   | `initialization_confirmation` | `RELEASE_SHARED_MONITOR_HOLD` |
+   | Other inputs | Leave defaults (`resolution=none`; page/message ID empty) |
+
+4. Wait for completion, then read the remote again. Confirm the release commit changes only
+   `state/state.json` and removes only the reviewed hold: preserve every other state field and
+   the announcement seed. A timeout/failure is not permission to dispatch again; inspect first.
+5. Merge the reviewed development fix only with passing exact-head CI. Verify **Sync to
+   Production** actually succeeds (not just dispatches), inspect the resulting production
+   commit and runtime/workflow protocol, and confirm state and seed were preserved. A held
+   state intentionally blocks sync; never bypass its guard. No-send recovery uses the installed
+   production runtime before sync; do not copy new recovery code into a held checkout piecemeal.
+6. Keep cron paused until separately authorizing one **new** monitor run (not a rerun of the
+   failed attempt). Verify its actual live step, remote state persistence, absence of a new hold,
+   and Discord outcomes. Then enable only the existing cron job and verify a scheduled completion.
+   A successful sync is deployment evidence, not live-delivery evidence.
+
+This is an attended exception procedure, not routine maintenance. Typed read-only source outages
+retry automatically with the generic availability fix; uncertain sends/saves and unknown failures
+must still stop. No permanent fix can safely guarantee that every future failure avoids a hold.
+
 The shared-file implementation includes monitor, catch-up and recovery integration. The compatible
 code is deployed, production state was migrated, and one live shared-mode monitor run completed
 and published state. **Live shared-mode failure recovery and a new candidate delivery remain
