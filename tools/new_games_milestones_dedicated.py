@@ -1513,9 +1513,14 @@ async def sources(session, *, preview=False):
         require(video_nte_live, "nte-video-bytes")
         # The feed's own static KV — the video's poster pair — feeds the
         # milestone card's second gallery (verified like every other read).
+        # The peebify artwork branch verifies the still's bytes against the
+        # feed's sha256, so the pair must be carried into the verification
+        # (claim -4 held here on 2026-12-04 when the sha was dropped: the
+        # branch rejects a sha-less call even on perfectly healthy live media).
         kv_nte = ""
         if (nte_launcher.valid_image(feed.get("image"), feed.get("image_sha256"))
-                and await _verify_launch_artwork(fetcher, str(feed["image"]), nte_clock)):
+                and await _verify_launch_artwork(fetcher, str(feed["image"]), nte_clock,
+                                                 expected_sha256=str(feed.get("image_sha256") or ""))):
             kv_nte = str(feed["image"])
         require(bool(kv_nte), "nte-feed-kv-live")
         # The official program-art pin: the fallback card's primary when the
