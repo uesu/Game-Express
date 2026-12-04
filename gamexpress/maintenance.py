@@ -407,8 +407,22 @@ def _nte_background_owner(record: dict, plans: dict, now: int) -> bool:
     return True
 
 
-def _zzz_background_observation(record: dict, entries: list[dict], now: int) -> bool:
+# Launcher background slots per HoYoPlay game. ZZZ's approved gates stay exactly
+# fastcdn; Genshin and Star Rail publish the same `backgrounds[]` slots through
+# both fastcdn and launcher-webstatic hosts (their 7.1/4.4 launch videos and key
+# art shipped on launcher-webstatic.hoyoverse.com, the 3.4/4.7 pairs on fastcdn).
+# The map is an allowlist: a slot on any other host is never observed.
+_HOYOPLAY_BACKGROUND_HOSTS = {
+    "zzz": ("fastcdn.hoyoverse.com",),
+    "genshin": ("fastcdn.hoyoverse.com", "launcher-webstatic.hoyoverse.com"),
+    "starrail": ("fastcdn.hoyoverse.com", "launcher-webstatic.hoyoverse.com"),
+}
+
+
+def _hoyoplay_background_observation(record: dict, entries: list[dict], now: int, *, key: str) -> bool:
     """Track the launcher snapshot; a newly appearing asset is not a phase declaration."""
+    hosts = _HOYOPLAY_BACKGROUND_HOSTS.get(key) or ("fastcdn.hoyoverse.com",)
+    slot = key + "_background"
     candidates = {}
     paired_images = {}
     for entry in entries:
@@ -418,7 +432,7 @@ def _zzz_background_observation(record: dict, entries: list[dict], now: int) -> 
         def allowed(url):
             try:
                 p = urlsplit(url)
-                return (p.scheme == "https" and p.hostname == "fastcdn.hoyoverse.com"
+                return (p.scheme == "https" and p.hostname in hosts
                         and not p.username and not p.password and p.port in (None, 443)
                         and bool(p.path) and not p.fragment)
             except (TypeError, ValueError):
@@ -434,26 +448,26 @@ def _zzz_background_observation(record: dict, entries: list[dict], now: int) -> 
             candidates[_canonical_url_locator(image)] = {"video": "", "image": image}
     if not candidates:
         return False  # unavailable responses do not replace a valid baseline
-    memo = record.get("zzz_background")
+    memo = record.get(slot)
     memo = memo if isinstance(memo, dict) else {}
     previous, seen = memo.get("last_seen"), memo.get("seen")
     if type(previous) is not int or not 0 < previous <= now or not isinstance(seen, list):
-        record["zzz_background"] = {"seen": list(candidates)[-100:], "last_seen": now, "image_tracking": True}
+        record[slot] = {"seen": list(candidates)[-100:], "last_seen": now, "image_tracking": True}
         return True
     known = {item for item in seen if isinstance(item, str)}
     # Older snapshots tracked only the video when an entry had both. Seed its
     # paired image once on migration rather than inventing a historical change.
     if not memo.get("image_tracking"):
         known.update(image for image, video in paired_images.items() if video in known)
-    new = [key for key in candidates if key not in known]
+    new = [locator for locator in candidates if locator not in known]
     combined = list(dict.fromkeys([*seen, *candidates]))[-100:]
     if new:
         # A feed may add several entries at once. Prefer a video over still art;
         # feed order breaks ties, without pretending it proves phase identity.
-        key = next((key for key in new if candidates[key]["video"]), new[0])
-        record["zzz_background"] = {**candidates[key], "locator": key, "first_seen": now,
-                                    "previous_seen": previous, "last_seen": now, "seen": combined,
-                                    "image_tracking": True}
+        locator = next((item for item in new if candidates[item]["video"]), new[0])
+        record[slot] = {**candidates[locator], "locator": locator, "first_seen": now,
+                        "previous_seen": previous, "last_seen": now, "seen": combined,
+                        "image_tracking": True}
         return True
     if now - previous >= 6 * 3600 or not memo.get("image_tracking"):
         memo["last_seen"] = now
@@ -461,6 +475,10 @@ def _zzz_background_observation(record: dict, entries: list[dict], now: int) -> 
         memo["image_tracking"] = True
         return True
     return False
+
+
+def _zzz_background_observation(record: dict, entries: list[dict], now: int) -> bool:
+    return _hoyoplay_background_observation(record, entries, now, key="zzz")
 
 
 def _endfield_background_observation(record: dict, background: dict | None, now: int) -> bool:
@@ -2005,12 +2023,13 @@ def _observed_background_version(game: Game, record: dict, plans: dict, now: int
             or first <= int(record.get("seeded_at") or 0)):
         return None
     video, image = memo.get("video") or "", memo.get("image") or ""
-    if game.key == "zzz":
+    hosts = _HOYOPLAY_BACKGROUND_HOSTS.get(game.key)
+    if hosts:
         identity = memo.get("locator") or ""
         try:
             p = urlsplit(video or image)
             if (not identity or identity != _canonical_url_locator(video or image) or p.scheme != "https"
-                    or p.hostname != "fastcdn.hoyoverse.com" or p.username or p.password
+                    or p.hostname not in hosts or p.username or p.password
                     or p.port not in (None, 443) or p.fragment):
                 return None
         except (TypeError, ValueError):
@@ -2048,7 +2067,7 @@ def _observed_background_version(game: Game, record: dict, plans: dict, now: int
     ver, plan = matches[0]
     if plan.get("maint_provenance") != "official" or plan.get("timing_hold"):
         return None
-    if game.key == "zzz" and version_key(ver) == (0, 0):
+    if hosts and version_key(ver) == (0, 0):
         return None
     if game.key == "endfield" and not (ver.startswith("name:") or ver.startswith("program:")):
         return None
@@ -2093,8 +2112,8 @@ async def _send_observed_background(ctx, game: Game, record: dict, plans: dict, 
     if image:
         try:
             parts = urlsplit(image)
-            host = "fastcdn.hoyoverse.com" if game.key == "zzz" else "gl-utils-public.hg-cdn.com"
-            if (parts.scheme != "https" or parts.hostname != host or parts.username or parts.password
+            hosts = _HOYOPLAY_BACKGROUND_HOSTS.get(game.key, ("gl-utils-public.hg-cdn.com",))
+            if (parts.scheme != "https" or parts.hostname not in hosts or parts.username or parts.password
                     or parts.port not in (None, 443) or parts.fragment
                     or not re.search(r"\.(?:png|jpe?g|webp)$", parts.path, re.I)):
                 image = ""
@@ -2944,9 +2963,10 @@ async def _run_game_maintenance(
                 endfield_art_cache = await launcher.gryphline_version_art(ctx.fetcher, ctx.now)
             return endfield_art_cache
 
-        if game.key == "zzz" and callable(getattr(ctx.fetcher, "get_json", None)):
+        if game.key in _HOYOPLAY_BACKGROUND_HOSTS and callable(getattr(ctx.fetcher, "get_json", None)):
             info = await get_basic_info()
-            changed = _zzz_background_observation(record, info.get(str(game.launcher.get("game_id") or "")) or [], ctx.now)
+            changed = _hoyoplay_background_observation(record, info.get(str(game.launcher.get("game_id") or "")) or [],
+                                                       ctx.now, key=game.key)
             if changed and not ephemeral:
                 ctx.state.save()
 
@@ -3416,7 +3436,7 @@ async def _run_game_maintenance(
             if game.key in ("zzz", "endfield"):
                 await _send_reviewed_phase2(ctx, game, ver, plan, vstate, hook, seeded_at=seeded_at,
                                             ephemeral=ephemeral, verified_cache=verified_cache)
-        if game.key == "zzz" or (game.key == "endfield" and isinstance(background, dict)):
+        if game.key in _HOYOPLAY_BACKGROUND_HOSTS or (game.key == "endfield" and isinstance(background, dict)):
             await _send_observed_background(ctx, game, record, plans, hook, ephemeral=ephemeral,
                                             verified_cache=verified_cache)
         if game.key == "endfield" and background is None and mirror_current:

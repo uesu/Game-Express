@@ -1147,7 +1147,10 @@ def test_media_window_24_hours_is_independent_of_timing_window_and_keeps_posted_
                     assert f"<t:{GI_PRE - 300}:f>" in _flat(payload)
                     assert entry["edit_count"] == 1 and not entry.get("timing_edit_count")
             else:
-                assert not ctx.webhook.edits and basic.await_count == 0
+                assert not ctx.webhook.edits and basic.await_count == 1
+                # Past the late-media window no media edit runs, but the launcher
+                # feed observation (the ZZZ contract, now shared) still reads the
+                # one memoized feed per run.
                 assert entry["media_tier"] == 4 and entry["media_url"] == program
 
     # A media-only update after 12 hours must not silently apply a newly changed
@@ -1189,7 +1192,10 @@ def test_media_window_after_twelve_hours_still_respects_failure_and_edit_caps():
             ctx.webhook = ScriptedWebhook([], [])
             with patch.object(launcher_mod, "hoyoplay_basic_info", new=AsyncMock(return_value=binfo)) as basic:
                 asyncio.run(maintenance.run(ctx))
-            assert not ctx.webhook.sends and not ctx.webhook.edits and basic.await_count == 0
+            assert not ctx.webhook.sends and not ctx.webhook.edits and basic.await_count == 1
+            # Caps exhausted: no media check, but the launcher feed observation
+            # (ZZZ contract, now shared with Genshin/Star Rail) still makes its
+            # single memoized feed read per run.
             assert entry["edit_attempts"] == attempts and entry["edit_count"] == edits
 
     # A failed edit must not lock in the candidate or change the displayed
@@ -2043,6 +2049,105 @@ def test_zzz_mid_update_launcher_changes_post_new_card_without_editing_first():
         assert record["versions"]["3.3"]["maintenance"]["media_url"] == old
         ctx.state = type(ctx.state).load(path)
         _run(ctx, {gid: [{"video": new, "background": new_image}]})
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
+
+
+def test_genshin_and_starrail_observed_background_mirror_zzz_gates():
+    """GI/HSR launcher slots observe exactly like ZZZ: the 7.1/4.4 evidence shipped
+    two videos + two key-art slots per patch (launcher-webstatic for GI, fastcdn for
+    HSR); a newly appearing slot becomes the candidate, host-allowlisted."""
+    first = 1800000000
+    base = "https://launcher-webstatic.hoyoverse.com/launcher-public/2026/09/20/"
+    entries = [{"video": base + "d9720c4e6c087c30e910f7122bc934a0_8476657960338814131.webm",
+                "background": base + "2b1df603ee285d77752e4da3ba649214_7621714787194604729.webp"},
+               {"video": base + "af043b4c660f9c590032512bf174decb_6323283114542041769.webm",
+                "background": base + "adfa7be24adc3fee7e914c9555435109_1438880597295581751.webp"}]
+    record = {}
+    assert maintenance._hoyoplay_background_observation(record, entries, first, key="genshin")  # seed
+    record.update(versions={"7.1": {"maintenance": {
+        "status": "posted", "media_url": entries[0]["video"]}}})
+    assert not maintenance._hoyoplay_background_observation(record, entries, first + 60, key="genshin")
+    # A slot on a non-allowlisted host is invisible to the observation.
+    off = "https://act.hoyoverse.com/launcher-public/2026/11/23/off.webp"
+    assert not maintenance._hoyoplay_background_observation(
+        record, entries + [{"background": off}], first + 120, key="genshin")
+    assert record["genshin_background"]["seen"]
+    assert all("act.hoyoverse.com" not in item for item in record["genshin_background"]["seen"])
+    # A newly appearing launcher slot inside the window is the candidate.
+    mid = base + "midpatch.webp"
+    assert maintenance._hoyoplay_background_observation(
+        record, entries + [{"background": mid}], first + 180, key="genshin")
+    assert record["genshin_background"]["image"] == mid
+    assert record["genshin_background"]["previous_seen"] == first  # 6h refresh: unchanged polls keep the baseline
+    # fastcdn slots are equally valid for Genshin, and ZZZ's alias is untouched.
+    fast = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/11/23/midpatch.webm"
+    assert maintenance._hoyoplay_background_observation(
+        record, entries + [{"video": fast}], first + 240, key="genshin")
+    assert record["genshin_background"]["video"] == fast
+
+    plans = {"7.1": {"maint_start_ts": first, "maint_provenance": "official"}}
+    game = GAMES["genshin"]
+    assert maintenance._observed_background_version(game, record, plans, first + 240)[0] == "7.1"
+    # The ZZZ window and baseline gates are inherited unchanged.
+    assert maintenance._observed_background_version(game, record, plans, first + 240 + 13 * 3600) is None
+    assert maintenance._observed_background_version(
+        game, record, {**plans, "7.2": {"maint_start_ts": first + 86400, "maint_provenance": "official"}},
+        first + 240) is None
+    # Other games keep their isolation.
+    assert maintenance._observed_background_version(GAMES["zzz"], record, plans, first + 240) is None
+    assert maintenance._observed_background_version(GAMES["wuwa"], record, plans, first + 240) is None
+    assert maintenance._observed_background_version(game, {}, plans, first + 240) is None
+
+    # Star Rail's 4.4 pairs live on fastcdn; a new video is the candidate.
+    hsr = "https://fastcdn.hoyoverse.com/static-resource-v2/2026/07/09/"
+    hsr_entries = [{"video": hsr + "704e2292d5d8e4b98dd9a5657c312af5_7867424687874029320.webm",
+                    "background": hsr + "01f2fa1d69ff36d88b890ddc80f921c9_3858427891423058198.webp"},
+                   {"video": hsr + "afba5bfdb3678ac02b6cd2705e44e8db_635706159057290737.webm",
+                    "background": hsr + "be766a06353b4076220b684a6b544da4_6406923187242513741.webp"}]
+    hsr_record = {}
+    assert maintenance._hoyoplay_background_observation(hsr_record, hsr_entries, first, key="starrail")
+    hsr_record.update(versions={"4.4": {"maintenance": {
+        "status": "posted", "media_url": hsr_entries[0]["video"]}}})
+    hsr_new = hsr + "phase2.webm"
+    assert maintenance._hoyoplay_background_observation(
+        hsr_record, hsr_entries + [{"video": hsr_new}], first + 60, key="starrail")
+    assert hsr_record["starrail_background"]["video"] == hsr_new
+    hsr_plans = {"4.4": {"maint_start_ts": first, "maint_provenance": "official"}}
+    assert maintenance._observed_background_version(GAMES["starrail"], hsr_record, hsr_plans, first + 60)[0] == "4.4"
+    # A launcher-webstatic slot is also a legal Star Rail candidate (both hosts allowed).
+    hsr_web = "https://launcher-webstatic.hoyoverse.com/launcher-public/2026/07/09/phase2.webm"
+    assert maintenance._hoyoplay_background_observation(
+        hsr_record, hsr_entries + [{"video": hsr_new}, {"video": hsr_web}], first + 120, key="starrail")
+    assert maintenance._observed_background_version(GAMES["starrail"], hsr_record, hsr_plans, first + 120)
+
+
+def test_genshin_mid_update_launcher_change_posts_silent_background_card():
+    """Full-runner wiring for Genshin: a mid-patch launcher slot posts the silent
+    `Phase 2 Dynamic Background` card without touching the delivered maintenance card."""
+    start, first = GI_START, GI_START + 20 * 86400
+    old = GI_VIDEO
+    new = "https://launcher-webstatic.hoyoverse.com/launcher-public/2026/11/23/midpatch.webm"
+    gid = GAMES["genshin"].launcher["game_id"]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        ctx = _gi_ctx(path, now=first)
+        record = ctx.state.maintenance_record("genshin")
+        record.update(seeded_at=start - 1000, versions={"7.2": {"maintenance": {
+            "status": "posted", "posted_at": start, "ts": start, "message_id": "old", "media_url": old,
+            "media_tier": 1}}})
+        ctx.fetcher = _Fetcher(available={old, new})
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "phase-two")])
+        _run(ctx, {gid: [{"video": old}]})     # baseline seeds; nothing posts
+        assert not ctx.webhook.sends and not ctx.webhook.edits
+        ctx.now += 60
+        _run(ctx, {gid: [{"video": new}]})
+        assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
+        assert _gallery_urls(ctx.webhook.sends[0]) == [new]
+        assert "Phase 2 Dynamic Background" in _flat(ctx.webhook.sends[0])
+        assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        assert record["versions"]["7.2"]["maintenance"]["media_url"] == old
+        ctx.state = type(ctx.state).load(path)
+        _run(ctx, {gid: [{"video": new}]})
         assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
 
 

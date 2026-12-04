@@ -1,0 +1,41 @@
+# Dev-only, read-only research probe. The Kuro launcher CDN refuses non-runner
+# environments, so this fetches the Wuthering Waves launcher chain from GitHub
+# runners and prints the live/pre versions plus the current launcher KV
+# (background video + artwork) with their metadata. No secrets, no Discord, no
+# state; dispatch manually from any branch carrying this file.
+name: Kuro launcher KV probe (dev-only)
+on:
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  kuro-kv-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Fetch the Kuro launcher chain and print the KV
+        run: |
+          python - <<'PY'
+          import asyncio, json, sys
+          sys.path.insert(0, '.')
+          import aiohttp
+          from gamexpress.http import Fetcher
+          from gamexpress.sources import kuro
+
+          async def main():
+              async with aiohttp.ClientSession(trust_env=False,
+                                               timeout=aiohttp.ClientTimeout(total=35)) as s:
+                  f = Fetcher(s)
+                  versions = await kuro.launcher_versions(f)
+                  print("VERSIONS:", json.dumps(versions, ensure_ascii=False))
+                  media = await kuro.launcher_media(f, versions)
+                  print("KV:", json.dumps(media, ensure_ascii=False, indent=1))
+
+          asyncio.run(main())
+          PY
