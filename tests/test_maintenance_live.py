@@ -1351,7 +1351,7 @@ def test_endfield_catalogue_later_phase2_is_silent_and_never_historical_backfill
                                                     seeded_at=observed - 3600, ephemeral=True, verified_cache={})
             assert len(ctx.webhook.sends) == 1
             payload = ctx.webhook.sends[0]
-            assert "AKE - 1.6" in _flat(payload) and "Phase 2 Dynamic Background" in _flat(payload)
+            assert "AKE - 1.6" in _flat(payload) and "Phase 2: Dynamic Background" in _flat(payload)
             assert payload["allowed_mentions"] == {"parse": []}
             assert _gallery_urls(payload) == [second_video] and not validate_payload(payload)
             assert record["phase2"]["status"] == "posted"
@@ -1592,15 +1592,24 @@ def test_endfield_launcher_art_silently_upgrades_the_same_card_after_publication
             self.queries += 1
             assert url == launcher_mod.GRYPHLINE_WEB_PROXY
             return self.response
-    with tempfile.TemporaryDirectory() as tmp:
+    # The run loop reads the real program pins; stub this launch's pin so the
+    # tier-4 fixture art is the pin (the banner art then upgrades it in place).
+    with patch.object(maintenance, "_program_pins",
+                      return_value={"endfield": {"Meeting You in the World o'Shrooms":
+                                                 {"image": fallback}}}), \
+            tempfile.TemporaryDirectory() as tmp:
         ctx = make_ctx(Path(tmp) / "state.json", now=start - 3600, ONLY="maintenance",
                        MAINTENANCE_GAMES="endfield", DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD=HOOK)
         ctx.games = [GAMES["endfield"]]
         ctx.items["endfield"] = []
         ctx.fetcher = Fetcher()
+        # No notice images on the plan: the card posts from the tier-4 program
+        # pin, so the later launcher banner art can upgrade it in place (the
+        # notice's own cover outranking the banner is covered by the ladder
+        # tests that carry notice images).
         ctx.state.schedule_records("endfield")[version] = {
             "status": "posted", "data": {"version": version, "maint_start_ts": start,
-                                          "maint_end_ts": start + 3600, "images": [fallback]},
+                                          "maint_end_ts": start + 3600},
             "prov": {"maint_start_ts": [50, 1], "maint_end_ts": [50, 1]}}
         asyncio.run(maintenance.run(ctx))
         ctx.now = start + 1
@@ -1801,7 +1810,7 @@ def test_nte_feed_change_silently_upgrades_card_and_rechecks_digest_after_restar
         rec = ctx.state.maintenance_record("nte")["versions"]["1.6"]
         assert not ctx.errors and not ctx.webhook.sends and len(ctx.webhook.edits) == 1
         mid, payload = ctx.webhook.edits[0]
-        assert mid == "maint" and _gallery_urls(payload) == [base + b[:8]]
+        assert mid == "maint" and _gallery_urls(payload) == [base + b[:8], fallback]
         assert payload["allowed_mentions"] == {"parse": []}
         assert "version unconfirmed" in _flat(payload) and rec["maintenance"]["media_inferred"]
         assert rec["launch_media"]["video_meta"]["hash"] == b and ctx.fetcher.verified == [(base + b[:8], b)]
@@ -2583,9 +2592,12 @@ def test_endfield_mirror_midversion_change_uses_verified_baseline_and_no_replay(
         asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], record, plans, HOOK,
             ephemeral=False, verified_cache={}, mirror=True))
         assert len(ctx.webhook.sends) == 1 and not ctx.webhook.edits
-        assert "Dynamic Background Updated" in _flat(ctx.webhook.sends[0])
+        # The mid-version change inside the owning window with a locked phase-1
+        # video is the version's second phase: the numbered Phase 2 card.
+        assert "Phase 2: Dynamic Background" in _flat(ctx.webhook.sends[0])
         assert _gallery_urls(ctx.webhook.sends[0]) == [base + new[:8]]
         assert ctx.webhook.sends[0]["allowed_mentions"] == {"parse": []}
+        assert record["versions"][version]["phase2"]["status"] == "posted"
         asyncio.run(maintenance._send_observed_background(ctx, GAMES["endfield"], record, plans, HOOK,
             ephemeral=False, verified_cache={}, mirror=True))
         assert len(ctx.webhook.sends) == 1
@@ -2633,7 +2645,7 @@ def test_endfield_mirror_real_runner_outage_hash_failure_and_peer_replay():
             ctx.fetcher.digest = b
             asyncio.run(maintenance.run(ctx))
             assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == [base + b[:8]]
-            assert "Phase 2" not in _flat(ctx.webhook.sends[0])
+            assert "Phase 2" in _flat(ctx.webhook.sends[0])
             ctx.state = type(ctx.state).load(path)
             asyncio.run(maintenance.run(ctx))
             assert len(ctx.webhook.sends) == 1

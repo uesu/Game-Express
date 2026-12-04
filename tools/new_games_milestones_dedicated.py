@@ -3,17 +3,23 @@
 Every milestone card must carry real, live-verified media while a source has
 content, and fall through the documented tier chain when a higher tier is
 unreachable — never a media-less card while any source still has one. The
-official launch notices, the GRYPHLINE launcher banner art, the operator-reviewed
-archive launch videos, the live Peebify NTE feed (full-file SHA-256 at selection),
-the notice article images, and the official NTE completion detail are fetched and
-verified live in preflight. Milestone clocks, prior feed states, and isolated
-state are simulated; fallback scenarios mark exactly the reviewed videos dead so
-the documented lower tier (launcher KV static / notice article image) is proven
-with every other read still real. The Endfield in-place Servers Live promotion is
-proved with the publisher's own real completion notice: 1.7's if the publisher
-has published one, otherwise 1.6's real notice; the 1.7 scenario always also
-asserts the reality-honest scheduled-end behaviour. Requires a fresh permanent
-main-only claim.
+official launch notices, the official program-art pins, the operator-reviewed
+archive launch videos, the live Peebify NTE feed (full-file SHA-256 at
+selection), and the official NTE completion detail are fetched and verified
+live in preflight. Milestone clocks, prior feed states, and isolated state are
+simulated; fallback scenarios mark exactly the reviewed videos dead so the
+documented lower tier (program art + notice article image) is proven with every
+other read still real. The publisher has hard-deleted every Endfield historical
+Version Update Completion Notice (verified across the live listing, the
+launcher bulletin archive and the web archives), so the 1.6/1.5 ladders run on
+their real listed pre-download/notes/Chartered notices and end at their silent
+Maintenance Started card (1.6 additionally delivers its operator-reviewed
+phase-two clip as the "[AKE - 1.6] Phase 2: Dynamic Background" card), while
+1.7's Servers Live delivers from the operator-reviewed reopening authorization
+in the catalog. The NTE two-window cycle runs Phase 1 (program art + article
+cover galleries, the silent in-place video+KV upgrade when the feed changes,
+Phase 1 Servers Live on the official completion post) and the mid-patch Phase 2
+machinery with its numbered label. Requires a fresh permanent main-only claim.
 """
 from __future__ import annotations
 
@@ -53,7 +59,8 @@ PROFILE = "new-games-milestones-dedicated"
 # pre-correction 4-card model, and the -2 claim was burned the same day by the
 # dateless-phase2-notice hold (a held claim blocks for ever, by design). Each
 # profile name runs this same tool; every claim key is single-use.
-CLAIM_PROFILES = (PROFILE, "new-games-milestones-dedicated-2", "new-games-milestones-dedicated-3")
+CLAIM_PROFILES = (PROFILE, "new-games-milestones-dedicated-2", "new-games-milestones-dedicated-3",
+                  "new-games-milestones-dedicated-4")
 NOTE = ("🧪 MILESTONE MEDIA TEST — real publisher/launcher media verified this run; "
         "simulated observation/clock and isolated state")
 END_NAME = "Meeting You in the World o'Shrooms"
@@ -562,15 +569,25 @@ def _flat_or_empty(marked):
     return json.dumps(marked, ensure_ascii=False)
 
 
-def script_endfield(version, video, lower, expect_video, promote):
+def script_endfield(version, video, lower, expect_video, promote, *, phase2=None,
+                    correct_end=None):
     """Ordered milestone script for one Endfield launch: preload, maintenance,
     optional in-place video upgrade, then Servers Live as its own message on the
-    publisher's own completion notice. There is no Scheduled Maintenance End
-    card: the Maintenance Started card already carries the scheduled end time,
-    so a separate filler card would only duplicate it (operator-directed)."""
+    publisher's own completion evidence (an official notice, or the operator's
+    reviewed reopening authorization when the publisher published none). There
+    is no Scheduled Maintenance End card: the Maintenance Started card already
+    carries the scheduled end time, so a separate filler card would only
+    duplicate it (operator-directed). The reviewed or observed second launcher
+    clip posts its own "[AKE - <v>] Phase 2: Dynamic Background" card after the
+    ladder. The End-Time correction edit fires only when the actual reopening
+    differs from the scheduled end."""
     def lower_media(marked, _flat):
         urls = _media_urls(marked)
         return bool(urls) and urls <= lower | {video} and video not in urls
+
+    def video_media(marked, _flat):
+        urls = _media_urls(marked)
+        return video in urls and urls <= {video, *lower}
 
     steps = [
         ("endfield", version, "send", "Pre-Load Started", "", lower_media),
@@ -578,38 +595,60 @@ def script_endfield(version, video, lower, expect_video, promote):
     ]
     if expect_video:
         steps.append(("endfield", version, "edit", "Maintenance Started", "Maintenance Started",
-                      lambda m, _f: _media_urls(m) == {video}))
+                      video_media))
+    if phase2:
+        steps.append(("endfield", version, "send", "Phase 2: Dynamic Background", "",
+                      lambda m, _f: _media_urls(m) == {phase2}))
     if promote:
         steps.append(("endfield", version, "send", "Servers Live", "",
-                      (lambda m, _f: _media_urls(m) == {video}) if expect_video else
-                      (lambda m, _f: (lambda u: bool(u) and u <= lower and video not in u)(_media_urls(m)))))
+                      video_media if expect_video else lower_media))
         # The useful part of the retired Scheduled Maintenance End card,
         # transferred: right after Servers Live posts, the Maintenance Started
-        # card's End Time is corrected in place to the actual reopening moment.
-        steps.append(("endfield", version, "edit", "Maintenance Started", "Maintenance Started",
-                      lambda m, _f: "End Time" in _flat_or_empty(m)))
+        # card's End Time is corrected in place to the actual reopening moment
+        # — skipped when the reviewed reopening IS the scheduled end.
+        if correct_end is None or correct_end:
+            steps.append(("endfield", version, "edit", "Maintenance Started", "Maintenance Started",
+                          lambda m, _f: "End Time" in _flat_or_empty(m)))
     return steps
 
 
-def script_nte(video, lower, expect_video):
+def script_nte(video, lower, expect_video, *, program_art=None, kv=None, late_upgrade=False):
     """Ordered milestone script for NTE 1.5: the Phase 1 maintenance card, then
     Servers Live as its own message on the publisher's completion post. NTE has
-    no pre-install stage by design, and no Scheduled Maintenance End filler."""
-    def lower_media(marked, _flat):
+    no pre-install stage by design, and no Scheduled Maintenance End filler.
+    The Phase 1 card carries the approved two-gallery ladder: the feed video
+    with its own static KV image when the feed changed, otherwise the official
+    program art with the notice's article cover. A feed change after the card
+    posted upgrades it in place — program art → video, article cover → KV —
+    while the late-media window is open (the operator's scenario 3)."""
+    def fallback_media(marked, _flat):
         urls = _media_urls(marked)
-        return bool(urls) and urls <= lower | {video} and video not in urls
+        allowed = {u for u in (program_art, *lower) if u}
+        return bool(urls) and urls <= allowed and video not in urls and kv not in urls
 
-    return [("nte", NTE_VERSION, "send", "Phase 1: Maintenance Started", "",
-             (lambda m, _f: _media_urls(m) == {video}) if expect_video else lower_media),
-            ("nte", NTE_VERSION, "send", "Servers Live", "",
-             (lambda m, _f: _media_urls(m) == {video}) if expect_video else lower_media)]
+    def video_media(marked, _flat):
+        urls = _media_urls(marked)
+        allowed = {u for u in (video, kv, program_art, *lower) if u}
+        return video in urls and urls <= allowed
+
+    steps = [("nte", NTE_VERSION, "send", "Phase 1: Maintenance Started", "",
+              video_media if expect_video else fallback_media)]
+    if late_upgrade:
+        steps.append(("nte", NTE_VERSION, "edit", "Phase 1: Maintenance Started", "Phase 1: Maintenance Started",
+                      video_media))
+    steps.append(("nte", NTE_VERSION, "send", "Phase 1: Servers Live", "",
+                  video_media if expect_video else fallback_media))
+    return steps
 
 
-async def _run_endfield(boundary, fetcher, version, post, completion, video, lower, expect_video, promote):
+async def _run_endfield(boundary, fetcher, version, post, completion, video, lower, expect_video, promote,
+                        *, notes_post=None, phase2=None, phase2_clock=None, correct_end=None):
     games = load_games()
     settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "endfield",
                               "DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD": ROUTES["endfield"]})
-    probe = maintenance.resolve_version_plans(games["endfield"], {}, [post], {}, {},
+    items = [post] + ([notes_post] if notes_post is not None else [])
+    probe = maintenance.resolve_version_plans(games["endfield"], {}, items, {},
+                                              load_overrides().get("endfield") or {},
                                               post.published_ts + 4 * 86400)
     ver_key = next((k for k, p in probe.items() if k.startswith("name:") and p.get("maint_start_ts")), None)
     require(ver_key and ver_key.startswith("name:") and probe[ver_key].get("maint_start_ts"), "ef-ver-key")
@@ -617,7 +656,16 @@ async def _run_endfield(boundary, fetcher, version, post, completion, video, low
     end = start + 21600
     require(int(probe[ver_key].get("maint_end_ts") or 0) == end, "ef-window-6h-run")
     if promote:
-        require(completion is not None, "ef-promotion-needs-completion")
+        # Servers Live evidence: the publisher's own completion notice when one
+        # exists, otherwise the operator-reviewed reopening authorization in
+        # the catalog (the publisher hard-deleted the notice family).
+        require(completion is not None or bool(probe[ver_key].get("live_ts")),
+                "ef-promotion-needs-evidence")
+        if completion is None:
+            require(probe[ver_key].get("live_provenance") == "override"
+                    and probe[ver_key].get("live_source") == "reviewed operator authorization",
+                    "ef-override-live-provenance")
+            require(int(probe[ver_key]["live_ts"]) == end, "ef-override-live-at-scheduled-end")
     with tempfile.TemporaryDirectory(prefix="endfield-milestones-") as tmp:
         path = Path(tmp) / "state.json"
 
@@ -635,18 +683,19 @@ async def _run_endfield(boundary, fetcher, version, post, completion, video, low
         observe = max(post.published_ts + 60, start - 36 * 3600)
         require(observe < start, "ef-observe-before-start")
         await step(observe - 60, [])
-        await step(observe, [post])           # Pre-Load Started (lower tier)
-        await step(observe + 60, [post])
-        await step(start + 60, [post])        # Maintenance Started (lower tier)
+        await step(observe, items)            # Pre-Load Started (lower tier)
+        await step(observe + 60, items)
+        await step(start + 60, items)         # Maintenance Started (lower tier)
         if expect_video:
             # The reviewed archive clip was recorded just after maintenance
             # started: the late-media window upgrades the card in place to it.
-            await step(start + 1500, [post])
+            await step(start + 1500, items)
         before = boundary.attempts
         if promote:
-            # Official completion evidence: Servers Live posts as its own message
-            # (no Scheduled Maintenance End filler exists to promote in place).
-            ctx = await step(end + 1260, [post, completion])
+            # Official completion evidence — or the operator-reviewed reopening
+            # authorization — posts Servers Live as its own message (no
+            # Scheduled Maintenance End filler exists to promote in place).
+            ctx = await step(end + 1260, items + ([completion] if completion is not None else []))
             record = ctx.state.maintenance_record("endfield")["versions"][ver_key]
             require(record["live"]["status"] == "posted", "ef-live-posted")
             if expect_video:
@@ -657,23 +706,65 @@ async def _run_endfield(boundary, fetcher, version, post, completion, video, low
                 require(record["live"]["media_url"] in lower and record["live"]["media_tier"] in (2, 3, 4),
                         "ef-live-lower-tier")
         else:
-            # Reality today: the publisher has published no completion notice for
-            # this launch. The ladder ends at the silent Maintenance Started card;
-            # nothing else is ever sent or fabricated.
-            ctx = await step(end + 1260, [post])
+            # Reality for the historical launches: the publisher has deleted
+            # every completion notice. The ladder ends at the silent
+            # Maintenance Started card; nothing else is ever sent or fabricated.
+            ctx = await step(end + 1260, items)
             record = ctx.state.maintenance_record("endfield")["versions"][ver_key]
             require(not record.get("live"), "ef-no-live-without-evidence")
             require(boundary.attempts == before, "ef-no-extra-cards")
-    require(boundary.attempts == len(script_endfield(version, video, lower, expect_video, promote)),
+        if phase2:
+            # The operator-reviewed second launcher clip posts its own card
+            # inside its own observation window (simulated clock): the
+            # override-driven reviewed phase-two path, not a feed guess.
+            require(bool(phase2_clock), "ef-phase2-clock")
+            ctx = await step(phase2_clock, items)
+            record = ctx.state.maintenance_record("endfield")["versions"][ver_key]
+            require((record.get("phase2") or {}).get("status") == "posted", "ef-phase2-posted")
+    require(boundary.attempts == len(script_endfield(version, video, lower, expect_video, promote,
+                                                     phase2=phase2, correct_end=correct_end)),
             "ef-script-complete")
 
 
-async def run_endfield(boundary, fetcher, version, post, completion, video, lower, expect_video, promote):
+async def run_endfield(boundary, fetcher, version, post, completion, video, lower, expect_video, promote,
+                       **kwargs):
     with stage(f"endfield-{version}-video={expect_video}-promote={promote}"):
-        await _run_endfield(boundary, fetcher, version, post, completion, video, lower, expect_video, promote)
+        await _run_endfield(boundary, fetcher, version, post, completion, video, lower, expect_video, promote,
+                            **kwargs)
 
 
-async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=None, evidence=()):
+class DeferredSourceFetcher(Fetcher):
+    """Real-session fetcher holding two sources back until `release()`.
+
+    The Peebify feed read returns nothing and the reviewed override video
+    verifies false — every other read stays live, so the maintenance card is
+    selected from the documented lower tier (program art + article cover) for
+    real. After `release()` both sources answer live again: the feed change
+    binds to the launch and the late-media window upgrades the card in place
+    (program art → feed video, article cover → feed KV). Never released, this
+    is exactly the "no edit for now on that, only" scenario on live sources.
+    """
+
+    def __init__(self, session):
+        super().__init__(session)
+        self.released = False
+
+    def release(self):
+        self.released = True
+
+    async def get_json(self, url, **kwargs):
+        if not self.released and getattr(nte_launcher, "NTE_FEED", "") and url == nte_launcher.NTE_FEED:
+            return None
+        return await super().get_json(url, **kwargs)
+
+    async def verify_reviewed_nte_video(self, url):
+        if not self.released:
+            return False
+        return await super().verify_reviewed_nte_video(url)
+
+
+async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=None, evidence=(),
+                   program_art=None, kv=None, pre_change_fetcher=None, late_upgrade=False):
     games = load_games()
     settings = load_settings({"ONLY": "maintenance", "MAINTENANCE_GAMES": "nte",
                               "DISCORD_WEBHOOK_MAINTENANCE_NTE": ROUTES["nte"]})
@@ -697,9 +788,9 @@ async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=No
                 "nte-prior-feed-seeded")
         state.save()
 
-        async def step(clock, items=(), discover=False):
+        async def step(clock, items=(), discover=False, feed_fetcher=None):
             ctx = Ctx(settings=settings, games=[games["nte"]], state=State.load(path),
-                      fetcher=fetcher, webhook=boundary, x=x, code_sources=None, now=clock,
+                      fetcher=feed_fetcher or fetcher, webhook=boundary, x=x, code_sources=None, now=clock,
                       overrides=load_overrides(), versions={"nte": {}}, items={"nte": list(items)})
             if discover:
                 if x is not None:
@@ -712,29 +803,42 @@ async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=No
             ctx.state.save()
             return ctx
 
-        # The run observes the real live feed change and associates it with the
-        # launch; the fresh wallpaper is the tier-1 media candidate.
-        ctx = await step(start - 3600, [post])
-        require(ctx.state.maintenance_record("nte")["nte_background"]["owner"] == NTE_VERSION, "nte-feed-owner")
-        ctx.state.save()
-        await step(start + 60, [post])         # Maintenance Started (real feed video / fallback image)
+        # The launch observes the launcher feed — live, or held back by the
+        # deferred session — and a fresh change binds to the one official
+        # launch in the window; the fresh wallpaper becomes the tier-1
+        # candidate.
+        ctx = await step(start - 3600, [post], feed_fetcher=pre_change_fetcher)
+        if pre_change_fetcher is None:
+            require(ctx.state.maintenance_record("nte")["nte_background"]["owner"] == NTE_VERSION,
+                    "nte-feed-owner")
+        await step(start + 60, [post], feed_fetcher=pre_change_fetcher)
         # Official completion evidence posts Servers Live as its own message —
         # never a fabricated claim — and it must carry the same real media.
-        ctx = await step(start + 12 * 3600, [post], discover=True)
+        if late_upgrade:
+            # The held sources land after the card: the late-media window
+            # upgrades the card in place (program art → feed video, article
+            # cover → feed KV) — the only edit the ladder ever makes.
+            if hasattr(pre_change_fetcher, "release"):
+                pre_change_fetcher.release()
+            await step(start + 2 * 3600, [post])
+        ctx = await step(start + 12 * 3600, [post], discover=True,
+                         feed_fetcher=None if late_upgrade else pre_change_fetcher)
         record = ctx.state.maintenance_record("nte")["versions"][NTE_VERSION]
         require(record["live"]["status"] == "posted", "nte-live-posted")
-        if expect_video:
+        if expect_video or late_upgrade:
             require((record.get("launch_media") or {}).get("video") == video, "nte-launch-video")
             require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video, "nte-live-media-tier1")
         else:
             require(not (record.get("launch_media") or {}).get("video"), "nte-no-video-in-fallback")
             require(record["live"]["media_url"] in images and record["live"]["media_tier"] == 4, "nte-live-lower-tier")
-    require(boundary.attempts == len(script_nte(video, images, expect_video)), "nte-script-complete")
+    require(boundary.attempts == len(script_nte(video, images, expect_video,
+                                                program_art=program_art, kv=kv, late_upgrade=late_upgrade)),
+            "nte-script-complete")
 
 
-async def run_nte(boundary, fetcher, post, video, images, expect_video, *, x=None, evidence=()):
+async def run_nte(boundary, fetcher, post, video, images, expect_video, *, x=None, evidence=(), **kwargs):
     with stage(f"nte-run-video={expect_video}"):
-        await _run_nte(boundary, fetcher, post, video, images, expect_video, x=x, evidence=evidence)
+        await _run_nte(boundary, fetcher, post, video, images, expect_video, x=x, evidence=evidence, **kwargs)
 
 
 class Phase2Boundary:
@@ -905,8 +1009,13 @@ async def run_nte_two_windows(boundary_factory, fetcher, data, *, live=False):
     require(p2_start > end and 0 < p2_end - p2_start <= 24 * 3600, "p2-window-order")
     with stage("nte-two-windows"):
         video = data_video if not live else data["video_nte"]
-        images = data_images if not live else data["nte_images"]
-        boundary = boundary_factory(script_nte(video, images, bool(data.get("video_nte_live")) if live else True))
+        images = set(data_images if not live else data["nte_images"])
+        program_art = data.get("program_art_nte") if live else None
+        kv = data.get("kv_nte") if live else None
+        expect_video = bool(data.get("video_nte_live")) if live else True
+        media_pool = {u for u in (video, kv, program_art, *images) if u}
+        boundary = boundary_factory(script_nte(video, images, expect_video,
+                                               program_art=program_art, kv=kv))
         with tempfile.TemporaryDirectory(prefix="nte-two-windows-") as tmp:
             path = Path(tmp) / "state.json"
             state = State.load(path)
@@ -934,13 +1043,26 @@ async def run_nte_two_windows(boundary_factory, fetcher, data, *, live=False):
                 return ctx
 
             # Phase 1: the launch ladder, exactly as the single-window scenario.
+            # The run observes the real feed change and associates it with the
+            # launch; the fresh wallpaper is the tier-1 media candidate.
             ctx = await step(start - 3600, [post])
-            require(ctx.state.maintenance_record("nte")["nte_background"]["owner"] == NTE_VERSION,
-                    "p2-feed-owner")
+            if expect_video:
+                require(ctx.state.maintenance_record("nte")["nte_background"]["owner"] == NTE_VERSION,
+                        "p2-feed-owner")
             await step(start + 60, [post])          # Phase 1 card
             ctx = await step(start + 12 * 3600, [post], discover=True)
             record = ctx.state.maintenance_record("nte")["versions"][NTE_VERSION]
             require(record["live"]["status"] == "posted", "p2-phase1-live")
+            if expect_video:
+                require((record.get("launch_media") or {}).get("video") == video, "p2-phase1-video")
+                require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video,
+                        "p2-phase1-tier1")
+            else:
+                # The launcher feed really did not change inside the window: the
+                # card carries the documented lower tier for real.
+                require(not (record.get("launch_media") or {}).get("video"), "p2-phase1-no-video")
+                require(record["live"]["media_url"] in media_pool and record["live"]["media_tier"] in (2, 4),
+                        "p2-phase1-lower-tier")
 
             # Phase 2: the mid-patch window through the standalone machinery.
             # The version's schedule record exists (the launch was delivered to
@@ -950,7 +1072,7 @@ async def run_nte_two_windows(boundary_factory, fetcher, data, *, live=False):
             state.data.setdefault("schedule", {}).setdefault("nte", {})[NTE_VERSION] = {"data": {}, "prov": {}}
             state.save()
             phase2 = Phase2Boundary(boundary.request, boundary.edit_cb,
-                                    {video, *images, *(phase2_notice.images or [])})
+                                    media_pool | set(phase2_notice.images or []))
             await step(p2_start - 600, [post, phase2_notice], webhook=phase2)   # observed, not posted
             await step(p2_start + 60, [post, phase2_notice], webhook=phase2)    # card
             await step(p2_start + 120, [post, phase2_notice], webhook=phase2)   # in-place label if pending
@@ -983,6 +1105,37 @@ async def run_nte_two_windows(boundary_factory, fetcher, data, *, live=False):
           flush=True)
 
 
+async def run_nte_feature4(boundary_factory, fetcher, data):
+    """The two feature-4 scenarios on their own state, both on the real sources.
+
+    "No edit for now on that, only": the launcher feed has not changed and the
+    reviewed override clip is unreachable at the card, so the Phase 1 card
+    carries the documented lower tier for real — the official program art with
+    the notice's article cover as its second gallery — and nothing is ever
+    edited in place. The second scenario releases the same two sources after
+    the card: the feed change binds to the launch and the late-media window
+    upgrades the card in place (program art → feed video, article cover → feed
+    KV), the only edit the milestone ladder ever makes.
+    """
+    post = data["nte_post"]
+    video, images = data["video_nte"], set(data["nte_images"])
+    program_art, kv = data.get("program_art_nte"), data.get("kv_nte")
+    with stage("nte-feature4-no-feed-change"):
+        boundary = boundary_factory(script_nte(video, images, False, program_art=program_art, kv=kv))
+        deferred = DeferredSourceFetcher(fetcher.session)
+        await _run_nte(boundary, fetcher, post, video, images, False,
+                       program_art=program_art, kv=kv, pre_change_fetcher=deferred)
+    with stage("nte-feature4-late-feed-change"):
+        boundary = boundary_factory(script_nte(video, images, False, program_art=program_art, kv=kv,
+                                               late_upgrade=True))
+        deferred = DeferredSourceFetcher(fetcher.session)
+        await _run_nte(boundary, fetcher, post, video, images, False,
+                       program_art=program_art, kv=kv, pre_change_fetcher=deferred,
+                       late_upgrade=True)
+    print("::notice title=Milestone media preflight::NTE feature-4 scenarios complete — the "
+          "no-feed-change fallback card and the in-place late upgrade verified", flush=True)
+
+
 async def sources(session, *, preview=False):
     fetcher = Fetcher(session)
     games = load_games()
@@ -1009,36 +1162,28 @@ async def sources(session, *, preview=False):
         require(END_NOTICE_ID in ends and NTE_NOTICE_ID in ntes, "notice-ids-in-listing")
         completion_row = next((r for r in end_rows if END_NAME in str(r.get("title") or "")
                                and "Version Update Completion Notice" in str(r.get("title") or "")), None)
-        # The feature-4 matrix covers the three launches the publisher's listing
-        # still carries complete notice pairs for - the current launch (1.7) and
-        # the two newest historical ones (1.6, 1.5). Each historical launch is
-        # resolved by title from the live listing and versioned through
-        # reviewed_display_versions; none of it is hardcoded.
-        done_re = re.compile(r"^\[([^\]]+)\] Version Update Completion Notice$")
-        legacy_candidates = []
-        for row in end_rows:
-            match = done_re.match(str(row.get("title") or ""))
-            if not match:
-                continue
-            name = match.group(1)
-            if name == END_NAME:
-                continue
+        # The feature-4 matrix covers the three launches the reviewed registry
+        # names — the current launch (1.7) and the two newest historical ones
+        # (1.6, 1.5), each resolved BY NAME from the live listing through
+        # reviewed_display_versions (the name is the patch's identity; nothing
+        # is hardcoded per run). The publisher has hard-deleted every
+        # historical Version Update Completion Notice — verified 2026-11-27
+        # across the live listing, the launcher bulletin archive and the web
+        # archives — so the historical ladders end at their silent Maintenance
+        # Started card (the reality-honest shape) and never fabricate a
+        # completion claim.
+        ef_names = {}
+        for nm, ver in (games["endfield"].reviewed_display_versions or {}).items():
+            ef_names.setdefault(str(ver), nm)
+        legacy_launches = []
+        for ver in ("1.6", "1.5"):
+            name = ef_names.get(ver, "")
             pre = next((r for r in end_rows
-                        if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"), None)
-            if pre is not None:
-                version = str(games["endfield"].reviewed_display_versions.get(name) or "")
-                if version:
-                    legacy_candidates.append((str(row.get("date") or ""), version, name, pre, row))
-        legacy_candidates.sort(reverse=True)
-        legacy_launches = [{"version": version, "name": name, "pre": pre, "done": done}
-                           for _date, version, name, pre, done in legacy_candidates[:2]]
-        if not legacy_launches:
-            # The publisher's listing carries no historical notice pair: those
-            # ladders are skipped loudly this run and validated automatically
-            # when the next completion notice lands.
-            print("::notice title=Milestone media preflight::no historical Endfield notice pair is "
-                  "listed; the 1.6/1.5 ladders are validated on NTE's real evidence this run and "
-                  "resume when the listing carries them again", flush=True)
+                        if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"), None) if name else None
+            notes = next((r for r in end_rows
+                          if str(r.get("title") or "") == f"[{name}] Version Update Notes"), None) if name else None
+            require(pre is not None and notes is not None, f"legacy-name-rows-{ver}")
+            legacy_launches.append({"version": ver, "name": name, "pre": pre, "notes": notes})
         with stage("articles"):
             notes_row = ends.get(END_NOTES_ID)
             require(notes_row is not None, "ef-notes-row-in-listing")
@@ -1051,7 +1196,7 @@ async def sources(session, *, preview=False):
                 fetches["end_completion"] = endfield.news_article(fetcher, games["endfield"], completion_row)
             for i, launch in enumerate(legacy_launches):
                 fetches[f"legacy_pre_{i}"] = endfield.news_article(fetcher, games["endfield"], launch["pre"])
-                fetches[f"legacy_done_{i}"] = endfield.news_article(fetcher, games["endfield"], launch["done"])
+                fetches[f"legacy_notes_{i}"] = endfield.news_article(fetcher, games["endfield"], launch["notes"])
             keys = list(fetches)
             results = await asyncio.gather(*(fetches[k] for k in keys))
             raw = dict(zip(keys, results, strict=True))
@@ -1063,22 +1208,70 @@ async def sources(session, *, preview=False):
         completion = new_schedule._normalize(raw["end_completion"]) if completion_row is not None else None
         for i, launch in enumerate(legacy_launches):
             launch["pre_post"] = new_schedule._normalize(raw[f"legacy_pre_{i}"])
-            launch["done_post"] = new_schedule._normalize(raw[f"legacy_done_{i}"])
+            launch["notes_post"] = new_schedule._normalize(raw[f"legacy_notes_{i}"])
         require(end_post is not None and nte_post is not None and notes_post is not None,
                 "normalized-posts")
         if completion_row is not None:
             require(completion is not None, "normalized-completion")
         for i, launch in enumerate(legacy_launches):
-            require(launch["pre_post"] is not None and launch["done_post"] is not None,
+            require(launch["pre_post"] is not None and launch["notes_post"] is not None,
                     f"normalized-legacy-posts-{i}")
+        # Each historical launch's mid-version Chartered notices, resolved from
+        # the version's own Update Notes sections (the numbered "1. [Name]
+        # Chartered Headhunting" lines) to the live listing rows by exact
+        # title. The gold-standard card's Second Chartered row comes from the
+        # date-anchored mid-version notice itself, never from a guess.
+        chartered_fetches = {}
+        for i, launch in enumerate(legacy_launches):
+            names = []
+            for match in schedule._ENDFIELD_SECTION.finditer(launch["notes_post"].text or ""):
+                banner_name, family = match.group(1).strip(), match.group(2).lower()
+                if family.startswith("chartered") and banner_name not in names:
+                    names.append(banner_name)
+            require(bool(names), f"legacy-chartered-names-{i}")
+            if launch["version"] == "1.6":
+                # 1.6 really ran two Chartered banners (Rejuvenation at launch,
+                # The Hearth Fire Beckons the Starry Flow mid-version — the
+                # date-anchored second phase); 1.5's second banner is a
+                # RE-Factor issue, so its card honestly carries one Chartered
+                # row. The row count must match the publisher's own sections.
+                require(len(names) == 2, "legacy-1.6-two-chartered")
+            launch["chartered"] = []
+            for banner_name in names[:2]:
+                row = next((r for r in end_rows
+                            if str(r.get("title") or "").strip() == f"[{banner_name}] Chartered Headhunting"), None)
+                require(row is not None, f"legacy-chartered-row-{i}")
+                launch["chartered"].append(row)
+                chartered_fetches[f"legacy_chartered_{i}_{len(launch['chartered']) - 1}"] = \
+                    endfield.news_article(fetcher, games["endfield"], row)
+        if chartered_fetches:
+            ckeys = list(chartered_fetches)
+            cresults = await asyncio.gather(*(chartered_fetches[k] for k in ckeys))
+            craw = dict(zip(ckeys, cresults, strict=True))
+            for key, article in craw.items():
+                index = int(key.rsplit("_", 1)[1])
+                launch_index = int(key.split("_")[2])
+                launch = legacy_launches[launch_index]
+                launch[f"chartered_post_{index}"] = new_schedule._normalize(article)
+                require(launch[f"chartered_post_{index}"] is not None,
+                        f"normalized-legacy-chartered-{launch_index}-{index}")
 
     with stage("planner-plans"):
-        probe = maintenance.resolve_version_plans(games["endfield"], {}, [end_post], {}, {},
+        probe = maintenance.resolve_version_plans(games["endfield"], {}, [end_post, notes_post], {},
+                                                  load_overrides().get("endfield") or {},
                                                   end_post.published_ts + 6 * 86400)
         plan = next((p for p in probe.values() if p.get("maint_start_ts")), None)
         require(plan is not None and plan.get("maint_provenance") == "official", "ef-plan-official")
         start_end = int(plan["maint_start_ts"])
         require(int(plan.get("maint_end_ts") or 0) == start_end + 21600, "ef-window-6h")
+        # Servers Live evidence for the current launch: the publisher's own
+        # completion notice when one exists, otherwise the operator-reviewed
+        # reopening authorization in the catalog (the publisher hard-deleted
+        # the notice family — verified 2026-11-27).
+        if completion is None:
+            require(plan.get("live_provenance") == "override"
+                    and plan.get("live_source") == "reviewed operator authorization"
+                    and int(plan.get("live_ts") or 0) == start_end + 21600, "ef-override-live-plan")
         end_clock = start_end + 21600 + 1260        # Endfield promotion clock
         extract = schedule.extract(games["nte"], nte_post)
         require(extract is not None and extract.kind == "maintenance" and extract.version == NTE_VERSION
@@ -1088,8 +1281,8 @@ async def sources(session, *, preview=False):
         nte_clock = start_nte + 12 * 3600           # NTE promotion clock
         for i, launch in enumerate(legacy_launches):
             probe_l = maintenance.resolve_version_plans(games["endfield"], {},
-                                                        [launch["pre_post"], launch["done_post"]],
-                                                        {}, {}, end_clock)
+                                                        [launch["pre_post"], launch["notes_post"]], {},
+                                                        load_overrides().get("endfield") or {}, end_clock)
             key_l = next((k for k, p in probe_l.items()
                           if k.startswith("name:") and p.get("maint_start_ts")), None)
             plan_l = probe_l.get(key_l) if key_l else None
@@ -1098,7 +1291,10 @@ async def sources(session, *, preview=False):
             legacy_start = int(plan_l["maint_start_ts"])
             launch["start"] = legacy_start
             require(int(plan_l.get("maint_end_ts") or 0) == legacy_start + 21600, f"legacy-window-6h-{i}")
-            require(bool(plan_l.get("live_ts")), f"legacy-live-evidence-{i}")
+            # The publisher deleted every historical completion notice: the
+            # historical plans carry NO live evidence, and the ladder must not
+            # fabricate a Servers Live claim from a clock.
+            require(not plan_l.get("live_ts"), f"legacy-no-fabricated-live-{i}")
 
     # Real media, verified against the live CDNs at the simulated promotion clocks.
     video_end = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
@@ -1106,6 +1302,11 @@ async def sources(session, *, preview=False):
     for launch in legacy_launches:
         launch["video"] = str(((overrides.get("endfield") or {}).get("_reviewed_launch_media") or {})
                               .get(launch["name"], {}).get("launch_video") or "")
+    # 1.6's operator-reviewed mid-version clip — the launcher KV swap the
+    # archive recorded on Nov 5 — posts its own Phase 2: Dynamic Background
+    # card; 1.5 has no second launcher clip in its window and its card is
+    # honestly absent (the gold-standard scenario's "no Phase 2" case).
+    ef_media = (overrides.get("endfield") or {}).get("_reviewed_launch_media") or {}
     with stage("video-verify"):
         require(video_end.startswith("https://"), "reviewed-video-url")
         video_end_live = await _verify_launch_video(fetcher, video_end, end_clock)
@@ -1113,6 +1314,22 @@ async def sources(session, *, preview=False):
             launch["video_live"] = bool(launch["video"]) and await _verify_launch_video(
                 fetcher, launch["video"], end_clock)
         require(video_end_live or any(lg["video_live"] for lg in legacy_launches), "any-reviewed-video-live")
+        for launch in legacy_launches:
+            launch["phase2_media"], launch["phase2_clock"] = "", 0
+            if launch["version"] != "1.6":
+                continue
+            p2_record = (ef_media.get(launch["name"], {}) or {}).get("phase2_media") or {}
+            p2_video = str(p2_record.get("video") or "")
+            require(p2_video.startswith("https://"), "legacy-1.6-phase2-video")
+            require(await _verify_launch_video(fetcher, p2_video, end_clock), "legacy-1.6-phase2-live")
+            launch["phase2_media"] = p2_video
+            try:
+                launch["phase2_clock"] = int(datetime.fromisoformat(
+                    str(p2_record.get("observed_at")).replace("Z", "+00:00")).timestamp())
+            except (ValueError, TypeError):
+                launch["phase2_clock"] = 0
+            require(launch["start"] < launch["phase2_clock"] <= launch["start"] + 45 * 86400,
+                    "legacy-1.6-phase2-clock")
 
     with stage("archive-provenance"):
         archive = await fetcher.get_json(ARCHIVE_URL, source="endfield-launcher-archive",
@@ -1199,19 +1416,17 @@ async def sources(session, *, preview=False):
             tweet_name = match.group(1).strip() if match else ""
             require(not tweet_name or tweet_name == name, f"ef-{version}-program-name")
             notices = []
-            pre_row = next((r for r in end_rows
-                            if str(r.get("title") or "") == f"[{name}] Version Pre-Download & Update Notice"),
-                           None) if name else None
-            done_row = next((r for r in end_rows
-                             if str(r.get("title") or "") == f"[{name}] Version Update Completion Notice"),
-                            None) if name else None
-            for row in (pre_row, done_row):
-                if row is None:
-                    continue
-                art = await endfield.news_article(fetcher, games["endfield"], row)
-                normalized = new_schedule._normalize(art)
-                require(normalized is not None, f"ef-{version}-notice-post")
-                notices.append(normalized)
+            # The historical program merges the SAME real notices the milestone
+            # ladder uses: pre-download, update notes (banners, debuts, event
+            # rewards) and the launch's own Chartered notices (the date-anchored
+            # second phase included). No completion notice exists any more.
+            launch = next((lg for lg in legacy_launches if lg["version"] == version), None)
+            if launch is not None:
+                for post in (launch["pre_post"], launch["notes_post"],
+                             launch.get("chartered_post_0"), launch.get("chartered_post_1")):
+                    if post is not None:
+                        notices.append(post)
+            require(bool(notices), f"ef-{version}-notice-post")
             history_programs[version] = {"post": post, "air": int(extract.fields["program_ts"]),
                                          "version_name": name if tweet_name else "",
                                          "notices": notices}
@@ -1261,10 +1476,23 @@ async def sources(session, *, preview=False):
     with stage("notice-images"):
         end_images = {u for u in (end_post.images or []) if isinstance(u, str) and u.startswith("https://")
                       and await _verify_launch_artwork(fetcher, u, end_clock)}
+        end_images |= {u for u in (notes_post.images or []) if isinstance(u, str)
+                       and u.startswith("https://")
+                       and await _verify_launch_artwork(fetcher, u, end_clock)}
         for launch in legacy_launches:
-            launch["images"] = {u for u in (launch["pre_post"].images or [])
-                                if isinstance(u, str) and u.startswith("https://")
-                                and await _verify_launch_artwork(fetcher, u, end_clock)}
+            imgs = {u for u in (launch["pre_post"].images or [])
+                    if isinstance(u, str) and u.startswith("https://")
+                    and await _verify_launch_artwork(fetcher, u, end_clock)}
+            imgs |= {u for u in (launch["notes_post"].images or [])
+                     if isinstance(u, str) and u.startswith("https://")
+                     and await _verify_launch_artwork(fetcher, u, end_clock)}
+            for j in (0, 1):
+                cp = launch.get(f"chartered_post_{j}")
+                if cp is not None:
+                    imgs |= {u for u in (cp.images or [])
+                             if isinstance(u, str) and u.startswith("https://")
+                             and await _verify_launch_artwork(fetcher, u, end_clock)}
+            launch["images"] = imgs
         nte_images = {u for u in (nte_post.images or []) if isinstance(u, str) and u.startswith("https://")
                       and await _verify_launch_artwork(fetcher, u, nte_clock)}
         require((end_images or banner) and nte_images, "notice-images-verify")
@@ -1283,6 +1511,19 @@ async def sources(session, *, preview=False):
                         or feed["video"])
         video_nte_live = await _verify_launch_video(fetcher, video_nte, nte_clock)
         require(video_nte_live, "nte-video-bytes")
+        # The feed's own static KV — the video's poster pair — feeds the
+        # milestone card's second gallery (verified like every other read).
+        kv_nte = ""
+        if (nte_launcher.valid_image(feed.get("image"), feed.get("image_sha256"))
+                and await _verify_launch_artwork(fetcher, str(feed["image"]), nte_clock)):
+            kv_nte = str(feed["image"])
+        require(bool(kv_nte), "nte-feed-kv-live")
+        # The official program-art pin: the fallback card's primary when the
+        # launcher feed carries nothing for this launch (verified live).
+        pins = maintenance._program_pins()
+        program_art_nte = str(((pins.get("nte") or {}).get(NTE_VERSION) or {}).get("image") or "")
+        require(program_art_nte.startswith("https://"), "nte-program-art-pin")
+        require(await _verify_launch_artwork(fetcher, program_art_nte, nte_clock), "nte-program-art-live")
 
     with stage("completion-detail"):
         x = XClient(fetcher, load_settings({}))
@@ -1303,8 +1544,9 @@ async def sources(session, *, preview=False):
     # reference_ts, exactly as the combined-schedule clock fallback reads it.
     latest_notice_nte = int(nte_post.published_ts or nte_post.reference_ts or 0) + 3600
     print("::notice title=Milestone media preflight::Endfield launch + update-notes notices, "
-          "reviewed videos with archive phase provenance, banner, notice images, live NTE feed, "
-          "the official NTE completion detail and both Special Program tweets verified",
+          "reviewed videos with archive phase provenance, banner, notice images, live NTE feed "
+          "with its KV pair and the official program-art pin, the official NTE completion detail "
+          "and both Special Program tweets verified",
           flush=True)
     return {
         "end_post": end_post, "notes_post": notes_post, "programs": programs,
@@ -1313,6 +1555,7 @@ async def sources(session, *, preview=False):
         "video_end": video_end, "video_end_live": video_end_live,
         "lower_end": lower_end, "nte_post": nte_post,
         "video_nte": video_nte, "video_nte_live": video_nte_live, "nte_images": nte_images,
+        "program_art_nte": program_art_nte, "kv_nte": kv_nte,
         "evidence_items": evidence_items, "x": x,
         "routes": routes, "history_programs": history_programs, "phase2_notice": phase2_notice,
     }
@@ -1357,39 +1600,55 @@ async def _exercise_all(data, boundary_factory, program_factory, fetcher_a, fetc
                             lambda marked, flat: "Elyms" in flat and "Shinku" in flat and "Maintenance" in flat)
     completion = data["completion"]
     video_end, lower_end = data["video_end"], data["lower_end"]
-    # The 1.7 reality: full milestone ladder on the live sources, promoting only
-    # if the publisher has actually published a completion notice.
-    promote_17 = completion is not None
+    # The 1.7 reality: the full milestone ladder on the live sources, promoting
+    # Servers Live on the publisher's completion notice when published and
+    # otherwise on the operator-reviewed reopening authorization in the catalog
+    # (the reviewed reopening IS the scheduled end, so the End-Time correction
+    # edit is proven skipped).
     await run_endfield(boundary_factory(script_endfield(END_VERSION, video_end, lower_end,
-                                                        data["video_end_live"], promote_17),
+                                                        data["video_end_live"], True, correct_end=False),
                                         _tolerance("endfield", END_VERSION, lower_end)),
                        fetcher_a, END_VERSION, end_post, completion, video_end, lower_end,
-                       data["video_end_live"], promote_17)
+                       data["video_end_live"], True,
+                       notes_post=data["notes_post"], correct_end=False)
     # The deliberate dead-video fallback: both games still carry real lower-tier
-    # assets on every milestone card, and never the dead video.
-    await run_endfield(boundary_factory(script_endfield(END_VERSION, video_end, lower_end, False, False),
+    # assets on every milestone card, and never the dead video — and the ladder
+    # still promotes Servers Live on the reviewed reopening authorization.
+    await run_endfield(boundary_factory(script_endfield(END_VERSION, video_end, lower_end, False, True,
+                                                        correct_end=False),
                                         _tolerance("endfield", END_VERSION, lower_end)),
-                       fetcher_b, END_VERSION, end_post, None, video_end, lower_end, False, False)
-    await run_nte(boundary_factory(script_nte(data["video_nte"], data["nte_images"], data["video_nte_live"]),
-                                   _tolerance("nte", NTE_VERSION, data["nte_images"])),
-                  fetcher_a, data["nte_post"], data["video_nte"], data["nte_images"], data["video_nte_live"],
-                  x=data["x"])
-    await run_nte(boundary_factory(script_nte(data["video_nte"], data["nte_images"], False),
-                                   _tolerance("nte", NTE_VERSION, data["nte_images"])),
-                  fetcher_b, data["nte_post"], data["video_nte"], data["nte_images"], False,
-                  x=data["x"])
-    # The publisher's own completion notice drives the in-place promotion ladder
-    # on a launch that really has one (1.7 when published, else the newest listed
-    # launch with both notices).
-    # The historical ladders on the live notices (1.6 and 1.5): each promotes in
-    # place on its own publisher completion notice, with the per-launch reviewed
-    # video and verified notice art.
+                       fetcher_b, END_VERSION, end_post, None, video_end, lower_end, False, True,
+                       notes_post=data["notes_post"], correct_end=False)
+    nte_lower = set(data["nte_images"]) | ({data["program_art_nte"]} if data.get("program_art_nte") else set())
+    await run_nte(boundary_factory(script_nte(data["video_nte"], nte_lower, data["video_nte_live"],
+                                              program_art=data.get("program_art_nte"), kv=data.get("kv_nte")),
+                                   _tolerance("nte", NTE_VERSION, nte_lower)),
+                  fetcher_a, data["nte_post"], data["video_nte"], nte_lower, data["video_nte_live"],
+                  x=data["x"], program_art=data.get("program_art_nte"), kv=data.get("kv_nte"))
+    await run_nte(boundary_factory(script_nte(data["video_nte"], nte_lower, False,
+                                              program_art=data.get("program_art_nte"), kv=data.get("kv_nte")),
+                                   _tolerance("nte", NTE_VERSION, nte_lower)),
+                  fetcher_b, data["nte_post"], data["video_nte"], nte_lower, False,
+                  x=data["x"], program_art=data.get("program_art_nte"), kv=data.get("kv_nte"))
+    # The historical ladders on the live notices (1.6 and 1.5): the publisher
+    # has hard-deleted every completion notice, so each ends at its silent
+    # Maintenance Started card — and 1.6 delivers its operator-reviewed
+    # mid-version clip as the "[AKE - 1.6] Phase 2: Dynamic Background" card
+    # inside its own observation window, while 1.5 proves the no-second-clip
+    # case honestly.
     for legacy in data["legacy_launches"]:
         await run_endfield(boundary_factory(script_endfield(legacy["version"], legacy["video"],
-                                                            legacy["images"], legacy["video_live"], True),
+                                                            legacy["images"], legacy["video_live"], False,
+                                                            phase2=legacy.get("phase2_media") or None),
                                             _tolerance("endfield", legacy["version"], legacy["images"])),
-                           fetcher_a, legacy["version"], legacy["pre_post"], legacy["done_post"],
-                           legacy["video"], legacy["images"], legacy["video_live"], True)
+                           fetcher_a, legacy["version"], legacy["pre_post"], None,
+                           legacy["video"], legacy["images"], legacy["video_live"], False,
+                           notes_post=legacy["notes_post"],
+                           phase2=legacy.get("phase2_media") or None,
+                           phase2_clock=legacy.get("phase2_clock") or None)
+    # The NTE feature-4 scenarios: the "no edit for now on that, only" card on
+    # held sources, and the single documented in-place upgrade once they land.
+    await run_nte_feature4(boundary_factory, fetcher_a, data)
     # The NTE two-window cycle: the Phase 1 ladder and the mid-patch Phase 2
     # through the standalone nte_events machinery, the confirmed window mirrored
     # into the version's schedule record. The offline pass proves the whole
