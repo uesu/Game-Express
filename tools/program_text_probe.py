@@ -89,5 +89,62 @@ async def main() -> None:
                 print(f"::error::program-text-dump row {wanted} {type(exc).__name__}: {str(exc)[:300]}", flush=True)
 
 
+async def polish_audit():
+    """Bounded live evidence for missing fields; no state, secrets or Discord."""
+    import re
+    import time
+    from datetime import datetime, timezone
+
+    from gamexpress import nte_maintenance
+    from gamexpress.sources import endfield, new_schedule, nte_candidate
+
+    games = load_games()
+    now = int(time.time())
+    async with aiohttp.ClientSession(trust_env=False, timeout=aiohttp.ClientTimeout(total=35)) as session:
+        fetcher = Fetcher(session)
+        x = twitter.XClient(fetcher, load_settings({}))
+        account, tid = "NTE_GL", "2127924566454661130"
+        raw = await x.tweet(tid, account)
+        checked = await x.official_post(games["nte"], account, tid, now - 60 * 86400)
+        items = [checked] if checked is not None else []
+        print("::notice title=POLISH completion::" + json.dumps({
+            "now": now, "raw_available": bool(raw), "verified": [
+                {"id": it.id, "ts": it.published_ts, "text": it.text,
+                 "identity": nte_maintenance.completion_identity(it, now)} for it in items]}, ensure_ascii=False), flush=True)
+        program = await x.tweet("2128413942691369127", "NTE_GL")
+        print("::notice title=POLISH next program::" + json.dumps(program, ensure_ascii=False)[:2500], flush=True)
+        for key, reader in (("nte", nte_candidate), ("endfield", endfield)):
+            game = games[key]
+            rows = await reader.snapshot(fetcher) if key == "nte" else await reader.snapshot(fetcher, game)
+            if rows is None:
+                raise ValueError(f"{key} listing unavailable")
+            print(f"::notice title=POLISH {key} listing::" + json.dumps([
+                {k: row.get(k) for k in ("id", "title", "date", "ts")}
+                for row in rows if re.search(r"maintenance|patch notes|update notes|chartered", row["title"], re.I)
+                and (key == "nte" or row.get("ts", 0) >= now - 110 * 86400)
+            ], ensure_ascii=False)[:6000], flush=True)
+            picked = [row for row in rows if (str(row["id"]) in ("265298", "265321", "264948")
+                      if key == "nte" else re.search(r"chartered|version update notes", row["title"], re.I))]
+            details = []
+            for row in sorted(picked, key=lambda r: r.get("ts", 0), reverse=True)[:8]:
+                raw = await reader.news_article(fetcher, game, row)
+                ref = (int(datetime.fromisoformat(row["date"]).replace(tzinfo=timezone.utc).timestamp())
+                       if key == "nte" else 0)
+                item = new_schedule._normalize(raw, ref) if raw else None
+                if item is None:
+                    details.append({"id": row["id"], "unavailable": True})
+                    continue
+                extracts = schedule.extract_all(game, item)
+                details.append({"id": item.id, "title": item.title,
+                                "extracts": [{"kind": e.kind, "version": e.version, "fields": e.fields}
+                                             for e in extracts],
+                                "wording": [line for line in item.text.splitlines() if re.search(
+                                    r"Availability|Available:|Server:|Rate.UP|Limited Board|Board Details|before.*version", line, re.I)][:12]})
+            # One annotation per item; enough context for exact parser fixes.
+            for item in details:
+                print(f"::notice title=POLISH {key} detail {item['id']}::" +
+                      json.dumps(item, ensure_ascii=False)[:14000], flush=True)
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(polish_audit() if sys.argv[1:] == ["--polish-audit"] else main())

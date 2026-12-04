@@ -1,5 +1,36 @@
 # Testing Game-Express: is everything working?
 
+## NTE / Endfield missing-field polish (December 2026)
+
+Author-session verification on the assigned development branch:
+
+- `.venv/bin/python -m pytest -q tests`: **1,202 passed; 224 subtests passed**.
+- The schedule-research runner now tests strict known-post detail lookup, Endfield's server-local
+  banner association (not a published global timestamp), NTE phase-two schedule windows with
+  the original launch retained, and both fixture-clock and live-shaped two-window delivery.
+- Expected Phase 2 Servers Live comes from a verified publisher detail, not the fixture or the
+  scheduled maintenance end. The private program rehearsal advances the same primary/mirror
+  messages through the later board notice and asserts names and both Phase 2 times.
+- Run **both** read-only scopes `new-games-milestones-dedicated-preview` and `f4-stage-trace`
+  before claiming: they exercise different clock/evidence shapes. Scope `program-polish-audit`
+  inspects current missing-field evidence without state or Discord; `program-text-dump` retains
+  its original tweet/parser diagnostic behavior. Claim `-8` is terminal sent; only a newly
+  registered unused profile may authorize another private delivery (this revision adds `-9`).
+
+Live audit runs **47447757123 / 47447903721** verified the December 2 official NTE completion
+`2127924566454661130` as `complete`, not unpublished. The earlier rehearsal discarded it
+unconditionally; that was a rehearsal wiring defect, not evidence the post was absent. Official
+notice `265321` supplies Exe/Chaos, Haniel/Aurelia/Skia and the Phase 2 window. NTE's 1.6 announcement
+`2128413942691369127` supplies December 9 at 19:30 UTC+8 and the program art, but no banner roster or
+maintenance window. Those future fields remain TBA. The Endfield API audit found the 1.7 Kay notice
+and 1.6 Argent Flow notice; it did not establish a 1.7 second Chartered or recover deleted historical
+completion posts. Never fill those from pool members, future-version guesses or elapsed time.
+
+The supplied dispatch dump is owner-uploaded evidence, not runtime input. It confirms the feed
+video/static KV galleries in the exported cards; the owner separately confirmed display/playback.
+A successful private simulated-clock delivery does not prove future source completeness or repair
+already-missed production alerts. Final-head CI/probe/delivery results belong in the PR thread.
+
 ## 2026-12-04 shared monitor outage regression verification
 
 Author-session offline verification of the working patch on `arena/71eddf43-game-express`,
