@@ -636,8 +636,12 @@ def script_nte(video, lower, expect_video, *, program_art=None, kv=None, late_up
     if late_upgrade:
         steps.append(("nte", NTE_VERSION, "edit", "Phase 1: Maintenance Started", "Phase 1: Maintenance Started",
                       video_media))
+    # When the late upgrade ran, the feed video is bound before the completion
+    # arrives, so the Servers Live card carries the tier-1 feed media exactly
+    # like the expect_video scenarios (claim -5 trace: the fallback check
+    # forbade the video and held the live send).
     steps.append(("nte", NTE_VERSION, "send", "Phase 1: Servers Live", "",
-                  video_media if expect_video else fallback_media))
+                  video_media if (expect_video or late_upgrade) else fallback_media))
     return steps
 
 
