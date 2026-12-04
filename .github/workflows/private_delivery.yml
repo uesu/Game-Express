@@ -6,7 +6,7 @@ on:
       scope:
         description: One-shot private profile or no-Discord claim rehearsal
         type: choice
-        options: [new-games-polish-dedicated, new-games-refresh-dedicated, new-games-refined-dedicated, zzz34-program-dedicated, zzz-banner-history-dedicated, new-games-media-history-dedicated, new-games-milestones-dedicated, new-games-milestones-dedicated-2, new-games-milestones-dedicated-3, new-games-milestones-dedicated-4, new-games-program-dedicated, claims-rehearsal, zzz34-pair-dedicated, new-games-early-dedicated, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
+        options: [new-games-polish-dedicated, new-games-refresh-dedicated, new-games-refined-dedicated, zzz34-program-dedicated, zzz-banner-history-dedicated, new-games-media-history-dedicated, new-games-milestones-dedicated, new-games-milestones-dedicated-2, new-games-milestones-dedicated-3, new-games-milestones-dedicated-4, new-games-milestones-dedicated-5, new-games-program-dedicated, claims-rehearsal, zzz34-pair-dedicated, new-games-early-dedicated, zzz-schedule-history-dedicated, new-games-history-dedicated, zzz-latest-dedicated, nte-completion-dedicated, feature3-post, feature3-expanded-post, nte-thumbnail-post, candidate-private-prepare, candidate-private-post, silver-dedup-private]
         default: claims-rehearsal
 
 permissions:
@@ -526,6 +526,54 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  new-games-milestones-dedicated-5:
+    if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.scope == 'new-games-milestones-dedicated-5' }}
+    name: Feature-4 milestone delivery (KV-pair verification fix, claim -5)
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - run: python -m pip install -q -r requirements.txt
+      - name: Verify live milestone media paths without Discord
+        run: python tools/new_games_milestones_dedicated.py --preview
+      - name: Verify dedicated channels without posting
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_WEBHOOK_NEWS_NTE: ${{ secrets.DISCORD_WEBHOOK_NEWS_NTE }}
+          DISCORD_WEBHOOK_MAINTENANCE_NTE: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_NTE }}
+          DISCORD_WEBHOOK_NEWS_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_NEWS_ENDFIELD }}
+          DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
+        run: python tools/new_games_milestones_dedicated.py --check-route
+      - name: Claim once and run labelled milestone media rehearsal
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_WEBHOOK_NEWS_NTE: ${{ secrets.DISCORD_WEBHOOK_NEWS_NTE }}
+          DISCORD_WEBHOOK_MAINTENANCE_NTE: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_NTE }}
+          DISCORD_WEBHOOK_NEWS_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_NEWS_ENDFIELD }}
+          DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_MAINTENANCE_ENDFIELD }}
+          DISCORD_WEBHOOK_SCHEDULE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE }}
+          DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_NTE }}
+          DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD: ${{ secrets.DISCORD_WEBHOOK_SCHEDULE_MIRROR_ENDFIELD }}
+          CLAIMS_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python .github/scripts/rehearsal_claims.py execute new-games-milestones-dedicated-5 2>&1 | tee /tmp/milestone-delivery.log
+      - name: Dump rehearsal output to the step summary on failure
+        if: failure()
+        run: |
+          {
+            echo "## Milestone rehearsal failure detail"
+            echo '```'
+            tail -n 120 /tmp/milestone-delivery.log 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
   new-games-program-dedicated:
     if: ${{ github.repository == 'uesu/Game-Express' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.scope == 'new-games-program-dedicated' }}
     name: Current-version full-ladder delivery rehearsal
