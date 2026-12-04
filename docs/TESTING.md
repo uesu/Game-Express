@@ -24,7 +24,10 @@ Standard-news detail/media/ambiguous-partial coverage exercises all five readers
 also exercises announcement/maintenance scans, beta availability and the real persistence/summary
 shell scripts. Source availability markers live in the shared models module, not a game-name or
 warning-prose allowlist. Existing payload/route/signature safety checks are unchanged.
-Existing rejected/lost push and ambiguous POST regressions remain enabled. These results are not
+Existing rejected/lost push and ambiguous POST regressions remain enabled. Expected rejected-route
+error diagnostics and missing-source fixture warnings are captured/asserted inside their negative
+tests/self-test, not emitted as misleading live CI annotations; real tool diagnostics are unchanged.
+`.venv/bin/python tools/live_data_channel_test.py --self-test` also passes. These results are not
 independent review, GitHub final-head CI (configured for Python 3.15.2), a deployment, Discord evidence,
 or authorization to clear production state. Setup/env defaults and ignore rules are unchanged;
 local virtualenvs remain ignored, and production sync still excludes development documentation.
