@@ -30,6 +30,21 @@ def emit(text: str) -> None:
         print("::notice title=f4-trace::" + line[:850], flush=True)
 
 
+def emit_traceback(exc: BaseException) -> None:
+    """The API caps annotations (~12 survive), so emit the innermost frames first,
+    packed several source lines per annotation."""
+    tb = traceback.extract_tb(exc.__traceback__)
+    pieces = []
+    for frame in tb[-9:]:
+        piece = (f"{frame.filename.split('/')[-2]}/{frame.filename.split('/')[-1]}"
+                 f":{frame.lineno} in {frame.name} :: "
+                 + " | ".join((frame.line or "").strip().split("\n")))
+        pieces.append(piece[:820])
+    pieces.append(f"{type(exc).__name__}: {exc}"[:820])
+    for piece in reversed(pieces):
+        print("::notice title=f4-tb::" + piece, flush=True)
+
+
 async def main() -> None:
     count = 0
 
@@ -63,9 +78,9 @@ async def main() -> None:
                 lambda script: trial.ProgramBoundary(fake_program_send, fake_program_edit, script),
                 Fetcher(session), trial.DeadVideoFetcher(session, dead), live=True)
             emit("probe: _exercise_all (live shape, recording senders) completed cleanly")
-        except Exception:
-            emit("probe: EXCEPTION captured — full traceback follows")
-            emit(traceback.format_exc())
+        except Exception as exc:
+            emit("probe: EXCEPTION captured — innermost frames follow (innermost first)")
+            emit_traceback(exc)
             raise SystemExit(1) from None
 
 
