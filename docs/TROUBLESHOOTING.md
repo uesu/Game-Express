@@ -5,6 +5,7 @@ Symptom → fix. Start with the **job summary** of the run in question
 why, and the health of every source.
 
 - [Nothing is posted](#nothing-is-posted)
+- [Shared-state monitor holds](#shared-state-monitor-holds)
 - [The card looks wrong](#the-card-looks-wrong)
 - [Sources and codes](#sources-and-codes)
 - [cron-job.org](#cron-joborg)
@@ -33,6 +34,51 @@ link, and no cached tweet id to replay. Add the announcement's tweet id for that
 `config/program_announcements.json` (see
 [ACCURACY.md](ACCURACY.md#the-announcements-own-link-and-key-art)) and the next run edits the card
 in place — air time, link and key art all come back together.
+
+---
+
+## Shared-state monitor holds
+
+A successful cron-job.org HTTP response only proves that its dispatch request succeeded, not
+that the GitHub job ran successfully. Keep the scheduler paused while reconciling an existing hold.
+
+- **Source discovery/article/media unavailable, invalid listing, or safe budget deferral:**
+  audited retryable warnings do not by themselves require a permanent hold. This is generic
+  across the standard news readers, candidate adapters, maintenance collection and audited beta
+  availability/fallback paths, not a GI/ZZZ exception. The affected ordinary-news baseline stays
+  untouched and checkpointed candidate queues remain intact; the next normal tick retries within
+  existing source/lookback limits, while healthy features may complete. Empty candidate listings
+  are not proof of no news. An unresolved in-flight page or ambiguous ordinary partial remains
+  blocking even when its source is unavailable. Unknown exceptions, changed signatures, route
+  conflicts, exhausted state capacity and unconfirmed POST/Git outcomes still require inspection.
+- **State persistence confirmed; monitor hold retained:** the ordinary snapshot was verified
+  remotely, but the live run failed or was cancelled. Inspect its warnings, errors, and delivery
+  evidence. Do not restore an artifact or rerun the old attempt merely because the save succeeded.
+- **Persistence not confirmed:** preserve the artifact, if available, and inspect the current
+  remote. A lost push response may mean the commit was accepted. Never blindly replay a POST.
+- **Check live state storage stops immediately:** a prior run's hold prevents new sends. A code
+  update intentionally does **not** clear that hold. Compare the current state and announcement
+  seed with the artifact and logs, verify Discord delivery outcomes, resolve any in-flight pages,
+  then use the attended [hold-release procedure](CONFIGURATION.md).
+  If any outcome is unknown, leave the hold in place. Never delete/reinitialize state or copy an
+  old snapshot over the latest candidate records.
+
+The owner-uploaded evidence for production run **47361815505**, attempt **1** (2026-12-04),
+showed GI and ZZZ discovery warnings escalated by the old blanket warning policy. Its uploaded
+`shared state held/state.json` matched the production state inspected during diagnosis; commit
+`08b674e8fa` had published the state with hold `47361815505:1` retained. Thus that run's
+"persistence not confirmed" message was misleading, not evidence of a rejected Git push.
+This is historical file/log evidence, not independent verification of Discord or authorization
+to release the hold. Operator uploads outside runtime-owned paths are not production inputs.
+
+Normal production sync refuses a committed monitor hold; do not bypass that deployment guard.
+While every writer remains paused, reconcile/release the old hold using the installed attended
+recovery workflow, verify the remote, then deploy the reviewed fix (retry the sync if its bounded
+wait expired). Confirm both runtime **and** workflow updates arrived; the recovery protocol pin
+must match the installed monitor. Then perform one authorized **new** manual live run while cron
+remains paused. Review actual execution and persistence, not just dispatch acceptance. Only then
+re-enable the single existing scheduler; never enable a second scheduler or rerun a potentially
+delivered held attempt.
 
 ---
 

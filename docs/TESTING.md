@@ -1,5 +1,34 @@
 # Testing Game-Express: is everything working?
 
+## 2026-12-04 shared monitor outage regression verification
+
+Author-session offline verification of the working patch on `arena/71eddf43-game-express`,
+based on `81e0db4517906525c9109e308d97a4626231bc24`, using Python **3.11.2**:
+
+- `.venv/bin/python -m pytest -q tests`: **1,198 passed; 224 subtests passed**.
+- `.venv/bin/python tests/test_smoke.py`: **680/680 passed** (the CI plain runner).
+- `.venv/bin/python tests/test_candidate_news_delivery.py`: **122 tests passed**.
+- `.venv/bin/python -m compileall -q gamexpress tests .github/scripts` and
+  `.venv/bin/python -m gamexpress validate`: passed.
+- `.venv/bin/ruff check gamexpress tests .github/scripts`: passed with Ruff 0.17.6.
+  `git diff --check`: passed.
+
+New coverage runs actual news orchestration and shared guard/publication against temporary local
+bare Git remotes, with source/Discord boundaries mocked: missing and malformed discovery, existing
+vs first-run baselines, healthy outgoing content/link and saved message ID, next-run recovery without
+reposting, mixed unclassified warnings, unexpected feature exceptions, and retained holds. The
+candidate matrix exercises all three adapters over absent/empty/malformed/duplicate listings,
+timeouts, missing detail and deadlines, contrasted with in-flight pages, capacity limits, unknown
+defects and failed checkpoints; safe retries complete once and replay without a second send.
+Standard-news detail/media/ambiguous-partial coverage exercises all five readers. The smoke runner
+also exercises announcement/maintenance scans, beta availability and the real persistence/summary
+shell scripts. Source availability markers live in the shared models module, not a game-name or
+warning-prose allowlist. Existing payload/route/signature safety checks are unchanged.
+Existing rejected/lost push and ambiguous POST regressions remain enabled. These results are not
+independent review, GitHub final-head CI (configured for Python 3.15.2), a deployment, Discord evidence,
+or authorization to clear production state. Setup/env defaults and ignore rules are unchanged;
+local virtualenvs remain ignored, and production sync still excludes development documentation.
+
 ## Summary-output regression coverage
 
 The existing smoke runner exercises `runner.py::write_summary` directly with

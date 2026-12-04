@@ -82,6 +82,12 @@ announcement/code eligibility, timing and state behavior.
   The [attended migration](https://github.com/uesu/8mqzv4k2n7c/actions/runs/46245140442),
   first live shared run and subsequent scheduled runs succeeded. These observations do not prove
   every future delivery, external writer, Discord outcome or failure-recovery scenario.
+- Read-only source availability and safe budget deferrals use `models.RetryableWarning`; they
+  remain visible but do not alone retain the global run hold. News content/media can use
+  `SourceUnavailable` only before a POST; validate unresolved delivery evidence first. Never
+  exempt warnings by prose or broaden this to delivery/checkpoint failures. Confirmed publication of a failed run returns `held`, preserves the
+  hold/evidence and does not turn the failed live step green. Workflow protocol pins must change
+  with workflow semantics. An existing production hold still needs separately authorized review.
 - A failed/ambiguous POST or Git push can leave a durable shared-run hold. Preserve evidence,
   inspect the current remote and Discord, and follow `docs/CONFIGURATION.md` and
   `docs/PROD-REPO-SETUP.md`; never blindly retry, release a hold, or restore a stale backup.

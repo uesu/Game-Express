@@ -655,8 +655,28 @@ An unavailable or stale ledger is reported as held with unknown counts, not as c
 The shared implementation also uses a durable per-run shared monitor hold. It is written and verified
 before the live monitor, and successful publication removes it together with the ordinary snapshot.
 A failed or interrupted run, unconfirmed ordinary POST, or an ambiguous Git result can leave the
-hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings also conservatively
-hold the run, even when they do not prove a delivery failure. Preserve the remote head, local evidence
+hold in place; subsequent monitor and candidate catch-up runs must stop. Warnings conservatively
+hold the run **except** explicitly classified read-only source availability failures and safe
+budget deferrals. The generic policy applies to every standard HoYoLAB/Kuro reader and all three
+candidate adapters, not a GI/ZZZ allowlist: unavailable/invalid listings, unavailable article/media
+before delivery, unavailable announcement/maintenance scans, audited beta manifest/kit fallbacks,
+and a candidate run's normal best-effort deadline. Those warnings remain visible; the affected
+ordinary-news baseline is not created or advanced, and candidate queues already checkpointed
+remain intact. Healthy features can finish, and verified publication releases the current run
+hold so the next scheduled tick can retry. Empty candidate snapshots remain unavailable, never
+a caught-up claim; malformed discovery is isolated from ledger/route/capacity checks. Unknown
+source exceptions remain blocking rather than automatically being dismissed as network errors.
+Unresolved candidate in-flight pages are checked before discovery/deadline deferrals; ordinary
+ambiguous/inconsistent partials are checked before attempting another full-article read. This does not
+extend the existing source/lookback windows or certify full source health. Unclassified warnings,
+route/state mismatches, delivery exceptions and unconfirmed POSTs still hold, including when a
+read-only source warning occurs in the same run. Never infer safety from warning text alone.
+
+Persistence and live outcome are separate: `result=held` means the publisher verified the saved
+state against the remote but retained the failed/cancelled run's hold. The live step still fails;
+the workflow reports **state persistence confirmed; monitor hold retained** and still captures
+held evidence. An actual failed/ambiguous publication remains a persistence failure. Neither result
+authorizes a retry or automatically releases a previous hold. Preserve the remote head, local evidence
 artifact if available, logs, and Discord messages for attended review; do not clear the hold or
 resume based only on a successful dispatch. Keep every writer and scheduler paused, including
 standbys and older runtimes. Independently compare all ordinary feature deliveries and message IDs
