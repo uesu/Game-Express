@@ -1124,14 +1124,15 @@ async def run_nte_feature4(boundary_factory, fetcher, data):
         boundary = boundary_factory(script_nte(video, images, False, program_art=program_art, kv=kv))
         deferred = DeferredSourceFetcher(fetcher.session)
         await _run_nte(boundary, fetcher, post, video, images, False,
-                       program_art=program_art, kv=kv, pre_change_fetcher=deferred)
+                       program_art=program_art, kv=kv, pre_change_fetcher=deferred,
+                       x=data["x"])
     with stage("nte-feature4-late-feed-change"):
         boundary = boundary_factory(script_nte(video, images, False, program_art=program_art, kv=kv,
                                                late_upgrade=True))
         deferred = DeferredSourceFetcher(fetcher.session)
         await _run_nte(boundary, fetcher, post, video, images, False,
                        program_art=program_art, kv=kv, pre_change_fetcher=deferred,
-                       late_upgrade=True)
+                       late_upgrade=True, x=data["x"])
     print("::notice title=Milestone media preflight::NTE feature-4 scenarios complete — the "
           "no-feed-change fallback card and the in-place late upgrade verified", flush=True)
 
