@@ -60,7 +60,8 @@ PROFILE = "new-games-milestones-dedicated"
 # dateless-phase2-notice hold (a held claim blocks for ever, by design). Each
 # profile name runs this same tool; every claim key is single-use.
 CLAIM_PROFILES = (PROFILE, "new-games-milestones-dedicated-2", "new-games-milestones-dedicated-3",
-                  "new-games-milestones-dedicated-4")
+                  "new-games-milestones-dedicated-4", "new-games-milestones-dedicated-5",
+                  "new-games-milestones-dedicated-6", "new-games-milestones-dedicated-7")
 NOTE = ("🧪 MILESTONE MEDIA TEST — real publisher/launcher media verified this run; "
         "simulated observation/clock and isolated state")
 END_NAME = "Meeting You in the World o'Shrooms"
