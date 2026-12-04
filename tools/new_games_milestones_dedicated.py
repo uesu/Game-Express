@@ -830,7 +830,13 @@ async def _run_nte(boundary, fetcher, post, video, images, expect_video, *, x=No
             require(record["live"]["media_tier"] == 1 and record["live"]["media_url"] == video, "nte-live-media-tier1")
         else:
             require(not (record.get("launch_media") or {}).get("video"), "nte-no-video-in-fallback")
-            require(record["live"]["media_url"] in images and record["live"]["media_tier"] == 4, "nte-live-lower-tier")
+            # The documented lower tier is the official program art as the
+            # card's primary with the notice's article cover as its second
+            # gallery; without a live pin the cover is the primary. (Claim -5's
+            # trace: the live run has the pin, the offline fixtures did not.)
+            lower_ok = (record["live"]["media_url"] == program_art if program_art
+                        else record["live"]["media_url"] in images)
+            require(lower_ok and record["live"]["media_tier"] == 4, "nte-live-lower-tier")
     require(boundary.attempts == len(script_nte(video, images, expect_video,
                                                 program_art=program_art, kv=kv, late_upgrade=late_upgrade)),
             "nte-script-complete")
