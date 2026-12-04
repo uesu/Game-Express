@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -34,12 +33,19 @@ async def main() -> None:
         report = ("VERSIONS: " + json.dumps(versions, ensure_ascii=False) + "\n"
                   "KV: " + json.dumps(media, ensure_ascii=False, indent=1) + "\n")
         print(report, flush=True)
-        # Job logs are not always downloadable; mirror the report into the step
-        # summary so the check-runs API always carries the resolved KV.
-        summary = Path(os.environ.get("GITHUB_STEP_SUMMARY", ""))
-        if summary.name:
-            with summary.open("a", encoding="utf-8") as handle:
-                handle.write("```json\n" + report + "```\n")
+        # Job logs are not always downloadable and the step summary is not always
+        # populated; mirror the resolved KV into check-run annotations, which the
+        # API always carries. Bounded per annotation (1 KB message limit).
+        print("::notice title=kuro-kv versions::"
+              + json.dumps(versions, ensure_ascii=False)[:800], flush=True)
+        video_meta = media.get("video_meta") or {}
+        artwork_meta = media.get("artwork_meta") or {}
+        print("::notice title=kuro-kv video::" + str(media.get("video") or "")[:800], flush=True)
+        print("::notice title=kuro-kv video-meta::"
+              + json.dumps(video_meta, ensure_ascii=False)[:800], flush=True)
+        print("::notice title=kuro-kv artwork::" + str(media.get("artwork") or "")[:800], flush=True)
+        print("::notice title=kuro-kv artwork-meta::"
+              + json.dumps(artwork_meta, ensure_ascii=False)[:800], flush=True)
 
 
 if __name__ == "__main__":
