@@ -25,6 +25,10 @@ Design guarantees:
       3. Explicitly version-matched WuWa launcher carousel artwork
       4. Reviewed override, program pin, qualifying schedule or Special Program artwork
       5. Omit gallery cleanly
+    The card's second gallery follows the operator-reviewed scenario ladder: a WuWa
+    launcher-KV video pairs with the same slot's full-resolution KV artwork; without a
+    KV video the program art pairs with the official notice's full-res article cover;
+    with neither the card carries on without a gallery.
   * Launch/version identity is separated from selected media tier:
       - Matching-version launch video upgrades an initial artwork/fallback post silently via
         webhook `PATCH` inside `LATE_MEDIA_EDIT_WINDOW_S` (`24 h`) without reposting or re-pinging.
@@ -2252,7 +2256,7 @@ async def _send_endfield_phase2_from_change(ctx, game: Game, record: dict, plans
 
 
 async def _milestone_additional_media(ctx, game: Game, plan: dict, media_url: str | None,
-                                      verified_cache: dict) -> str | None:
+                                      verified_cache: dict, *, kuro_media: dict | None = None) -> str | None:
     """The milestone card's second gallery: the publisher's other media for this launch.
 
     A tier-1 launcher video pairs with the feed's own static KV image (the video's
@@ -2260,6 +2264,14 @@ async def _milestone_additional_media(ctx, game: Game, plan: dict, media_url: st
     official notice's full-res article cover. Never duplicates the primary, never
     invents a source: every URL comes from this version's plan media and is
     re-verified here at selection time.
+
+    Kuro (Wuthering Waves): the launcher's own background slot is the KV pair —
+    when the primary is that slot's video, the same slot's full-resolution KV
+    artwork (`firstFrameImage`, operator-verified against the live launcher)
+    completes the gallery. The slot must be attributed to this version
+    (`_attribute_kuro_background`; `""` is offered to nobody), and the slogan
+    overlay is never media. Without a KV video the card falls through to the
+    program/notice art ladder like every other game.
     """
     if not media_url:
         return None
@@ -2269,6 +2281,13 @@ async def _milestone_additional_media(ctx, game: Game, plan: dict, media_url: st
         if (kv and nte_launcher.valid_image(kv, (background or {}).get("image_sha256")) and kv != media_url
                 and await _verify_url(ctx.fetcher, kv, ctx.now, cache=verified_cache)):
             return kv
+    if game.launcher.get("type") == "kuro" and isinstance(kuro_media, dict) and _is_video_url(media_url):
+        owner = str(kuro_media.get("version") or "").strip()
+        if owner and owner == str(plan.get("version") or "").strip() and media_url == str(kuro_media.get("video") or ""):
+            artwork = str(kuro_media.get("artwork") or "").strip()
+            if (artwork and safe_url(artwork) == artwork and not _is_video_url(artwork) and artwork != media_url
+                    and await _verify_url(ctx.fetcher, artwork, ctx.now, cache=verified_cache)):
+                return artwork
     for img in plan.get("schedule_images") or []:
         u = str(img or "").strip()
         if (u and safe_url(u) == u and not _is_video_url(u) and u != media_url
@@ -3242,10 +3261,14 @@ async def _run_game_maintenance(
                                         else int(entry.get("ts") or start_ts or ctx.now)
                                     )
                                     edit_gallery = None
-                                    if (game.key in ("nte", "endfield") and new_url
+                                    if ((game.key in ("nte", "endfield")
+                                         or game.launcher.get("type") == "kuro")
+                                            and new_url
                                             and not (game.key == "endfield" and locked_video)):
                                         edit_gallery = await _milestone_additional_media(
-                                            ctx, game, plan, new_url, verified_cache)
+                                            ctx, game, plan, new_url, verified_cache,
+                                            kuro_media=(await kuro_media_tagged()
+                                                        if is_kuro else None))
                                     edit_card = maintenance_payload(
                                         game,
                                         _display_identity(game, ver, plan, vstate),
@@ -3358,10 +3381,12 @@ async def _run_game_maintenance(
                                 and await _verify_launch_video(ctx.fetcher, reviewed[0], ctx.now, cache=verified_cache)):
                             additional = reviewed[0]
                 gallery_additional = None
-                if (additional is None and game.key in ("nte", "endfield")
+                if (additional is None
+                        and (game.key in ("nte", "endfield") or game.launcher.get("type") == "kuro")
                         and kind in ("preload", "maintenance", "live")):
                     gallery_additional = await _milestone_additional_media(
-                        ctx, game, plan, media_url, verified_cache)
+                        ctx, game, plan, media_url, verified_cache,
+                        kuro_media=kmedia if game.launcher.get("type") == "kuro" else None)
                 payload = maintenance_payload(
                     game,
                     _display_identity(game, ver, plan, vstate),

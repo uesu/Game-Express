@@ -410,6 +410,192 @@ def test_kuro_completion_notice_posts_servers_live_for_wuthering_waves():
         assert ctx.webhook.sends == [] and ctx.webhook.edits == []
 
 
+# ------------------------------------------------------------------ WuWa KV milestone gallery (the feature-4 scenario ladder)
+# The real 3.8 launcher KV, captured from the live chain on the CI runners
+# (source_research_probe.yml scope=kuro-kv-probe, run 47297115155) and matched by
+# the operator against their own delivered 3.8 record: the KV slot is the video
+# plus its full-resolution KV artwork (firstFrameImage), never the slogan overlay.
+_WUWA_38_BG_CODE = "d5f20901184c427d97817dfa289b4cbd"
+_WUWA_38_VIDEO = ("https://hw-pcdownload-qcloud.aki-game.net/launcher/game/50019/G153/steam/"
+                  "assets/background/20261106/ff0934ed0155490ebee95201b758e07a.mp4")
+_WUWA_38_KV = ("https://hw-pcdownload-qcloud.aki-game.net/launcher/game/50019/G153/steam/"
+               "assets/background/20261106/bbaf7234687942a09b65cd69a2667ce6.webp")
+_WUWA_38_SLOGAN = ("https://hw-pcdownload-qcloud.aki-game.net/launcher/game/50019/G153/steam/"
+                   "assets/background/20261106/4f890473a4ac45c39b4f07a0596dc622.png")
+_WUWA_38_BG_JSON = {"functionSwitch": 1, "backgroundFileType": 2, "backgroundFile": _WUWA_38_VIDEO,
+                    "firstFrameImage": _WUWA_38_KV, "slogan": _WUWA_38_SLOGAN}
+# The scenario's real 3.8 Special Program art and official notice article cover.
+_WUWA_38_PROGRAM = "https://pbs.twimg.com/media/HVyzmyFasAEAQsu.jpg"
+_WUWA_38_ARTICLE = ("https://hw-media-cdn-mingchao.kurogame.com/object/1793894400000/"
+                    "1mjwfjptqlu5av4z22-1793947386371.png")
+
+
+class _KuroFetcher(_Fetcher):
+    """`_Fetcher` with the Kuro launcher chain routed by URL (real captured shapes)."""
+
+    def __init__(self, *, maint=None, available=(), json_map=None):
+        super().__init__(maint=maint, available=available)
+        self._json_map = dict(json_map or {})
+
+    async def get_json(self, url, *, source, headers=None, params=None, retries=2, timeout=None,
+                       allow_redirects=True):
+        if url in self._json_map:
+            return self._json_map[url]
+        return await super().get_json(url, source=source, headers=headers, params=params,
+                                      retries=retries, timeout=timeout, allow_redirects=allow_redirects)
+
+
+def _wuwa_ctx(path, now, items, *, json_map=None, available=()):
+    """The real 3.8 cycle: pre-download opens 2026-11-10, maintenance 2026-11-12 (UTC+8)."""
+    ww_pre, ww_start = 1794276000, 1794427200
+    c = make_ctx(path, now=now, MAINTENANCE_ENABLED="1", ONLY="maintenance", MAINTENANCE_GAMES="wuwa",
+                 DISCORD_WEBHOOK_MAINTENANCE_WUWA=HOOK, PING_MAINTENANCE_WUWA=PING)
+    pre_open, live_now = now >= ww_pre, now >= ww_start
+    # The Kuro launcher version dict carries the background function code, exactly
+    # as `kuro.launcher_versions` returns it (`{"live", "pre", "bg_code"}`).
+    c.versions["wuwa"] = {"live": "3.8" if live_now else "3.7",
+                          "pre": None if (live_now or not pre_open) else "3.8",
+                          "bg_code": _WUWA_38_BG_CODE}
+    c.items["wuwa"] = list(items)
+    c.fetcher = _KuroFetcher(json_map=json_map, available=available)
+    return c
+
+
+def _wuwa_notice():
+    ww_pre = 1794276000
+    return Item("kuro", "wuwa", "5890", "https://wutheringwaves.kurogames.com/en/main/news/detail/5890",
+                "Version 3.8 Update Maintenance Notice",
+                "Version 3.8 pre-download will begin at 2026/11/10 10:00 (UTC+8).\n"
+                "Maintenance Time: 2026/11/12 04:00 - 11:00 (UTC+8)\nCompensation: Astrite ×300",
+                ww_pre - 2 * 86400)
+
+
+def test_wuwa_milestone_cards_carry_the_launcher_kv_video_and_its_full_resolution_kv():
+    """KV detected -> every milestone card galleries [KV video, KV artwork]; slogan never media."""
+    from gamexpress.sources import kuro
+
+    ww_start, ww_pre, ww_end = 1794427200, 1794276000, 1794452400
+    notice = _wuwa_notice()
+    json_map = {kuro.LAUNCHER_V2_BACKGROUND.format(_WUWA_38_BG_CODE): _WUWA_38_BG_JSON}
+    available = {_WUWA_38_VIDEO, _WUWA_38_KV}
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "state.json"
+        ctx = _wuwa_ctx(path, ww_pre - 3 * 86400, [])
+        _run(ctx)                                                          # silent baseline
+        ctx.state.save()
+        ctx = _wuwa_ctx(path, ww_pre + 120, [notice], json_map=json_map, available=available)
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "ww-pre")])
+        _run(ctx)
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        # The scenario payload order: the KV video first, the full-res KV artwork second.
+        assert _gallery_urls(ctx.webhook.sends[0]) == [_WUWA_38_VIDEO, _WUWA_38_KV]
+        flat = _flat(ctx.webhook.sends[0])
+        assert "Pre-Load Started" in flat and _WUWA_38_SLOGAN not in flat and not validate_payload(
+            ctx.webhook.sends[0])
+        preload = _vstate(ctx, "wuwa", "3.8")["preload"]
+        assert preload["media_tier"] == 1 and preload["media_url"] == _WUWA_38_VIDEO
+        assert preload["additional_media_url"] == _WUWA_38_KV
+        ctx.state.save()
+        ctx = _wuwa_ctx(path, ww_start + 120, [notice], json_map=json_map, available=available)
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "ww-maint")])
+        _run(ctx)
+        assert len(ctx.webhook.sends) == 1
+        assert _gallery_urls(ctx.webhook.sends[0]) == [_WUWA_38_VIDEO, _WUWA_38_KV]
+        ctx.state.save()
+        # Servers Live carries the same pair, and a replay reposts nothing.
+        done = ww_end - 300
+        ctx = _wuwa_ctx(path, done + 240, [notice, _kuro_notice(done)],
+                        json_map=json_map, available=available)
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [SendResult(True, 200, "ww-live")])
+        _run(ctx)
+        assert len(ctx.webhook.sends) == 1
+        assert _gallery_urls(ctx.webhook.sends[0]) == [_WUWA_38_VIDEO, _WUWA_38_KV]
+        live = _vstate(ctx, "wuwa", "3.8")["live"]
+        assert live["status"] == "posted" and live["additional_media_url"] == _WUWA_38_KV
+        ctx.state.save()
+        ctx = _wuwa_ctx(path, done + 900, [notice, _kuro_notice(done)],
+                        json_map=json_map, available=available)
+        ctx.webhook = ScriptedWebhook([], [])
+        _run(ctx)
+        assert ctx.webhook.sends == [] and ctx.webhook.edits == []
+
+
+def test_wuwa_without_a_kv_video_pairs_program_art_with_the_notice_article_cover():
+    """No KV video -> Special Program art (full-res twimg orig) + the official article cover."""
+    plan = {"version": "3.8", "preinstall_ts": 1794276000, "maint_start_ts": 1794427200,
+            "schedule_images": [_WUWA_38_ARTICLE], "override": {}}
+    pins = {"wuwa": {"3.8": {"image": _WUWA_38_PROGRAM}}}
+    ctx = type("Context", (), {"now": 1794276000, "versions": {"wuwa": {}},
+                               "fetcher": _Fetcher(available={_WUWA_38_PROGRAM + "?name=orig",
+                                                              _WUWA_38_ARTICLE})})()
+    tier, url = asyncio.run(maintenance.resolve_launch_media(
+        ctx, GAMES["wuwa"], "3.8", plan, {}, basic_info={}, program_pins=pins, kuro_media={}))
+    assert tier == 4 and url == _WUWA_38_PROGRAM + "?name=orig"            # never a small variant
+    additional = asyncio.run(maintenance._milestone_additional_media(
+        ctx, GAMES["wuwa"], plan, url, {}, kuro_media={}))
+    assert additional == _WUWA_38_ARTICLE
+    # A KV slot owned by the version must not hijack a program-art card either:
+    # without the KV video as the primary the ladder stays program art + article cover.
+    tagged = {"video": _WUWA_38_VIDEO, "artwork": _WUWA_38_KV, "version": "3.8"}
+    additional = asyncio.run(maintenance._milestone_additional_media(
+        ctx, GAMES["wuwa"], plan, url, {}, kuro_media=tagged))
+    assert additional == _WUWA_38_ARTICLE
+
+
+def test_wuwa_kv_pair_requires_the_owned_slot_and_never_self_pairs():
+    """Unowned/other-version slots and non-KV primaries pair nothing; the KV never self-pairs."""
+    fetcher = _Fetcher(available={_WUWA_38_KV})
+    ctx = type("Context", (), {"now": 1794276000, "versions": {"wuwa": {}}, "fetcher": fetcher})()
+    plan = {"version": "3.8", "schedule_images": [], "override": {}}
+    unowned = {"video": _WUWA_38_VIDEO, "artwork": _WUWA_38_KV, "version": ""}
+    other = {"video": _WUWA_38_VIDEO, "artwork": _WUWA_38_KV, "version": "3.9"}
+    for tagged in (unowned, other, None):
+        assert asyncio.run(maintenance._milestone_additional_media(
+            ctx, GAMES["wuwa"], plan, _WUWA_38_VIDEO, {}, kuro_media=tagged)) is None
+    owned = {"video": _WUWA_38_VIDEO, "artwork": _WUWA_38_KV, "version": "3.8"}
+    # An image-only card (the KV artwork itself as the primary) never self-pairs...
+    assert asyncio.run(maintenance._milestone_additional_media(
+        ctx, GAMES["wuwa"], plan, _WUWA_38_KV, {}, kuro_media=owned)) is None
+    # ...and a primary video that is not this slot's clip pairs nothing either.
+    assert asyncio.run(maintenance._milestone_additional_media(
+        ctx, GAMES["wuwa"], plan, "https://hw-pcdownload-qcloud.aki-game.net/launcher/other/clip.mp4",
+        {}, kuro_media=owned)) is None
+    # The owned KV video pairs exactly its slot's full-resolution artwork.
+    assert asyncio.run(maintenance._milestone_additional_media(
+        ctx, GAMES["wuwa"], plan, _WUWA_38_VIDEO, {}, kuro_media=owned)) == _WUWA_38_KV
+
+
+def test_wuwa_without_any_media_detection_still_posts_milestones_without_a_gallery():
+    """No KV, no program art, no article cover -> the cards carry on without a gallery."""
+    ww_start, ww_pre, ww_end = 1794427200, 1794276000, 1794452400
+    notice = _wuwa_notice()
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "state.json"
+        ctx = _wuwa_ctx(path, ww_pre - 3 * 86400, [])
+        _run(ctx)                                                          # silent baseline
+        ctx.state.save()
+        ctx = _wuwa_ctx(path, ww_pre + 120, [notice])
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "ww-pre")])
+        _run(ctx)
+        assert not ctx.errors and len(ctx.webhook.sends) == 1
+        assert _gallery_urls(ctx.webhook.sends[0]) == []
+        assert "Pre-Load Started" in _flat(ctx.webhook.sends[0])
+        ctx.state.save()
+        ctx = _wuwa_ctx(path, ww_start + 120, [notice])
+        ctx.webhook = ScriptedWebhook([], [SendResult(True, 200, "ww-maint")])
+        _run(ctx)
+        assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == []
+        ctx.state.save()
+        done = ww_end - 300
+        ctx = _wuwa_ctx(path, done + 240, [notice, _kuro_notice(done)])
+        ctx.webhook = ScriptedWebhook([SendResult(True, 200)], [SendResult(True, 200, "ww-live")])
+        _run(ctx)
+        assert len(ctx.webhook.sends) == 1 and _gallery_urls(ctx.webhook.sends[0]) == []
+        assert "[WW - 3.8] Servers Live" in _flat(ctx.webhook.sends[0])
+        assert _vstate(ctx, "wuwa", "3.8")["live"]["status"] == "posted"
+
+
+
 def test_completion_notice_before_start_or_after_24h_is_ignored():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "state.json"
