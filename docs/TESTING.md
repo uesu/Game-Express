@@ -800,21 +800,6 @@ Verification for the delta on top of the revision above (same offline suite, Pyt
   `reveal_ping_games()` helper rather than silently dropping coverage.
 
 
-## Manual YouTube media extraction probe
-
-`source_research_probe.yml`, scope `youtube-media-probe`, tests three fixed owner-supplied
-YouTube videos on a GitHub-hosted runner. It installs the latest **stable** `yt-dlp[default]`
-and uses the runner's Node runtime; non-stable extractor channels are refused. It has only
-`contents: read`, no secrets/cookies, no Discord transport and no production/state writes.
-Run `python tools/youtube_media_probe_tests.py` for offline selection, request-bound and
-failure-path tests. The live probe selects only a combined HTTPS MP4 with both codecs,
-then reads at most 64 KiB for a runner-side access check. An extraction failure or missing
-combined format is recorded per video, not silently replaced by a video-only stream.
-Inspect the JSON artifact (one-day retention), diagnostics and exact run SHA: a completed
-probe is not evidence of successful extraction, Discord playback, audible sound or quality.
-Candidate links may expire or be IP-bound. This experiment does not implement Feature 6,
-Components V2 delivery or Discord events, and cannot establish cross-IP playback.
-
 ## PR-head-safe claim and fake-transport rehearsal
 
 Public source research and private delivery now have separate manual workflows. Use
