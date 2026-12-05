@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -154,6 +154,96 @@ class YouTubeDiscoveryTests(unittest.TestCase):
     def test_entry_count_bound(self):
         with self.assertRaises(SourceUnavailable):
             youtube.parse_feed(feed(entry() * (youtube.MAX_FEED_ENTRIES + 1)), CHANNEL)
+
+
+def oembed(video="NAKZwsghrDg"):
+    return {"type": "video", "provider_name": "YouTube", "title": "Fixture video",
+            "author_name": "Fixture channel", "html": f'<iframe src="https://www.youtube.com/embed/{video}?feature=oembed"></iframe>'}
+
+
+class PreviewCheckTests(unittest.TestCase):
+    def test_watch_share_shorts_live_and_tracking_are_canonicalized(self):
+        expected = "https://www.youtube.com/watch?v=NAKZwsghrDg"
+        urls = ["NAKZwsghrDg", "https://youtu.be/NAKZwsghrDg?si=tracking",
+                "http://m.youtube.com/watch?v=NAKZwsghrDg&feature=share",
+                "https://www.youtube.com/shorts/NAKZwsghrDg?si=tracking",
+                "https://www.youtube.com/live/NAKZwsghrDg",
+                "https://www.youtube-nocookie.com/embed/NAKZwsghrDg?autoplay=1"]
+        for url in urls:
+            self.assertEqual(youtube.canonical_video_url(url), expected)
+
+    def test_untrusted_or_ambiguous_urls_fail_before_requests(self):
+        urls = ["https://youtube.com.evil.test/watch?v=NAKZwsghrDg",
+                "https://youtu.be/NAKZwsghrDg/extra", "file:///etc/passwd",
+                "https://u:p@youtube.com/watch?v=NAKZwsghrDg",
+                "https://youtube.com:443/watch?v=NAKZwsghrDg",
+                "https://youtube.com/watch?v=NAKZwsghrDg&v=m9bFS7JHFUQ",
+                "https://youtube.com/watch?v=invalid", "https://localhost/NAKZwsghrDg"]
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock()})()
+        for url in urls:
+            with self.assertRaises(ValueError):
+                asyncio.run(youtube.check_preview(fetcher, url))
+        fetcher.get_json.assert_not_called()
+
+    def test_ready_metadata_uses_one_request_without_fetching_thumbnail_or_media(self):
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock(return_value=oembed())})()
+        result = asyncio.run(youtube.check_preview(fetcher, "https://youtu.be/NAKZwsghrDg?si=x"))
+        self.assertEqual(result.status, "metadata_ready")
+        self.assertEqual(result.attempts, 1)
+        fetcher.get_json.assert_awaited_once_with(
+            "https://www.youtube.com/oembed", source="youtube:oembed",
+            params={"url": "https://www.youtube.com/watch?v=NAKZwsghrDg", "format": "json"},
+            retries=0, timeout=8, allow_redirects=False)
+
+    def test_cold_metadata_retries_once_and_keeps_same_video_url(self):
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock(side_effect=[None, oembed()])})()
+        with patch.object(youtube.asyncio, "sleep", new_callable=AsyncMock) as sleep:
+            result = asyncio.run(youtube.check_preview(fetcher, "NAKZwsghrDg"))
+        self.assertEqual(result.status, "metadata_ready")
+        self.assertEqual(result.attempts, 2)
+        self.assertEqual(fetcher.get_json.await_count, 2)
+        self.assertEqual(fetcher.get_json.call_args_list[0], fetcher.get_json.call_args_list[1])
+        sleep.assert_awaited_once_with(1)
+
+    def test_unknown_metadata_is_not_a_deleted_video_or_discord_embed_failure(self):
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock(return_value=None)})()
+        with patch.object(youtube.asyncio, "sleep", new_callable=AsyncMock):
+            result = asyncio.run(youtube.check_preview(fetcher, "NAKZwsghrDg"))
+        self.assertEqual(result.status, "metadata_unavailable")
+        self.assertEqual(result.attempts, 2)
+        self.assertEqual(fetcher.get_json.await_count, 2)
+
+    def test_wrong_video_or_provider_or_bad_html_is_not_ready(self):
+        for data in [oembed("m9bFS7JHFUQ"), {**oembed(), "provider_name": "other"},
+                     {**oembed(), "html": '<iframe src="https://evil.test/embed/NAKZwsghrDg"></iframe>'},
+                     {**oembed(), "html": ""}, {**oembed(), "title": ""}, [],
+                     {**oembed(), "html": oembed()["html"] * 2}]:
+            self.assertFalse(youtube._valid_oembed(data, "https://www.youtube.com/watch?v=NAKZwsghrDg"))
+
+    def test_absent_blank_removed_and_fallback_routes_do_not_check_metadata(self):
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock()})()
+        for env in [{}, {CHANNEL.webhook_secret: " "}, {"DISCORD_WEBHOOK_URL": "unused"},
+                    {"DISCORD_WEBHOOK_NEWS_WUWA": "unused"}, {"FORCE_WEBHOOK": "unused"}]:
+            self.assertIsNone(asyncio.run(youtube.prepare_notification(
+                fetcher, env, CHANNEL, youtube.Upload("NAKZwsghrDg", "fixture", 1))))
+        fetcher.get_json.assert_not_called()
+
+    def test_prepared_message_is_plain_watch_link_not_components_or_suppressed_embed(self):
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock(return_value=oembed())})()
+        result = asyncio.run(youtube.prepare_notification(
+            fetcher, {CHANNEL.webhook_secret: "private"}, CHANNEL, youtube.Upload("NAKZwsghrDg", "fixture", 1)))
+        self.assertEqual(result.payload, {
+            "content": "New upload from Wuthering Waves! https://www.youtube.com/watch?v=NAKZwsghrDg",
+            "allowed_mentions": {"parse": []}})
+        self.assertNotIn("private", repr(result))
+
+    def test_cold_notification_is_deferred_without_transport_or_state_changes(self):
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock(return_value=None)})()
+        with patch.object(youtube.asyncio, "sleep", new_callable=AsyncMock):
+            result = asyncio.run(youtube.prepare_notification(
+                fetcher, {CHANNEL.webhook_secret: "private"}, CHANNEL, youtube.Upload("NAKZwsghrDg", "fixture", 1)))
+        self.assertIsNone(result.payload)
+        self.assertEqual(result.preview.status, "metadata_unavailable")
 
 
 if __name__ == "__main__":

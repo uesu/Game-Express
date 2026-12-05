@@ -5,12 +5,15 @@ API. An entry's video ID is the identity, never its timestamp or mutable title.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as ET
 
 from ..models import SourceUnavailable
@@ -139,13 +142,128 @@ async def discover(fetcher, env: Mapping[str, str], *, channels: Sequence[Channe
     channels = load_channels() if channels is None else channels
     results = {}
     for channel in configured_channels(channels, env):
-        text = await fetcher.get_text(channel.feed_url, source=f"youtube:{channel.key}", retries=0,
-                                      headers={"Accept": "application/atom+xml"}, allow_redirects=False)
-        if text is None:
-            results[channel.key] = Discovery(channel, None, "YouTube feed unavailable")
-            continue
-        try:
-            results[channel.key] = Discovery(channel, parse_feed(text, channel))
-        except SourceUnavailable as exc:
-            results[channel.key] = Discovery(channel, None, str(exc))
+        results[channel.key] = await fetch_feed(fetcher, channel)
     return results
+
+
+async def fetch_feed(fetcher, channel: Channel) -> Discovery:
+    """One read-only fetch, shared by gated discovery and explicit manual audit."""
+    text = await fetcher.get_text(channel.feed_url, source=f"youtube:{channel.key}", retries=0,
+                                  headers={"Accept": "application/atom+xml"}, allow_redirects=False)
+    if text is None:
+        return Discovery(channel, None, "YouTube feed unavailable")
+    try:
+        return Discovery(channel, parse_feed(text, channel))
+    except SourceUnavailable as exc:
+        return Discovery(channel, None, str(exc))
+
+
+def canonical_video_url(value: str) -> str:
+    """Heal known watch/share/Shorts/live URL shapes to HTTPS without tracking.
+
+    This changes URL syntax only. It cannot warm or invalidate Discord's cache.
+    Arbitrary hosts, credentials, ports and ambiguous video IDs fail before HTTP.
+    """
+    if not isinstance(value, str):
+        raise ValueError("Invalid YouTube video URL")
+    value = value.strip()
+    if VIDEO_ID.fullmatch(value):
+        return f"https://www.youtube.com/watch?v={value}"
+    try:
+        parts = urlsplit(value)
+        if (parts.scheme not in ("https", "http") or parts.username or parts.password
+                or parts.port is not None or not parts.hostname):
+            raise ValueError("Invalid YouTube video URL")
+        host = parts.hostname.lower()
+        path = parts.path.strip("/").split("/")
+        video_id = ""
+        if host in ("youtu.be", "www.youtu.be") and len(path) == 1:
+            video_id = path[0]
+        elif host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"):
+            if path == ["watch"]:
+                ids = parse_qs(parts.query).get("v", [])
+                video_id = ids[0] if len(ids) == 1 else ""
+            elif len(path) == 2 and path[0] in ("shorts", "live", "embed"):
+                video_id = path[1]
+        elif host in ("youtube-nocookie.com", "www.youtube-nocookie.com") and len(path) == 2 and path[0] == "embed":
+            video_id = path[1]
+        if not VIDEO_ID.fullmatch(video_id):
+            raise ValueError("Invalid YouTube video ID")
+        return f"https://www.youtube.com/watch?v={video_id}"
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Invalid YouTube video URL") from exc
+
+
+class _Iframe(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sources: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "iframe":
+            self.sources.extend(value for key, value in attrs if key == "src" and value)
+
+
+@dataclass(frozen=True)
+class PreviewCheck:
+    url: str
+    status: str  # metadata_ready | metadata_unavailable; NEVER Discord-playback proof
+    attempts: int
+    title: str = ""
+    author: str = ""
+
+
+def _valid_oembed(data, expected_url: str) -> bool:
+    if (not isinstance(data, dict) or data.get("type") != "video"
+            or data.get("provider_name") != "YouTube"
+            or not isinstance(data.get("title"), str) or not data["title"].strip()
+            or not isinstance(data.get("html"), str) or len(data["html"]) > 16384):
+        return False
+    parser = _Iframe()
+    parser.feed(data["html"])
+    try:
+        return len(parser.sources) == 1 and canonical_video_url(parser.sources[0]) == expected_url
+    except ValueError:
+        return False
+
+
+async def check_preview(fetcher, value: str) -> PreviewCheck:
+    """Canonicalize, then retry cold/unavailable YouTube oEmbed once, not a POST.
+
+    The result describes YouTube metadata only, not Discord's native embed/cache.
+    No cache-busting URL, external proxy, cookies, thumbnail or media download.
+    """
+    url = canonical_video_url(value)
+    for attempt in (1, 2):
+        data = await fetcher.get_json(
+            "https://www.youtube.com/oembed", source="youtube:oembed",
+            params={"url": url, "format": "json"}, retries=0, timeout=8, allow_redirects=False,
+        )
+        if _valid_oembed(data, url):
+            return PreviewCheck(url, "metadata_ready", attempt, data["title"],
+                                data.get("author_name") if isinstance(data.get("author_name"), str) else "")
+        if attempt == 1:
+            await asyncio.sleep(1)
+    return PreviewCheck(url, "metadata_unavailable", 2)
+
+
+@dataclass(frozen=True)
+class PreparedNotification:
+    preview: PreviewCheck
+    payload: dict | None
+
+
+async def prepare_notification(fetcher, env: Mapping[str, str], channel: Channel,
+                               upload: Upload) -> PreparedNotification | None:
+    """No route -> zero requests. Metadata cold -> defer, never call it deleted.
+
+    Future delivery orchestration must persist pending IDs, respect the global pause
+    and handle delivery ambiguity. This function does not send or advance any ledger.
+    """
+    if not configured_channels((channel,), env):
+        return None
+    preview = await check_preview(fetcher, upload.url)
+    payload = None
+    if preview.status == "metadata_ready":
+        payload = {"content": f"New upload from {channel.name}! {preview.url}", "allowed_mentions": {"parse": []}}
+    return PreparedNotification(preview, payload)

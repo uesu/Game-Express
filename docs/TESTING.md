@@ -810,9 +810,29 @@ FORCE webhook routes do not activate it. The reader checks channel/video identit
 distinct IDs at identical timestamps, builds canonical watch URLs and rejects malformed or
 partial feeds rather than supplying an empty baseline. No video or thumbnail is fetched.
 
-This is the discovery foundation only: runner orchestration, silent first-run baseline,
-durable delivery/deduplication, explicit webhook inventory and notification acceptance tests
-are not yet implemented. No notifications are active. The finite feed cannot guarantee full
+The preview-preparation helper normalizes supported watch/share/Shorts/live links to an HTTPS
+watch URL, removes tracking and checks YouTube oEmbed for the same video. It retries missing
+or malformed metadata once after one second (at most two eight-second GETs; no redirects),
+then returns `metadata_unavailable` with no notification payload. It does not label the video
+deleted or claim a Discord embed failure. Ready metadata yields a plain message with no
+Components V2, angle-bracket suppression, embed-suppression flag or allowed mentions. Missing
+webhooks skip preparation entirely, including all metadata requests. This cannot warm,
+invalidate, force or verify Discord's cache, native preview, audio or playback. The future
+runner must retain cold/pending IDs for later retries without duplicate sends.
+
+`source_research_probe.yml`, manual scope `youtube-source-audit`, explicitly reads **all** ten
+manifest channels for this owner-authorized diagnostic, regardless of notification secrets.
+It shares the actual feed reader, checks the newest feed item's oEmbed metadata, and compares
+the leading public Videos/Shorts/Live tab IDs with the finite feed. Channel-page identity is
+checked; pages without verifiable data remain unverified. This is not an override in runtime
+discovery and never activates notifications. It has read-only permissions, no secrets or
+Discord requests and no state writes. Escaped check annotations expose per-channel evidence;
+a completed job alone does not establish feed freshness or complete coverage. Run
+`python tools/youtube_source_audit.py --self-test` for its offline parser checks.
+
+This is the discovery/preview-preparation foundation only: runner orchestration, silent
+first-run baseline, durable delivery/deduplication, explicit webhook inventory and end-to-end
+notification acceptance tests are not yet implemented. No notifications are active. The finite feed cannot guarantee full
 history, recovery across arbitrary outages, or complete Shorts/livestream coverage. Direct-media
 extraction, Components V2 video conversion and Discord events are out of scope. No production
 merge, deployment, dispatch or state initialization is authorized by these offline tests.

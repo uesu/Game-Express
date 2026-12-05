@@ -72,9 +72,13 @@ when a reviewed clip expires, and never substitute launch-only feed media as mid
 ## Feature 6 — implementation in progress
 
 The direct-media extraction experiment was removed and PR #232 closed without merge.
-Feature 6 currently has only the keyless Atom discovery foundation and the owner-supplied
-`config/youtube_channels.json` manifest. The runner does not invoke it yet: no notification
-activation, delivery ledger or new workflow secrets are implemented. Dedicated non-empty
+Feature 6 currently has keyless Atom discovery, canonical-link/oEmbed preview preparation,
+and the owner-supplied `config/youtube_channels.json` manifest. The runner does not invoke
+it yet: no notification activation, delivery ledger or new workflow secrets are implemented.
+YouTube `metadata_ready` is not proof of Discord preview/cache/playback; unknown metadata
+must defer, never drop an ID or cause a duplicate POST. The explicit owner-requested manual
+`youtube-source-audit` checks all channels without notification secrets, separately from
+runtime gating; it has no Discord, cookies, yt-dlp or state writes. Dedicated non-empty
 `DISCORD_WEBHOOK_YOUTUBE_<KEY>` alone selects discovery; never use fallback webhooks or
 fetch missing/removed routes. Direct-media extraction, URLasso and Discord events are excluded.
 Do not confuse synthetic parser/request-count tests with live channel ownership or coverage.
