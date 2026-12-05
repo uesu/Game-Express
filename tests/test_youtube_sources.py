@@ -203,7 +203,7 @@ class PreviewCheckTests(unittest.TestCase):
         self.assertEqual(result.status, "metadata_ready")
         self.assertEqual(result.attempts, 1)
         fetcher.get_json.assert_awaited_once_with(
-            "https://www.youtube.com/oembed", source="youtube:oembed",
+            "https://www.youtube.com/oembed", source="youtube:oembed:NAKZwsghrDg",
             params={"url": "https://www.youtube.com/watch?v=NAKZwsghrDg", "format": "json"},
             retries=0, timeout=8, allow_redirects=False)
 

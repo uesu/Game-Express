@@ -13,7 +13,7 @@ import os
 import re
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +65,30 @@ def parse_tab(body: str | None, channel_id: str, expected_tab: str = "videos") -
             "selected_tab": selected.get("title"), "leading_ids": ids[:3]}
 
 
+def parse_watch(body: str | None, video_id: str) -> dict:
+    """Read public page metadata only, never execute JS or fetch media."""
+    if body is None:
+        return {"status": "watch_page_unavailable"}
+    match = re.search(r"(?:var\s+)?ytInitialPlayerResponse\s*=\s*", body)
+    if not match:
+        return {"status": "player_metadata_unavailable"}
+    try:
+        data, _ = json.JSONDecoder().raw_decode(body[match.end():])
+    except ValueError:
+        return {"status": "player_metadata_invalid"}
+    if not isinstance(data, dict) or not isinstance(data.get("videoDetails"), dict):
+        return {"status": "video_identity_unverified"}
+    if data["videoDetails"].get("videoId") != video_id:
+        return {"status": "video_identity_unverified"}
+    playability = data.get("playabilityStatus") or {}
+    microformat = (data.get("microformat") or {}).get("playerMicroformatRenderer") or {}
+    return {"status": "observed", "published_at": microformat.get("publishDate"),
+            "playability_status": playability.get("status"), "reason": str(playability.get("reason") or "")[:300],
+            "playable_in_embed": playability.get("playableInEmbed"),
+            "is_live_content": data["videoDetails"].get("isLiveContent"),
+            "is_upcoming": data["videoDetails"].get("isUpcoming")}
+
+
 def notice(title: str, value) -> None:
     text = json.dumps(value, ensure_ascii=True)
     text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -78,13 +102,21 @@ async def audit_channel(fetcher, channel: youtube.Channel) -> dict:
     result["feed_error"] = discovery.error
     feed_ids = {item.video_id for item in discovery.uploads or ()}
     result["feed_count"] = len(feed_ids) if discovery.uploads is not None else None
+    oldest_day = ""
     if discovery.uploads:
+        oldest_day = datetime.fromtimestamp(discovery.uploads[0].published_ts, timezone.utc).date().isoformat()
+        result["feed_oldest_day"] = oldest_day
         newest = discovery.uploads[-1]
         result["feed_newest"] = {"video_id": newest.video_id, "title": newest.title,
                                  "published_at": datetime.fromtimestamp(newest.published_ts, timezone.utc).isoformat(),
                                  "url": newest.url}
         preview = await youtube.check_preview(fetcher, newest.url)
-        result["latest_metadata"] = {"status": preview.status, "attempts": preview.attempts, "author": preview.author}
+        result["latest_metadata"] = {"status": preview.status, "attempts": preview.attempts,
+                                     "author": preview.author, "reason": preview.reason}
+        if preview.status != "metadata_ready":
+            body = await fetcher.get_text(newest.url, source=f"youtube:audit:{channel.key}:latest-watch",
+                                          retries=0, timeout=12)
+            result["latest_watch_metadata"] = parse_watch(body, newest.video_id)
     result["tabs"] = {}
     for tab in ("videos", "shorts", "streams"):
         body = await fetcher.get_text(
@@ -95,6 +127,19 @@ async def audit_channel(fetcher, channel: youtube.Channel) -> dict:
         if observed.get("leading_ids"):
             observed["leading_in_feed"] = {video_id: (video_id in feed_ids if discovery.uploads is not None else None)
                                            for video_id in observed["leading_ids"]}
+            head = observed["leading_ids"][0]
+            if discovery.uploads is not None and head not in feed_ids:
+                # One missing head per tab: distinguish older rolling-window items
+                # from unexplained gaps without pretending they are new uploads.
+                page = await fetcher.get_text(f"https://www.youtube.com/watch?v={head}",
+                                              source=f"youtube:audit:{channel.key}:{tab}:head-watch", retries=0, timeout=12)
+                observed["head_watch_metadata"] = parse_watch(page, head)
+                published = observed["head_watch_metadata"].get("published_at")
+                if isinstance(published, str) and oldest_day:
+                    try:
+                        observed["head_older_than_feed_day"] = date.fromisoformat(published[:10]) < date.fromisoformat(oldest_day)
+                    except ValueError:
+                        observed["head_older_than_feed_day"] = None
         result["tabs"][tab] = observed
     result["http_failures"] = {key: health.last_error for key, health in fetcher.health.items()
                                if channel.key in key.split(":") and health.fail}
@@ -145,7 +190,15 @@ def self_test() -> None:
     assert parse_tab("<html>sign in</html>", identity)["status"] == "initial_data_unavailable"
     assert parse_tab(body, identity, "shorts")["status"] == "requested_tab_not_exposed"
     assert parse_tab("var ytInitialData = [];", identity)["status"] == "channel_identity_unverified"
-    print("YouTube audit parser: 6 offline checks passed; no network or Discord")
+    player = {"videoDetails": {"videoId": "NAKZwsghrDg", "isUpcoming": True},
+              "playabilityStatus": {"status": "LIVE_STREAM_OFFLINE", "playableInEmbed": True},
+              "microformat": {"playerMicroformatRenderer": {"publishDate": "2026-12-01T00:00:00+00:00"}}}
+    watch = "var ytInitialPlayerResponse = " + json.dumps(player) + ";"
+    assert parse_watch(watch, "NAKZwsghrDg")["published_at"] == "2026-12-01T00:00:00+00:00"
+    assert parse_watch(watch, "NAKZwsghrDg")["is_upcoming"] is True
+    assert parse_watch(watch, "m9bFS7JHFUQ")["status"] == "video_identity_unverified"
+    assert parse_watch(None, "NAKZwsghrDg")["status"] == "watch_page_unavailable"
+    print("YouTube audit parser: 10 offline checks passed; no network or Discord")
 
 
 if __name__ == "__main__":

@@ -219,6 +219,7 @@ class PreviewCheck:
     attempts: int
     title: str = ""
     author: str = ""
+    reason: str = ""
 
 
 def _valid_oembed(data, expected_url: str) -> bool:
@@ -242,17 +243,21 @@ async def check_preview(fetcher, value: str) -> PreviewCheck:
     No cache-busting URL, external proxy, cookies, thumbnail or media download.
     """
     url = canonical_video_url(value)
+    source = "youtube:oembed:" + parse_qs(urlsplit(url).query)["v"][0]
+    reason = ""
     for attempt in (1, 2):
         data = await fetcher.get_json(
-            "https://www.youtube.com/oembed", source="youtube:oembed",
+            "https://www.youtube.com/oembed", source=source,
             params={"url": url, "format": "json"}, retries=0, timeout=8, allow_redirects=False,
         )
         if _valid_oembed(data, url):
             return PreviewCheck(url, "metadata_ready", attempt, data["title"],
                                 data.get("author_name") if isinstance(data.get("author_name"), str) else "")
+        health = getattr(fetcher, "health", {}).get(source)
+        reason = (getattr(health, "last_error", "") or "request_unavailable") if data is None else "invalid_oembed_metadata"
         if attempt == 1:
             await asyncio.sleep(1)
-    return PreviewCheck(url, "metadata_unavailable", 2)
+    return PreviewCheck(url, "metadata_unavailable", 2, reason=reason)
 
 
 @dataclass(frozen=True)
