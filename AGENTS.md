@@ -63,6 +63,11 @@ the officially locked outgoing board and preserves the launch window. Future pro
 may legitimately retain TBA fields. Verify both exact no-send preview and live-shaped trace before
 any new one-shot milestone claim. Do not reset sent/held claims or treat rehearsal as production
 catch-up. See existing testing/configuration docs; evidence and exact-head verdict go in the PR.
+Follow-up: distinguish a fully parsed published Chartered inventory from a program-only unknown;
+RE-Factor is not a second Chartered phase and an event-claim debut is not a rate-up. A single
+published row never finalizes discovery. Both NTE standalone milestone cards select/verify both
+galleries; the raw notice cover is not the selected media ladder. Preserve legitimate fallback
+when a reviewed clip expires, and never substitute launch-only feed media as mid-version proof.
 
 ## Operational summary output
 

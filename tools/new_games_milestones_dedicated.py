@@ -62,7 +62,7 @@ PROFILE = "new-games-milestones-dedicated"
 CLAIM_PROFILES = (PROFILE, "new-games-milestones-dedicated-2", "new-games-milestones-dedicated-3",
                   "new-games-milestones-dedicated-4", "new-games-milestones-dedicated-5",
                   "new-games-milestones-dedicated-6", "new-games-milestones-dedicated-7",
-                  "new-games-milestones-dedicated-8", "new-games-milestones-dedicated-9")
+                  "new-games-milestones-dedicated-8", "new-games-milestones-dedicated-9", "new-games-milestones-dedicated-10")
 NOTE = ("🧪 MILESTONE MEDIA TEST — real publisher/launcher media verified this run; "
         "simulated observation/clock and isolated state")
 END_NAME = "Meeting You in the World o'Shrooms"
@@ -421,6 +421,11 @@ async def run_program_phase(program_factory, key, version, program, notice_posts
             if key == "endfield":
                 # The debut-operator evidence is the current launch's ground
                 # truth; historical phases assert only their own bound headline.
+                if version == "1.5":
+                    require(data.get("endfield_chartered_count") == 1, "ef-single-chartered-evidence")
+                    require("✦ Chartered Headhunting: Typhoeus" in flat and "Second Chartered" not in flat,
+                            "ef-single-chartered-rendered")
+                    require("5★ Purrchena (Event Reward)" in flat, "ef-debut-event-reward")
                 if version == END_VERSION:
                     debuts = data.get("endfield_new_operators")
                     require(debuts == {"6": ["Kay"], "5": ["Mimino"]}, "ef-new-operators")
@@ -878,6 +883,7 @@ class Phase2Boundary:
         self.request, self.edit_cb, self.media = request, edit, frozenset(media)
         self.card_done = self.labeled = self.live_done = self.held = False
         self.card_id = None
+        self.card_media = None
 
     def _mark(self, payload):
         marked = mark_test(payload, NOTE)
@@ -901,10 +907,12 @@ class Phase2Boundary:
             if hit is None or not urls <= self.media or validate_payload(marked) or NOTE not in flat:
                 return self._held(f"card media={sorted(urls)[:3]}", flat)
             self.card_done = True
+            self.card_media = urls
             if hit.startswith("[NTE - 1.5]"):
                 self.labeled = True
         elif not self.live_done:
             if ("[NTE - 1.5] Phase 2: Servers Live" not in flat or not urls <= self.media
+                    or urls != self.card_media or not urls
                     or validate_payload(marked) or NOTE not in flat):
                 return self._held(f"live media={sorted(urls)[:3]}", flat)
             self.live_done = True
@@ -932,6 +940,7 @@ class Phase2Boundary:
                 and set(_media_urls(marked)) <= self.media
                 and not validate_payload(marked) and NOTE in flat):
             self.labeled = True
+            self.card_media = set(_media_urls(marked))
         else:
             return self._held("edit", flat)
         try:
@@ -1122,6 +1131,9 @@ async def run_nte_two_windows(boundary_factory, fetcher, data, *, live=False):
                 event = next((e for e in (record.get("nte_events") or {}).values()
                               if isinstance(e, dict) and e.get("start_ts") == p2_start), None)
                 require(event.get("live_status") == "posted", "p2-live-posted")
+                expected = {u for u in (event.get("milestone_media_url"), event.get("additional_media_url")) if u}
+                actual = {u for u in (event.get("live_media_url"), event.get("live_additional_media_url")) if u}
+                require(actual == expected and bool(actual), "p2-live-media-pair-retained")
             else:
                 print("::notice title=Milestone media preflight::the publisher's Phase 2 completion "
                       "detail is unavailable or unverified this run; no live Phase 2 Servers Live "
@@ -1643,7 +1655,9 @@ async def _exercise_all(data, boundary_factory, program_factory, fetcher_a, fetc
             latest = max(latest, program["air"] + 3600)
         await run_program_phase(program_factory, "endfield", version, program,
                                 program["notices"], latest,
-                                lambda marked, flat, _v=version: "Maintenance" in flat)
+                                lambda marked, flat, _v=version: "Maintenance" in flat and (_v != "1.5" or (
+                                    "✦ Chartered Headhunting: Typhoeus" in flat and "Second Chartered" not in flat
+                                    and "5★ Purrchena (Event Reward)" in flat)))
     await run_program_phase(program_factory, "endfield", END_VERSION, data["programs"]["endfield"],
                             [end_post, data["notes_post"]], data["latest_notice_ef"],
                             lambda marked, flat: "Kay" in flat and "Mimino" in flat and "Maintenance" in flat)

@@ -1118,6 +1118,22 @@ Behavior and safety invariants (`gamexpress/maintenance.py`):
   re-ping). The same moment rewrites the `Maintenance Started` card's `End Time` to the actual
   reopening (`end_actual`, silent `PATCH`, `timing_edit_*` budget) and the scheduled end is never
   restored afterwards. `REPOST=<game>:<version>:live` re-sends a single card on demand.
+- **Published Endfield inventory, not a mandatory second slot:** a fully parsed, bounded
+  official Update Notes headhunting section supplies its own Chartered count. When it lists
+  one Chartered banner and no later second roster is known, render one `Chartered Headhunting`
+  row; RE-Factor banners remain separate. A program announcement alone, incomplete/unsupported
+  notes, or missing detection keeps the normal unknown placeholders. This is the published
+  inventory, not a claim that a future second banner is impossible: discovery stays open and a
+  later second roster restores both numbered rows. No per-version name/count override is used.
+  Explicit event-claim debut operators are annotated `(Event Reward)` on the New Operators
+  line, without implying a rate-up or repeating the same reward on another line.
+- **NTE standalone-event galleries:** Maintenance Started and Servers Live use the same
+  selection ladder: a strictly verified, explicitly reviewed mid-version version-level video,
+  otherwise matching-version official program art, otherwise the event notice cover, otherwise
+  no gallery. A video/program primary pairs with the verified event cover when distinct.
+  Reopening re-verifies media; an expired video falls back rather than being blindly retained.
+  Do not borrow a launch-only feed video/KV as Phase 2 proof. Selected primary/additional URLs
+  and tier are recorded separately from the event's notice cover after confirmed delivery.
 - **Evidence completeness is not a clock deadline:** NTE mid-version notices can add the
   second roster and maintenance window to an existing officially anchored program card. The
   outgoing board must match that card's official phase-one roster; the separate window never
