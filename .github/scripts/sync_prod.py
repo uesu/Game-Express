@@ -72,6 +72,7 @@ SYNC_SINGLE_FILES = (
     "ruff.toml",
     "config/games.json",
     "config/overrides.json",
+    "config/youtube_channels.json",
     "state/.gitkeep",
 )
 

@@ -800,6 +800,23 @@ Verification for the delta on top of the revision above (same offline suite, Pyt
   `reveal_ping_games()` helper rather than silently dropping coverage.
 
 
+## Feature 6 — YouTube discovery foundation (implementation in progress)
+
+`python tests/test_youtube_sources.py` tests the keyless Atom reader against synthetic
+fixtures, not live channel ownership/feed responses. The owner-supplied ten-channel manifest
+is `config/youtube_channels.json`. Only a non-empty `DISCORD_WEBHOOK_YOUTUBE_<KEY>` selects
+a source: absent, removed or blank secrets cause zero discovery requests. Generic, NEWS and
+FORCE webhook routes do not activate it. The reader checks channel/video identities, retains
+distinct IDs at identical timestamps, builds canonical watch URLs and rejects malformed or
+partial feeds rather than supplying an empty baseline. No video or thumbnail is fetched.
+
+This is the discovery foundation only: runner orchestration, silent first-run baseline,
+durable delivery/deduplication, explicit webhook inventory and notification acceptance tests
+are not yet implemented. No notifications are active. The finite feed cannot guarantee full
+history, recovery across arbitrary outages, or complete Shorts/livestream coverage. Direct-media
+extraction, Components V2 video conversion and Discord events are out of scope. No production
+merge, deployment, dispatch or state initialization is authorized by these offline tests.
+
 ## PR-head-safe claim and fake-transport rehearsal
 
 Public source research and private delivery now have separate manual workflows. Use

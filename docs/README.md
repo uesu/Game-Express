@@ -38,6 +38,10 @@ are the short overviews. The operational instructions live here:
 | [Coverage and safe verification](CONFIGURATION.md#source-coverage-and-safe-verification) | source/index limits, no backfill/state reset, offline versus live evidence |
 | [Sources](SOURCES.md#optional-full-content-news-adapter-2026-10-18) / [testing](TESTING.md#official-news-offline-coverage-and-read-only-checks) | adapters, bounded media preflight/refresh/holds, offline checks, read-only verification and benchmark command |
 
+Feature 6 work has started with the [YouTube discovery foundation](TESTING.md#feature-6--youtube-discovery-foundation-implementation-in-progress).
+It is not wired into the runner and cannot post yet; direct-media extraction and Discord events
+are excluded. Existing Features 1–5 keep their current behavior.
+
 ## How it works
 
 | Doc | What's in it |

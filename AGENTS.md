@@ -69,6 +69,16 @@ published row never finalizes discovery. Both NTE standalone milestone cards sel
 galleries; the raw notice cover is not the selected media ladder. Preserve legitimate fallback
 when a reviewed clip expires, and never substitute launch-only feed media as mid-version proof.
 
+## Feature 6 — implementation in progress
+
+The direct-media extraction experiment was removed and PR #232 closed without merge.
+Feature 6 currently has only the keyless Atom discovery foundation and the owner-supplied
+`config/youtube_channels.json` manifest. The runner does not invoke it yet: no notification
+activation, delivery ledger or new workflow secrets are implemented. Dedicated non-empty
+`DISCORD_WEBHOOK_YOUTUBE_<KEY>` alone selects discovery; never use fallback webhooks or
+fetch missing/removed routes. Direct-media extraction, URLasso and Discord events are excluded.
+Do not confuse synthetic parser/request-count tests with live channel ownership or coverage.
+
 ## Operational summary output
 
 Use the existing `runner.py::write_summary`; do not introduce a second reporting
