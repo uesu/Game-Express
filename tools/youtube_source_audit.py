@@ -93,7 +93,7 @@ async def audit_channel(fetcher, channel: youtube.Channel) -> dict:
         )
         observed = parse_tab(body, channel.channel_id, tab)
         if observed.get("leading_ids"):
-            observed["leading_in_feed"] = {video_id: video_id in feed_ids
+            observed["leading_in_feed"] = {video_id: (video_id in feed_ids if discovery.uploads is not None else None)
                                            for video_id in observed["leading_ids"]}
         result["tabs"][tab] = observed
     result["http_failures"] = {key: health.last_error for key, health in fetcher.health.items()
@@ -120,9 +120,10 @@ async def main() -> None:
               "feed_ok": sum(row["feed_count"] is not None for row in results),
               "latest_metadata_ready": sum(row.get("latest_metadata", {}).get("status") == "metadata_ready" for row in results),
               "note": "Diagnostic completion is not source-health or Discord playback acceptance."}
-    notice("YouTube audit summary", header)
-    for result in results:
-        notice("YouTube channel audit", result)
+    # GitHub limits notices per step; use exactly ten, one for each channel.
+    # Keep the overall summary in the first notice rather than losing channel 10.
+    for index, result in enumerate(results):
+        notice("YouTube channel audit", {**result, **({"audit_summary": header} if index == 0 else {})})
     # Escaped annotations above remain readable via checks API even if log download
     # redirects are inaccessible. Prevent raw external text from issuing commands.
     token = uuid.uuid4().hex

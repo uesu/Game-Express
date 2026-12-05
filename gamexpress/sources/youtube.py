@@ -103,7 +103,9 @@ def parse_feed(text: str, channel: Channel) -> tuple[Upload, ...]:
     except ET.ParseError as exc:
         raise SourceUnavailable("YouTube returned invalid Atom XML") from exc
     if root.tag != ATOM + "feed" or root.findtext(YT + "channelId") != channel.channel_id:
-        raise SourceUnavailable("YouTube feed channel identity did not match")
+        observed = (root.findtext(YT + "channelId") or "")[:80]
+        feed_id = (root.findtext(ATOM + "id") or "")[:100]
+        raise SourceUnavailable(f"YouTube feed channel identity did not match (channel={observed!r}, id={feed_id!r})")
     entries = root.findall(ATOM + "entry")
     if len(entries) > MAX_FEED_ENTRIES:
         raise SourceUnavailable("YouTube feed entry limit exceeded")
