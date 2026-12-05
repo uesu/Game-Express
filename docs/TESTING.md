@@ -808,7 +808,9 @@ is `config/youtube_channels.json`. Only a non-empty `DISCORD_WEBHOOK_YOUTUBE_<KE
 a source: absent, removed or blank secrets cause zero discovery requests. Generic, NEWS and
 FORCE webhook routes do not activate it. The reader checks channel/video identities, retains
 distinct IDs at identical timestamps, builds canonical watch URLs and rejects malformed or
-partial feeds rather than supplying an empty baseline. No video or thumbnail is fetched.
+partial feeds rather than supplying an empty baseline. Live feeds were observed to omit the
+`UC` prefix in channel identifiers; both full and prefixless forms must match the configured
+channel exactly, and conflicting feed IDs are rejected. No video or thumbnail is fetched.
 
 The preview-preparation helper normalizes supported watch/share/Shorts/live links to an HTTPS
 watch URL, removes tracking and checks YouTube oEmbed for the same video. It retries missing
@@ -823,8 +825,12 @@ runner must retain cold/pending IDs for later retries without duplicate sends.
 `source_research_probe.yml`, manual scope `youtube-source-audit`, explicitly reads **all** ten
 manifest channels for this owner-authorized diagnostic, regardless of notification secrets.
 It shares the actual feed reader, checks the newest feed item's oEmbed metadata, and compares
-the leading public Videos/Shorts/Live tab IDs with the finite feed. Channel-page identity is
-checked; pages without verifiable data remain unverified. This is not an override in runtime
+the leading public Videos/Shorts/Live tab IDs with the finite feed. If a tab's first ID is
+outside the feed window, one public watch-page metadata check attempts to establish its
+publication date; a challenge or missing identity remains unverified, never assumed old or
+new. Missing latest oEmbed metadata also gets a public page diagnostic, including upcoming
+stream status when verifiable. Channel-page identity is checked; pages without verifiable
+data remain unverified. This is not an override in runtime
 discovery and never activates notifications. It has read-only permissions, no secrets or
 Discord requests and no state writes. Escaped check annotations expose per-channel evidence;
 a completed job alone does not establish feed freshness or complete coverage. Run

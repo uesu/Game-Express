@@ -57,12 +57,18 @@ def parse_tab(body: str | None, channel_id: str, expected_tab: str = "videos") -
         return {"status": "requested_tab_not_exposed", "selected_tab": selected.get("title"),
                 "channel_title": metadata.get("title")}
     ids = []
+    published_text = {}
     for node in _walk(selected["content"]):
         video_id = node.get("videoId")
-        if isinstance(video_id, str) and youtube.VIDEO_ID.fullmatch(video_id) and video_id not in ids:
-            ids.append(video_id)
+        if isinstance(video_id, str) and youtube.VIDEO_ID.fullmatch(video_id):
+            if video_id not in ids:
+                ids.append(video_id)
+            published = node.get("publishedTimeText")
+            if isinstance(published, dict) and isinstance(published.get("simpleText"), str):
+                published_text[video_id] = published["simpleText"][:120]
     return {"status": "observed" if ids else "no_video_ids_observed", "channel_title": metadata.get("title"),
-            "selected_tab": selected.get("title"), "leading_ids": ids[:3]}
+            "selected_tab": selected.get("title"), "leading_ids": ids[:3],
+            "leading_published_text": {key: published_text[key] for key in ids[:3] if key in published_text}}
 
 
 def parse_watch(body: str | None, video_id: str) -> dict:
@@ -76,8 +82,12 @@ def parse_watch(body: str | None, video_id: str) -> dict:
         data, _ = json.JSONDecoder().raw_decode(body[match.end():])
     except ValueError:
         return {"status": "player_metadata_invalid"}
-    if not isinstance(data, dict) or not isinstance(data.get("videoDetails"), dict):
+    if not isinstance(data, dict):
         return {"status": "video_identity_unverified"}
+    if not isinstance(data.get("videoDetails"), dict):
+        playability = data.get("playabilityStatus") or {}
+        return {"status": "video_identity_unverified", "page_playability_status": playability.get("status"),
+                "page_reason": str(playability.get("reason") or "")[:300]}
     if data["videoDetails"].get("videoId") != video_id:
         return {"status": "video_identity_unverified"}
     playability = data.get("playabilityStatus") or {}
@@ -113,6 +123,12 @@ async def audit_channel(fetcher, channel: youtube.Channel) -> dict:
         preview = await youtube.check_preview(fetcher, newest.url)
         result["latest_metadata"] = {"status": preview.status, "attempts": preview.attempts,
                                      "author": preview.author, "reason": preview.reason}
+        if preview.reason == "invalid_oembed_metadata":
+            data = await fetcher.get_json("https://www.youtube.com/oembed", source=f"youtube:audit:{channel.key}:oembed-shape",
+                                          params={"url": newest.url, "format": "json"}, retries=0, timeout=8, allow_redirects=False)
+            if isinstance(data, dict):
+                result["latest_oembed_shape"] = {key: str(data.get(key))[:700]
+                                                  for key in ("type", "provider_name", "title", "html")}
         if preview.status != "metadata_ready":
             body = await fetcher.get_text(newest.url, source=f"youtube:audit:{channel.key}:latest-watch",
                                           retries=0, timeout=12)
