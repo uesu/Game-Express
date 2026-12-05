@@ -1,0 +1,16 @@
+{
+  "history": [
+    {
+      "at": "2026-12-05T00:18:52.736689+00:00",
+      "status": "claimed"
+    }
+  ],
+  "key": "private-new-games-milestones-dedicated-10-v1",
+  "nonce": "6759271cf65b4e7bab04f1e2132effb5",
+  "run_id": "47453358847",
+  "schema": 1,
+  "source_ref": "refs/heads/main",
+  "source_sha": "2be94ecd8b326e872799ebdeab91034422ff9fcc",
+  "status": "claimed",
+  "workflow": "Private rehearsal and delivery (manual)"
+}
