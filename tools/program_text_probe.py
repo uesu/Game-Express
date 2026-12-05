@@ -146,6 +146,9 @@ async def polish_audit():
                                     r"Availability|Available:|Server:|Rate.UP|Limited Board|Board Details|before.*version", line, re.I)][:12]})
             # One annotation per item; enough context for exact parser fixes.
             for item in details:
+                if item.get("events"):
+                    print("::notice title=POLISH historical events::" +
+                          json.dumps(item.pop("events"), ensure_ascii=False)[:16000], flush=True)
                 print(f"::notice title=POLISH {key} detail {item['id']}::" +
                       json.dumps(item, ensure_ascii=False)[:14000], flush=True)
 
