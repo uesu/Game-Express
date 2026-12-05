@@ -225,7 +225,6 @@ class PreviewCheck:
 def _valid_oembed(data, expected_url: str) -> bool:
     if (not isinstance(data, dict) or data.get("type") != "video"
             or data.get("provider_name") != "YouTube"
-            or not isinstance(data.get("title"), str) or not data["title"].strip()
             or not isinstance(data.get("html"), str) or len(data["html"]) > 16384):
         return False
     parser = _Iframe()
@@ -251,7 +250,9 @@ async def check_preview(fetcher, value: str) -> PreviewCheck:
             params={"url": url, "format": "json"}, retries=0, timeout=8, allow_redirects=False,
         )
         if _valid_oembed(data, url):
-            return PreviewCheck(url, "metadata_ready", attempt, data["title"],
+            # Upcoming streams can omit the optional top-level title while
+            # returning a valid same-video iframe. Notification text needs no title.
+            return PreviewCheck(url, "metadata_ready", attempt, data.get("title") if isinstance(data.get("title"), str) else "",
                                 data.get("author_name") if isinstance(data.get("author_name"), str) else "")
         health = getattr(fetcher, "health", {}).get(source)
         reason = (getattr(health, "last_error", "") or "request_unavailable") if data is None else "invalid_oembed_metadata"

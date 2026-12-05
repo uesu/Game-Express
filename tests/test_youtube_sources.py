@@ -207,6 +207,18 @@ class PreviewCheckTests(unittest.TestCase):
             params={"url": "https://www.youtube.com/watch?v=NAKZwsghrDg", "format": "json"},
             retries=0, timeout=8, allow_redirects=False)
 
+    def test_upcoming_stream_oembed_without_optional_title_is_not_falsely_cold(self):
+        # Response shape observed live for Silver Palace's upcoming stream:
+        # valid YouTube video/iframe but no top-level title. No playback claim.
+        data = oembed()
+        data.pop("title")
+        fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock(return_value=data)})()
+        result = asyncio.run(youtube.check_preview(fetcher, "NAKZwsghrDg"))
+        self.assertEqual(result.status, "metadata_ready")
+        self.assertEqual(result.title, "")
+        self.assertEqual(result.attempts, 1)
+        fetcher.get_json.assert_awaited_once()
+
     def test_cold_metadata_retries_once_and_keeps_same_video_url(self):
         fetcher = type("MetadataFetcher", (), {"get_json": AsyncMock(side_effect=[None, oembed()])})()
         with patch.object(youtube.asyncio, "sleep", new_callable=AsyncMock) as sleep:
@@ -228,7 +240,7 @@ class PreviewCheckTests(unittest.TestCase):
     def test_wrong_video_or_provider_or_bad_html_is_not_ready(self):
         for data in [oembed("m9bFS7JHFUQ"), {**oembed(), "provider_name": "other"},
                      {**oembed(), "html": '<iframe src="https://evil.test/embed/NAKZwsghrDg"></iframe>'},
-                     {**oembed(), "html": ""}, {**oembed(), "title": ""}, [],
+                     {**oembed(), "html": ""}, [],
                      {**oembed(), "html": oembed()["html"] * 2}]:
             self.assertFalse(youtube._valid_oembed(data, "https://www.youtube.com/watch?v=NAKZwsghrDg"))
 

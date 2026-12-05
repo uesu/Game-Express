@@ -815,7 +815,9 @@ channel exactly, and conflicting feed IDs are rejected. No video or thumbnail is
 The preview-preparation helper normalizes supported watch/share/Shorts/live links to an HTTPS
 watch URL, removes tracking and checks YouTube oEmbed for the same video. It retries missing
 or malformed metadata once after one second (at most two eight-second GETs; no redirects),
-then returns `metadata_unavailable` with no notification payload. It does not label the video
+then returns `metadata_unavailable` with no notification payload. A valid same-video iframe
+is accepted even if an upcoming stream omits the optional top-level title (observed live).
+It does not label the video
 deleted or claim a Discord embed failure. Ready metadata yields a plain message with no
 Components V2, angle-bracket suppression, embed-suppression flag or allowed mentions. Missing
 webhooks skip preparation entirely, including all metadata requests. This cannot warm,
@@ -829,7 +831,8 @@ the leading public Videos/Shorts/Live tab IDs with the finite feed. If a tab's f
 outside the feed window, one public watch-page metadata check attempts to establish its
 publication date; a challenge or missing identity remains unverified, never assumed old or
 new. Missing latest oEmbed metadata also gets a public page diagnostic, including upcoming
-stream status when verifiable. Channel-page identity is checked; pages without verifiable
+stream status when verifiable; the newest stream also gets this check even when its oEmbed
+metadata is ready. Channel-page identity is checked; pages without verifiable
 data remain unverified. This is not an override in runtime
 discovery and never activates notifications. It has read-only permissions, no secrets or
 Discord requests and no state writes. Escaped check annotations expose per-channel evidence;

@@ -157,6 +157,13 @@ async def audit_channel(fetcher, channel: youtube.Channel) -> dict:
                     except ValueError:
                         observed["head_older_than_feed_day"] = None
         result["tabs"][tab] = observed
+    stream_ids = result["tabs"]["streams"].get("leading_ids") or []
+    if (discovery.uploads and stream_ids and stream_ids[0] == discovery.uploads[-1].video_id
+            and "latest_watch_metadata" not in result):
+        newest = discovery.uploads[-1]
+        body = await fetcher.get_text(newest.url, source=f"youtube:audit:{channel.key}:latest-stream-watch",
+                                      retries=0, timeout=12)
+        result["latest_watch_metadata"] = parse_watch(body, newest.video_id)
     result["http_failures"] = {key: health.last_error for key, health in fetcher.health.items()
                                if channel.key in key.split(":") and health.fail}
     result["limitation"] = "Observed snapshot only; not Discord embed proof or full-history/type-coverage guarantee."
