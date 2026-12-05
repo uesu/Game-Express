@@ -151,6 +151,18 @@ class YouTubeDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(result["zzz"].uploads), 1)
         self.assertEqual(len(fetcher.calls), 2)
 
+    def test_live_prefixless_channel_identifiers_bind_to_the_configured_channel(self):
+        body = feed(entry()).replace(CHANNEL.channel_id, CHANNEL.channel_id[2:])
+        body = body.replace("<yt:channelId>", f"<id>yt:channel:{CHANNEL.channel_id[2:]}</id><yt:channelId>", 1)
+        self.assertEqual(youtube.parse_feed(body, CHANNEL)[0].video_id, "NAKZwsghrDg")
+        with self.assertRaises(SourceUnavailable):
+            youtube.parse_feed(body.replace(CHANNEL.channel_id[2:], OTHER.channel_id[2:]), CHANNEL)
+
+    def test_conflicting_feed_id_rejected_even_if_channel_field_matches(self):
+        body = feed(entry()).replace("<yt:channelId>", f"<id>yt:channel:{OTHER.channel_id[2:]}</id><yt:channelId>", 1)
+        with self.assertRaises(SourceUnavailable):
+            youtube.parse_feed(body, CHANNEL)
+
     def test_entry_count_bound(self):
         with self.assertRaises(SourceUnavailable):
             youtube.parse_feed(feed(entry() * (youtube.MAX_FEED_ENTRIES + 1)), CHANNEL)

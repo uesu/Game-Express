@@ -102,7 +102,13 @@ def parse_feed(text: str, channel: Channel) -> tuple[Upload, ...]:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
         raise SourceUnavailable("YouTube returned invalid Atom XML") from exc
-    if root.tag != ATOM + "feed" or root.findtext(YT + "channelId") != channel.channel_id:
+    # Live channel feeds use the 22-character channel body (without UC) in
+    # yt:channelId/id; other Atom variants include UC. Both must bind exactly to
+    # the configured channel, never accept an arbitrary or merely present ID.
+    channel_forms = (channel.channel_id, channel.channel_id[2:])
+    feed_id = root.findtext(ATOM + "id")
+    if (root.tag != ATOM + "feed" or root.findtext(YT + "channelId") not in channel_forms
+            or (feed_id is not None and feed_id not in tuple(f"yt:channel:{value}" for value in channel_forms))):
         observed = (root.findtext(YT + "channelId") or "")[:80]
         feed_id = (root.findtext(ATOM + "id") or "")[:100]
         raise SourceUnavailable(f"YouTube feed channel identity did not match (channel={observed!r}, id={feed_id!r})")
@@ -113,7 +119,7 @@ def parse_feed(text: str, channel: Channel) -> tuple[Upload, ...]:
     for entry in entries:
         video_id = entry.findtext(YT + "videoId") or ""
         if (not VIDEO_ID.fullmatch(video_id)
-                or entry.findtext(YT + "channelId") != channel.channel_id
+                or entry.findtext(YT + "channelId") not in channel_forms
                 or entry.findtext(ATOM + "id") != f"yt:video:{video_id}"):
             raise SourceUnavailable("YouTube feed entry identity did not match")
         try:
