@@ -126,7 +126,7 @@ async def polish_audit():
             picked = [row for row in rows if (str(row["id"]) in ("265298", "265321", "264948")
                       if key == "nte" else re.search(r"chartered|version update notes", row["title"], re.I))]
             details = []
-            for row in sorted(picked, key=lambda r: r.get("ts", 0), reverse=True)[:8]:
+            for row in sorted(picked, key=lambda r: (str(r["id"]) == "5208", r.get("ts", 0)), reverse=True)[:8]:
                 raw = await reader.news_article(fetcher, game, row)
                 ref = (int(datetime.fromisoformat(row["date"]).replace(tzinfo=timezone.utc).timestamp())
                        if key == "nte" else 0)
@@ -138,6 +138,10 @@ async def polish_audit():
                 details.append({"id": item.id, "title": item.title,
                                 "extracts": [{"kind": e.kind, "version": e.version, "fields": e.fields}
                                              for e in extracts],
+                                "sections": item.text[item.text.find("■ New Headhunting"):item.text.find("▼//", item.text.find("■ New Headhunting"))][:10000]
+                                    if key == "endfield" and item.id == "5208" else "",
+                                "events": item.text[item.text.find("■ New Events"):][:10000]
+                                    if key == "endfield" and item.id == "5208" else "",
                                 "wording": [line for line in item.text.splitlines() if re.search(
                                     r"Availability|Available:|Server:|Rate.UP|Limited Board|Board Details|before.*version", line, re.I)][:12]})
             # One annotation per item; enough context for exact parser fixes.
