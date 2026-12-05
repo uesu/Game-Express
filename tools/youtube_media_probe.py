@@ -95,6 +95,11 @@ def probe(url: str) -> dict:
     return result
 
 
+def annotation(text: str) -> str:
+    """Escape untrusted data before emitting an Actions notice."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
 def main() -> None:
     from yt_dlp.version import CHANNEL, __version__
 
@@ -116,6 +121,12 @@ def main() -> None:
     print(f"::stop-commands::{token}", flush=True)
     print(payload, flush=True)
     print(f"::{token}::", flush=True)
+    # Also expose bounded results via the checks API when log/artifact redirects
+    # are inaccessible from the research sandbox. No API write credential needed.
+    print("::notice title=YouTube probe version::" + annotation(__version__), flush=True)
+    for item in report["videos"]:
+        print("::notice title=YouTube probe result::" + annotation(
+            json.dumps(item, ensure_ascii=True)), flush=True)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as stream:

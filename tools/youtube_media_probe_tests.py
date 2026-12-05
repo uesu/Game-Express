@@ -17,6 +17,10 @@ def media(**changes):
 
 
 class MediaProbeTests(unittest.TestCase):
+    def test_annotations_escape_commands_and_percent_sequences(self):
+        self.assertEqual(probe.annotation("title%0A\r\n::error::injected"),
+                         "title%250A%0D%0A::error::injected")
+
     def test_only_combined_public_https_mp4(self):
         good = media()
         rejected = [media(acodec="none"), media(vcodec="none"), media(acodec=None),
