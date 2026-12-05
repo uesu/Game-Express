@@ -88,7 +88,7 @@ Create the empty public prod repo on GitHub first, then open a second session po
 > This repo is the production deployment of the public repo `uesu/Game-Express`. Clone
 > `https://github.com/uesu/Game-Express` into a temp folder, copy in ONLY the runtime manifest
 > from its `docs/PROD-REPO-SETUP.md` §1 (the `gamexpress/` package, `config/games.json`,
-> `config/overrides.json`, `config/program_announcements.json`, `state/.gitkeep`,
+> `config/overrides.json`, `config/youtube_channels.json`, `config/program_announcements.json`, `state/.gitkeep`,
 > `state/state.json`, `requirements.txt`, `.gitignore`, `.github/workflows/game_express.yml`,
 > `PRIVACY_POLICY.md`, `TERMS_OF_SERVICE.md`), write the 3-line prod README from §2, then open a
 > pull request. Do not copy `tests/`, `docs/`, `ci.yml`, `ruff.toml`, `AGENTS.md`, `README.md`,
@@ -131,6 +131,7 @@ gamexpress/                      the whole package, including sources/ (no fixed
           reddit.py  silverpalace.py  twitter.py
 config/games.json                game definitions, X accounts, code sources
 config/overrides.json            manual corrections
+config/youtube_channels.json     Feature 6 channel identities (discovery foundation; not active yet)
 config/program_announcements.json  discovered tweet ids — the workflow commits to this
 state/.gitkeep
 state/state.json                 what has been posted (see §4 — copy it, do not start empty)
@@ -219,7 +220,7 @@ mkdir -p /tmp/prod && cd /tmp/prod && rm -rf ./* .github 2>/dev/null
 cd /path/to/Game-Express
 cp -r --parents \
   gamexpress \
-  config/games.json config/overrides.json config/program_announcements.json \
+  config/games.json config/overrides.json config/youtube_channels.json config/program_announcements.json \
   state/.gitkeep state/state.json \
   requirements.txt .gitignore \
   .github/workflows/game_express.yml \
@@ -227,8 +228,8 @@ cp -r --parents \
   /tmp/prod/
 
 find /tmp/prod -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null
-find /tmp/prod -type f | wc -l     # expect 64 (62 runtime + 2 policy files)
-                                  # 66 if you also copied the two python-bump files
+find /tmp/prod -type f | wc -l     # expect 66 (64 runtime + 2 policy files)
+                                  # 68 if you also copied the two python-bump files
 ```
 
 **Don't trust that number on its own — verify the package instead.** The count goes stale the

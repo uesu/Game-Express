@@ -800,6 +800,52 @@ Verification for the delta on top of the revision above (same offline suite, Pyt
   `reveal_ping_games()` helper rather than silently dropping coverage.
 
 
+## Feature 6 — YouTube discovery foundation (implementation in progress)
+
+`python tests/test_youtube_sources.py` tests the keyless Atom reader against synthetic
+fixtures, not live channel ownership/feed responses. The owner-supplied ten-channel manifest
+is `config/youtube_channels.json`. Only a non-empty `DISCORD_WEBHOOK_YOUTUBE_<KEY>` selects
+a source: absent, removed or blank secrets cause zero discovery requests. Generic, NEWS and
+FORCE webhook routes do not activate it. The reader checks channel/video identities, retains
+distinct IDs at identical timestamps, builds canonical watch URLs and rejects malformed or
+partial feeds rather than supplying an empty baseline. Live feeds were observed to omit the
+`UC` prefix in channel identifiers; both full and prefixless forms must match the configured
+channel exactly, and conflicting feed IDs are rejected. No video or thumbnail is fetched.
+
+The preview-preparation helper normalizes supported watch/share/Shorts/live links to an HTTPS
+watch URL, removes tracking and checks YouTube oEmbed for the same video. It retries missing
+or malformed metadata once after one second (at most two eight-second GETs; no redirects),
+then returns `metadata_unavailable` with no notification payload. A valid same-video iframe
+is accepted even if an upcoming stream omits the optional top-level title (observed live).
+It does not label the video
+deleted or claim a Discord embed failure. Ready metadata yields a plain message with no
+Components V2, angle-bracket suppression, embed-suppression flag or allowed mentions. Missing
+webhooks skip preparation entirely, including all metadata requests. This cannot warm,
+invalidate, force or verify Discord's cache, native preview, audio or playback. The future
+runner must retain cold/pending IDs for later retries without duplicate sends.
+
+`source_research_probe.yml`, manual scope `youtube-source-audit`, explicitly reads **all** ten
+manifest channels for this owner-authorized diagnostic, regardless of notification secrets.
+It shares the actual feed reader, checks the newest feed item's oEmbed metadata, and compares
+the leading public Videos/Shorts/Live tab IDs with the finite feed. If a tab's first ID is
+outside the feed window, one public watch-page metadata check attempts to establish its
+publication date; a challenge or missing identity remains unverified, never assumed old or
+new. Missing latest oEmbed metadata also gets a public page diagnostic, including upcoming
+stream status when verifiable; the newest stream also gets this check even when its oEmbed
+metadata is ready. Channel-page identity is checked; pages without verifiable
+data remain unverified. This is not an override in runtime
+discovery and never activates notifications. It has read-only permissions, no secrets or
+Discord requests and no state writes. Escaped check annotations expose per-channel evidence;
+a completed job alone does not establish feed freshness or complete coverage. Run
+`python tools/youtube_source_audit.py --self-test` for its offline parser checks.
+
+This is the discovery/preview-preparation foundation only: runner orchestration, silent
+first-run baseline, durable delivery/deduplication, explicit webhook inventory and end-to-end
+notification acceptance tests are not yet implemented. No notifications are active. The finite feed cannot guarantee full
+history, recovery across arbitrary outages, or complete Shorts/livestream coverage. Direct-media
+extraction, Components V2 video conversion and Discord events are out of scope. No production
+merge, deployment, dispatch or state initialization is authorized by these offline tests.
+
 ## PR-head-safe claim and fake-transport rehearsal
 
 Public source research and private delivery now have separate manual workflows. Use
