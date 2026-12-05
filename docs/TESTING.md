@@ -1,5 +1,33 @@
 # Testing Game-Express: is everything working?
 
+## Follow-up card inventory / reopening-media refinement
+
+Owner screenshots/export `delivery dispatch again 2.txt` confirm the previous program-card
+updates, Phase 2 live delivery and gallery display, while identifying the remaining phantom
+second Chartered slot and cover-only Phase 2 reopening card. These uploads are evidence, not
+runtime inputs. Read-only source audits **47451891285 / 47452008820** fetched official Endfield
+Update Notes `5208`: its bounded headhunting section lists Winter Hunt / Typhoeus separately
+from Resplendent Spectrum / Yvonne (RE-Factor). Its New Events section explicitly says
+`to claim new 5★ operator [Purrchena]`; the parser previously required `the new`.
+
+- Full local `.venv/bin/python -m pytest -q tests`: **1,205 passed; 224 subtests passed**.
+- The outgoing real two-window rehearsal now requires identical verified media sets on its
+  Phase 2 Maintenance Started and Servers Live cards. It no longer accepts a cover-only live
+  card merely because the cover is an allowed URL. Runtime tests also exercise expiry between
+  the two posts: safe program/notice fallback, not a forced stale video.
+- Known-version reviewed video + cover, program + cover, cover-only, no usable media, unknown
+  version, source rejection, persisted URLs/tier and replay without additional media checks
+  are covered. Inventory tests cover incomplete/untrusted sections, operator pools, weapons,
+  negation, optional `the`, program-only TBA and later second-roster precedence. Existing
+  completion identity/freshness/ambiguous-transport safety tests remain enabled.
+- The attended 1.5 program phase asserts the singular Chartered row and Purrchena reward
+  annotation on the actual primary/mirror edits. The initial program-only phase still has
+  unknown placeholders. Published count does not finalize banner discovery or prove an
+  unpublished second banner can never exist.
+- Claim `-9` is terminal sent; this follow-up registers fresh one-shot `-10`. Both exact
+  fixture-clock preview and live-shaped trace must pass before claiming. Final-head CI,
+  deployed revision and actual delivery verdict are recorded in the PR thread.
+
 ## NTE / Endfield missing-field polish (December 2026)
 
 Author-session verification on the assigned development branch:
